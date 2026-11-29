@@ -175,7 +175,8 @@ async function main(): Promise<void> {
     const r = a.report;
     $("#st-size").textContent = `${r.cell} · ${r.transistors} transistors · ${r.width} × ${r.height} λ = ${r.area} λ²`;
     $("#st-hint").textContent = store.mode === "schematic"
-      ? (sch.tool === "select" ? "" : sch.tool === "wire" ? "Clic : coude · double-clic : terminer · Échap : annuler" : "Clic : poser · R : tourner · X : miroir · Échap")
+      ? (sch.drawing ? "Clic sur une borne : relier · ailleurs : point de passage · Retour : le retirer · double-clic : terminer · clic droit : abandonner"
+        : sch.tool === "wire" ? "Clic : départ du fil" : sch.tool === "select" ? "Clic sur une borne : tirer un fil" : "Clic : poser · R : tourner · X : miroir · Échap")
       : (lay.tool === "wire" ? "Clic : coude · Maj : vertical d'abord · double-clic ou Entrée : terminer" : lay.tool === "label" ? "Clic sur un conducteur : nommer · sur une étiquette : retirer" : "");
     $<HTMLButtonElement>("[data-a=undo]").disabled = !store.canUndo;
     $<HTMLButtonElement>("[data-a=redo]").disabled = !store.canRedo;
@@ -264,6 +265,7 @@ async function main(): Promise<void> {
     else if (k === "tab") setMode(schematic ? "layout" : "schematic");
     else if (k === "v") view().setTool("select");
     else if (k === "w") view().setTool("wire");
+    else if (k === "backspace" && schematic && sch.backspace()) { /* dernier point de passage retiré */ }
     else if (k === "delete" || k === "backspace") { if (schematic) sch.remove(); else store.deleteShapes(); }
     else if (k === "enter") { if (schematic) sch.finishWire(); else lay.finishWire(); }
     else if (k === "escape") {

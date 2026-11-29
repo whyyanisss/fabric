@@ -53,7 +53,8 @@ export function terminals(d: Device): Record<Terminal, Point> {
   return { g: at(-2, 0), d: d.kind === "nmos" ? top : bottom, s: d.kind === "nmos" ? bottom : top };
 }
 
-const onSegment = (p: Point, a: Point, b: Point): boolean =>
+/** Le point est-il sur le segment (extrémités comprises) ? */
+export const onSegment = (p: Point, a: Point, b: Point): boolean =>
   (b.x - a.x) * (p.y - a.y) === (b.y - a.y) * (p.x - a.x)
   && p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x) && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y);
 

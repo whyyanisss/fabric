@@ -243,7 +243,7 @@ export class SidePanel {
 
   private itemProps(): string {
     const s = this.store.cell.schematic, ids = [...this.store.picked];
-    if (!ids.length) return this.keys([["N P", "transistor NMOS / PMOS"], ["D G", "VDD / GND"], ["I O T", "entrée, sortie, nom de nœud"], ["W", "fil : un clic par coude"], ["Borne", "glisser depuis une borne libre tire un fil"], ["R X", "tourner, miroir"], ["Flèches", "déplacer d'un pas"], ["Suppr", "supprimer"], ["Ctrl+D", "dupliquer"], ["Ctrl+Z / Y", "annuler / rétablir"], ["F", "cadrer"]]);
+    if (!ids.length) return this.keys([["N P", "transistor NMOS / PMOS"], ["D G", "VDD / GND"], ["I O T", "entrée, sortie, nom de nœud"], ["Borne", "clic sur une borne puis une autre : le fil se trace seul"], ["W", "fil depuis n'importe où"], ["Retour", "retirer le dernier point du fil"], ["R X", "tourner, miroir"], ["Flèches", "déplacer d'un pas"], ["Suppr", "supprimer"], ["Ctrl+D", "dupliquer"], ["Ctrl+Z / Y", "annuler / rétablir"], ["F", "cadrer"]]);
     const actions = (turn: boolean) => `<div class="row2">${turn ? `<button data-p="rotate">Tourner (R)</button><button data-p="mirror">Miroir (X)</button>` : ""}</div><button data-p="delete">Supprimer</button>`;
     if (ids.length > 1) return `<p><b>${ids.length} éléments</b> sélectionnés.</p>${actions(s.devices.some(d => ids.includes(d.id)))}`;
     const d = s.devices.find(x => x.id === ids[0]), p = s.pins.find(x => x.id === ids[0]);

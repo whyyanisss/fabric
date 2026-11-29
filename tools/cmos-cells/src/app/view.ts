@@ -65,6 +65,8 @@ export abstract class View {
       this.move(e, p);
       this.up(e, p);
     });
+    // Clic droit : abandonner.
+    this.svg.addEventListener("contextmenu", e => { e.preventDefault(); this.cancel(); });
     this.svg.addEventListener("dblclick", e => this.double(this.toUnits(e)));
     this.svg.addEventListener("pointerleave", () => this.onCursor(null));
     this.svg.addEventListener("wheel", e => this.wheel(e), { passive: false });
@@ -79,6 +81,8 @@ export abstract class View {
 
   abstract render(): void;
   abstract bounds(): Box;
+  /** Abandonne le geste ou l'outil en cours ; false s'il n'y avait rien. */
+  abstract cancel(): boolean;
   protected abstract down(e: PointerEvent, p: Pt): void;
   protected abstract move(e: PointerEvent, p: Pt): void;
   protected abstract up(e: PointerEvent, p: Pt): void;

@@ -1,4 +1,5 @@
-import { moveItems, nextId, nextName, orthogonal, terminals, type Device, type Pin, type PinKind, type Point, type Rotation, type Schematic } from "../core/schematic.ts";
+import { route } from "../core/route.ts";
+import { moveItems, nextId, nextName, orthogonal, terminals, type Device, type Pin, type PinKind, type Point, type Rotation } from "../core/schematic.ts";
 import { deviceSvg, pinSvg, schematicBody, schematicBounds } from "../core/schematicSvg.ts";
 import { ui } from "../../../../sdk/index.ts";
 import type { Store } from "./store.ts";
@@ -6,11 +7,13 @@ import { View, type Box, type Pt } from "./view.ts";
 
 /**
  * Saisie du schéma.
- *   Sélection (V) : clic, Maj + clic, rectangle ; glisser déplace en gardant les fils ; glisser depuis une borne
- *                   libre trace un fil.
- *   N / P : transistor ; D : VDD ; G : GND ; I / O : entrée, sortie ; T : nom de nœud.
- *   W : fil — un clic par coude ; il se termine sur une borne ou un fil, ou par double-clic.
- *   R : tourner, X : miroir (la sélection, ou le composant à poser) ; Suppr ; Échap.
+ *   Relier : clic sur une borne puis sur une autre (ou glisser de l'une à l'autre) ; le chemin est calculé tout seul,
+ *            à angle droit, en évitant les symboles et sans toucher les autres nœuds. Le curseur s'accroche aux
+ *            bornes et aux fils. Un clic dans le vide pose un point de passage ; Retour arrière annule le dernier ;
+ *            double-clic termine ; clic droit ou Échap abandonne.
+ *   Sélection (V) : clic, Maj + clic, rectangle ; glisser déplace en gardant les fils.
+ *   N / P : transistor ; D : VDD ; G : GND ; I / O : entrée, sortie ; T : nom de nœud ; W : fil depuis n'importe où.
+ *   R : tourner, X : miroir (la sélection, ou le composant à poser) ; Suppr.
  */
 
 export type SchTool = "select" | "nmos" | "pmos" | "vdd" | "gnd" | "input" | "output" | "label" | "wire";
@@ -18,6 +21,10 @@ export type SchTool = "select" | "nmos" | "pmos" | "vdd" | "gnd" | "input" | "ou
 type Drag =
   | { kind: "move"; from: Point; delta: Point }
   | { kind: "box"; from: Pt; to: Pt; add: boolean };
+
+/** Rayons d'accroche (pas de grille) : en traçant un fil ; pour en commencer un avec l'outil de sélection. */
+const REACH = 1.3, START = 0.8, WIRE_REACH = 0.8;
+interface Snap { point: Point; kind: "terminal" | "wire" | "free" }
 
 const round = (p: Pt): Point => ({ x: Math.round(p.x) + 0, y: Math.round(p.y) + 0 });
 const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
@@ -31,8 +38,11 @@ export class SchematicView extends View {
   private rot: Rotation = 0;
   private flip = false;
   private drag: Drag | null = null;
-  /** Fil en cours : sommets posés. */
-  private draft: Point[] = [];
+  /** Fil en cours : le départ, puis un tronçon par point de passage. */
+  private legs: Point[][] = [];
+  /** Point posé par l'appui en cours (pour le geste « glisser d'une borne à l'autre »). */
+  private pressed: Point | null = null;
+  private hover: Snap | null = null;
   private pointer: Point | null = null;
   private readonly store: Store;
   onTool: (t: SchTool) => void = () => {};
@@ -44,7 +54,7 @@ export class SchematicView extends View {
 
   setTool(t: SchTool): void {
     this.tool = t;
-    this.draft = [];
+    this.legs = [];
     this.onTool(t);
     this.render();
   }
@@ -62,11 +72,20 @@ export class SchematicView extends View {
       const ghost = this.make(this.tool, p, "");
       body += `<g opacity="0.45">${"rot" in ghost ? deviceSvg(ghost) : pinSvg(ghost)}</g>`;
     }
-    if (this.draft.length) {
-      const points = p ? orthogonal([...this.draft, p]) : this.draft;
-      body += `<polyline points="${points.map(q => `${q.x},${q.y}`).join(" ")}" fill="none" stroke="#E8590C" stroke-width="0.14" stroke-dasharray="0.4 0.25"/>`;
+    const target = this.hover;
+    if (this.drawing) {
+      const tail = target ? route(this.store.cell.schematic, this.tip, target.point) : [];
+      const points = this.path([...this.legs, tail]);
+      body += `<polyline points="${points.map(q => `${q.x},${q.y}`).join(" ")}" fill="none" stroke="#E8590C" stroke-width="0.18" stroke-dasharray="0.45 0.25"/>`;
+      body += `<circle cx="${this.legs[0]![0]!.x}" cy="${this.legs[0]![0]!.y}" r="0.28" fill="#E8590C"/>`;
     }
-    if (p && (this.tool === "wire" || this.draft.length)) body += `<circle cx="${p.x}" cy="${p.y}" r="0.3" fill="none" stroke="#E8590C" stroke-width="0.1"/>`;
+    // Accroche : disque plein sur une borne, anneau sur un fil, point discret ailleurs.
+    if (target && (this.drawing || this.tool === "wire" || (this.tool === "select" && target.kind === "terminal" && !this.drag))) {
+      const { x, y } = target.point;
+      body += target.kind === "terminal" ? `<circle cx="${x}" cy="${y}" r="0.55" fill="rgba(232,89,12,.25)" stroke="#E8590C" stroke-width="0.14"/>`
+        : target.kind === "wire" ? `<circle cx="${x}" cy="${y}" r="0.45" fill="none" stroke="#E8590C" stroke-width="0.14"/>`
+        : `<circle cx="${x}" cy="${y}" r="0.18" fill="#E8590C"/>`;
+    }
     if (this.drag?.kind === "box") {
       const { from, to } = this.drag;
       body += `<rect x="${Math.min(from.x, to.x)}" y="${Math.min(from.y, to.y)}" width="${Math.abs(to.x - from.x)}" height="${Math.abs(to.y - from.y)}" fill="rgba(232,89,12,.08)" stroke="#E8590C" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
@@ -91,11 +110,22 @@ export class SchematicView extends View {
 
   /* ---------- Détection ---------- */
 
-  /** Une borne, un port ou un point de fil à cet endroit ? */
-  private connectable(p: Point): boolean {
+  /** Point visé : la borne ou le port le plus proche, sinon un fil, sinon la grille. */
+  private snap(p: Pt, reach = REACH): Snap {
     const s = this.store.cell.schematic;
-    return s.devices.some(d => Object.values(terminals(d)).some(t => same(t, p))) || s.pins.some(q => same(q, p))
-      || s.wires.some(w => w.points.some((b, i) => i > 0 && segmentDistance(p, w.points[i - 1]!, b) === 0));
+    let best: Point | null = null, distance = reach;
+    for (const q of [...s.devices.flatMap(d => Object.values(terminals(d))), ...s.pins]) {
+      const d = Math.hypot(p.x - q.x, p.y - q.y);
+      if (d <= distance) { best = { x: q.x, y: q.y }; distance = d; }
+    }
+    if (best) return { point: best, kind: "terminal" };
+    for (const w of s.wires) for (let i = 1; i < w.points.length; i++) {
+      const a = w.points[i - 1]!, b = w.points[i]!;
+      if (segmentDistance(p, a, b) > WIRE_REACH) continue;
+      const within = (v: number, m: number, n: number) => Math.max(Math.min(m, n), Math.min(Math.round(v), Math.max(m, n))) + 0;
+      return { point: { x: within(p.x, a.x, b.x), y: within(p.y, a.y, b.y) }, kind: "wire" };
+    }
+    return { point: round(p), kind: "free" };
   }
 
   private hit(p: Pt): string | null {
@@ -114,23 +144,41 @@ export class SchematicView extends View {
 
   /* ---------- Fils ---------- */
 
-  private addWirePoint(p: Point): void {
-    if (!this.draft.length) { this.draft = [p]; return; }
-    if (same(this.draft[this.draft.length - 1]!, p)) { this.finishWire(); return; }
-    this.draft = orthogonal([...this.draft, p]);
-    if (this.connectable(p)) this.finishWire();
+  get drawing(): boolean { return this.legs.length > 0; }
+  private get tip(): Point { const leg = this.legs[this.legs.length - 1]!; return leg[leg.length - 1]!; }
+
+  /** Les tronçons mis bout à bout. */
+  private path(legs: Point[][]): Point[] {
+    return orthogonal(legs.flat().filter((p, i, all) => !i || !same(p, all[i - 1]!)));
+  }
+
+  /** Ajoute un point au fil en cours (ou le commence) ; arrivé sur une borne ou un fil, il est posé. */
+  private aim(t: Snap): void {
+    if (!this.drawing) { this.legs = [[t.point]]; return; }
+    if (same(this.tip, t.point)) { this.finishWire(); return; }
+    this.legs.push(route(this.store.cell.schematic, this.tip, t.point).slice(1));
+    if (t.kind !== "free") this.finishWire();
   }
 
   finishWire(): void {
-    const points = this.draft;
-    this.draft = [];
+    const points = this.drawing ? this.path(this.legs) : [];
+    this.legs = [];
     if (points.length > 1) this.store.editSchematic(s => ({ ...s, wires: [...s.wires, { id: nextId(s, "w"), points }] }));
     else this.render();
   }
 
+  /** Retire le dernier point de passage ; false si aucun fil n'est en cours. */
+  backspace(): boolean {
+    if (!this.drawing) return false;
+    this.legs.pop();
+    this.onTool(this.tool);
+    this.render();
+    return true;
+  }
+
   /** Annule ce qui est en cours ; renvoie false s'il n'y avait rien. */
   cancel(): boolean {
-    if (this.draft.length) { this.draft = []; this.render(); return true; }
+    if (this.drawing) { this.legs = []; this.onTool(this.tool); this.render(); return true; }
     if (this.tool !== "select") { this.setTool("select"); return true; }
     return false;
   }
@@ -139,11 +187,19 @@ export class SchematicView extends View {
 
   protected down(e: PointerEvent, p: Pt): void {
     const at = round(p);
-    if (this.tool === "wire" || this.draft.length) { this.addWirePoint(at); this.render(); return; }
+    this.pressed = null;
+    const near = this.tool === "select" && !e.shiftKey && !this.drawing ? this.snap(p, START) : null;
+    // Fil : outil Fil, fil déjà commencé, ou appui sur une borne avec l'outil de sélection.
+    if (this.tool === "wire" || this.drawing || near?.kind === "terminal") {
+      const target = near?.kind === "terminal" ? near : this.snap(p);
+      this.aim(target);
+      if (this.drawing) this.pressed = target.point;
+      this.onTool(this.tool);
+      this.render();
+      return;
+    }
     if (this.tool !== "select") { void this.put(this.tool, at); return; }
-    const s = this.store.cell.schematic, sel = this.store.picked;
-    // Depuis une borne libre : tracer un fil.
-    if (!e.shiftKey && Math.hypot(p.x - at.x, p.y - at.y) < 0.35 && this.freeTerminal(s, at)) { this.draft = [at]; this.render(); return; }
+    const sel = this.store.picked;
     const id = this.hit(p);
     if (!id) {
       if (!e.shiftKey && sel.size) { sel.clear(); this.store.changed(); }
@@ -153,11 +209,6 @@ export class SchematicView extends View {
     if (e.shiftKey) { if (sel.has(id)) sel.delete(id); else sel.add(id); this.store.changed(); return; }
     if (!sel.has(id)) { sel.clear(); sel.add(id); this.store.changed(); }
     this.drag = { kind: "move", from: at, delta: { x: 0, y: 0 } };
-  }
-
-  private freeTerminal(s: Schematic, p: Point): boolean {
-    const onTerminal = s.devices.some(d => Object.values(terminals(d)).some(t => same(t, p)));
-    return onTerminal && !s.wires.some(w => w.points.some(q => same(q, p)));
   }
 
   private async put(tool: Exclude<SchTool, "select" | "wire">, at: Point): Promise<void> {
@@ -179,17 +230,28 @@ export class SchematicView extends View {
     const at = round(p), moved = !this.pointer || !same(this.pointer, at);
     this.pointer = at;
     const d = this.drag;
+    const wiring = this.drawing || this.tool === "wire";
+    const near = wiring ? this.snap(p) : this.tool === "select" && !d ? this.snap(p, START) : null;
+    const hover = near && (wiring || near.kind === "terminal") ? near : null;
+    const retargeted = JSON.stringify(hover) !== JSON.stringify(this.hover);
+    this.hover = hover;
     if (d?.kind === "move") { d.delta = { x: at.x - d.from.x, y: at.y - d.from.y }; if (moved) this.render(); }
     else if (d?.kind === "box") { d.to = p; this.render(); }
-    else if (moved && (this.tool !== "select" || this.draft.length)) this.render();
-    if (!d) this.svg.style.cursor = this.space ? "grab" : this.tool !== "select" || this.draft.length ? "crosshair" : this.freeTerminal(this.store.cell.schematic, at) ? "crosshair" : this.hit(p) ? "move" : "default";
+    else if (retargeted || (moved && this.tool !== "select")) this.render();
+    if (!d) this.svg.style.cursor = this.space ? "grab" : this.tool !== "select" || wiring || hover ? "crosshair" : this.hit(p) ? "move" : "default";
   }
 
   protected up(_e: PointerEvent, p: Pt): void {
-    const d = this.drag;
+    const d = this.drag, pressed = this.pressed;
     this.drag = null;
-    // Fil tiré depuis une borne par glisser-déposer.
-    if (!d && this.tool === "select" && this.draft.length === 1 && !same(this.draft[0]!, round(p))) { this.addWirePoint(round(p)); this.render(); return; }
+    this.pressed = null;
+    // Glisser d'un point à un autre : le relâchement vaut un second clic.
+    if (!d && pressed && this.drawing && Math.hypot(p.x - pressed.x, p.y - pressed.y) > REACH) {
+      this.aim(this.snap(p));
+      this.onTool(this.tool);
+      this.render();
+      return;
+    }
     if (!d) return;
     if (d.kind === "move") {
       if (d.delta.x || d.delta.y) this.store.editSchematic(s => moveItems(s, this.store.picked, d.delta.x, d.delta.y));
@@ -208,7 +270,7 @@ export class SchematicView extends View {
   }
 
   protected override double(p: Pt): void {
-    if (this.draft.length) { this.finishWire(); return; }
+    if (this.drawing) { this.finishWire(); return; }
     const id = this.tool === "select" ? this.hit(p) : null;
     const pin = this.store.cell.schematic.pins.find(q => q.id === id);
     if (pin && pin.kind !== "vdd" && pin.kind !== "gnd") void this.rename(pin);
