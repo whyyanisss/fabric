@@ -123,6 +123,7 @@ export class LeftPanel {
     const place = cell.layout.shapes.length ? "Replacer depuis le schéma" : "Placer depuis le schéma";
     fill($("[data-s=place]", this.el), `<h3>Layout</h3>
       <button class="p wide" data-a="place">${place}</button>
+      <button class="wide" data-a="auto" title="Place les transistors et trace toutes les liaisons (métal 1, métal 2, vias)">Auto layout</button>
       ${cell.template ? `<button class="wide" data-a="routed">Layout routé du modèle</button>` : ""}
       <label class="check"><input type="checkbox" name="guides"${this.store.guides ? " checked" : ""}> Fils guides (liaisons manquantes)</label>`);
     const count = (l: Layer) => cell.layout.shapes.filter(s => s.layer === l).length;

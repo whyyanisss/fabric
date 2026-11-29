@@ -110,6 +110,12 @@ export class Store {
     this.selection.clear();
   }
 
+  /** Layout complet calculé ailleurs (layout automatique). */
+  applyLayout(layout: Layout): void {
+    this.commit({ ...this.cell, layout, edited: false });
+    this.selection.clear();
+  }
+
   setRules(rules: Rules): void { this.commit({ ...this.cell, rules }); }
 
   /** Remplace tout (rechargement depuis le disque). */

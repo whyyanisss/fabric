@@ -67,7 +67,8 @@ function chains(row: Placed[]): Placed[][] {
   return out;
 }
 
-export function place(c: Circuit, r: Rules, cell: string): Layout {
+/** `extra` : hauteur ajoutée au canal de routage (λ). */
+export function place(c: Circuit, r: Rules, cell: string, extra = 0): Layout {
   const T = r.transistor, cw = r.layers.contact.width, cs = r.layers.contact.spacing;
   const pad = cw + 2 * T.metalOverContact, rail = r.cell.railWidth;
   const shapes: Shape[] = [], labels: Label[] = [], devices: PlacedDevice[] = [];
@@ -87,7 +88,7 @@ export function place(c: Circuit, r: Rules, cell: string): Layout {
   const nets = new Set(c.transistors.flatMap(t => [t.gate, t.drain, t.source]).filter(n => n !== "VDD" && n !== "GND"));
   const track = r.layers.metal1.width + r.layers.metal1.spacing + 1;
   const sidePorts = Math.max(c.inputs.length, c.outputs.length);
-  const channel = Math.max(24, nets.size * track + 2 * T.wellOverDiff, sidePorts * (pad + r.layers.metal1.spacing + 1) + 2 * T.wellOverDiff);
+  const channel = extra + Math.max(24, nets.size * track + 2 * T.wellOverDiff, sidePorts * (pad + r.layers.metal1.spacing + 1) + 2 * T.wellOverDiff);
   const pHeight = Math.max(T.minW, ...P.map(p => p.t.w)), nHeight = Math.max(T.minW, ...N.map(p => p.t.w));
   const yP = rail + r.cell.railToDiff;
   const yN = yP + pHeight + channel;

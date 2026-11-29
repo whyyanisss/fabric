@@ -6,8 +6,9 @@ import { drc } from "../src/core/drc.ts";
 import { extract, subtract } from "../src/core/extract.ts";
 import { defaultParams } from "../src/core/params.ts";
 import { place } from "../src/core/place.ts";
-import { circuit, emptySchematic, moveItems, templateSchematic, terminals, type DeviceKind, type Schematic } from "../src/core/schematic.ts";
+import { circuit, moveItems, templateSchematic, type Schematic } from "../src/core/schematic.ts";
 import type { CellParams, CellType, Layer, Rules, Shape } from "../src/core/types.ts";
+import { AOI21, XOR } from "./circuits.ts";
 
 const RULES = JSON.parse(readFileSync(new URL("../rules/demo.rules.json", import.meta.url), "utf8")) as Rules;
 const P = (type: CellType, extra: Partial<CellParams> = {}): CellParams => ({ ...defaultParams(RULES, type), ...extra });
@@ -21,40 +22,6 @@ const ALL: CellParams[] = (["INV", "NAND", "NOR", "TGATE"] as CellType[]).flatMa
 const label = (p: CellParams) => `${p.type}${p.inputs} W=${p.wn}/${p.wp} L=${p.l}${p.seriesCompensation ? " comp" : ""}`;
 const mos = (m: { name: string; kind: string; gate: string; drain: string; source: string; w: number; l: number }) =>
   `${m.name} ${m.kind} ${m.gate} ${[m.drain, m.source].sort().join("/")} ${m.w} ${m.l}`;
-
-/** Schéma décrit en texte : [type, grille, borne haute, borne basse] — relié par les noms de nœuds. */
-function netSchematic(list: [DeviceKind, string, string, string][], inputs: string[], outputs: string[]): Schematic {
-  const s = emptySchematic();
-  let n = 0;
-  const pin = (name: string, x: number, y: number) => {
-    const kind = name === "VDD" ? "vdd" : name === "GND" ? "gnd" : "label";
-    s.pins.push({ id: `p${++n}`, kind, name, x, y });
-  };
-  inputs.forEach((name, i) => s.pins.push({ id: `p${++n}`, kind: "input", name, x: -20, y: i * 4 }));
-  outputs.forEach((name, i) => s.pins.push({ id: `p${++n}`, kind: "output", name, x: -30, y: i * 4 }));
-  list.forEach(([kind, g, top, bottom], i) => {
-    const d = { id: `d${i + 1}`, kind, name: `M${kind[0]!.toUpperCase()}${i + 1}`, x: i * 10, y: 20, rot: 0 as const, flip: false, w: kind === "pmos" ? 8 : 4, l: 2 };
-    s.devices.push(d);
-    const t = terminals(d);
-    pin(g, t.g.x, t.g.y);
-    pin(top, d.x + 1, d.y - 2);
-    pin(bottom, d.x + 1, d.y + 2);
-  });
-  return s;
-}
-
-/** Y = /(A·B + C) */
-const AOI21 = netSchematic([
-  ["pmos", "A", "VDD", "x"], ["pmos", "B", "VDD", "x"], ["pmos", "C", "x", "Y"],
-  ["nmos", "A", "Y", "y"], ["nmos", "B", "y", "GND"], ["nmos", "C", "Y", "GND"]
-], ["A", "B", "C"], ["Y"]);
-
-/** XOR à 8 transistors (deux inverseurs d'entrée, deux branches complexes). */
-const XOR = netSchematic([
-  ["pmos", "A", "VDD", "An"], ["nmos", "A", "An", "GND"], ["pmos", "B", "VDD", "Bn"], ["nmos", "B", "Bn", "GND"],
-  ["pmos", "A", "VDD", "p1"], ["pmos", "Bn", "p1", "Y"], ["pmos", "An", "VDD", "p2"], ["pmos", "B", "p2", "Y"],
-  ["nmos", "A", "Y", "n1"], ["nmos", "B", "n1", "GND"], ["nmos", "An", "Y", "n2"], ["nmos", "Bn", "n2", "GND"]
-], ["A", "B"], ["Y"]);
 
 test("modèles : le schéma dessiné décrit la même cellule que la topologie, sans erreur ERC", () => {
   for (const p of ALL) {

@@ -5,6 +5,7 @@ import { schematicSvg } from "../core/schematicSvg.ts";
 import { layoutSvg } from "../core/svg.ts";
 import type { CellParams, Rules } from "../core/types.ts";
 import { fs, openDialog, openDocument, path, saveDialog, shell, ui, type DocumentSession } from "../../../../sdk/index.ts";
+import type { AutoReply, AutoRequest } from "./autoroute.worker.ts";
 import { LayoutView, type LayoutTool } from "./layoutView.ts";
 import { moveItems } from "../core/schematic.ts";
 import { LeftPanel, SCH_TOOLS, SidePanel } from "./panels.ts";
@@ -132,18 +133,55 @@ async function loadRules(store: Store): Promise<void> {
   } catch (e) { ui.toast(`Paramètres incompatibles avec ces règles :\n${(e as Error).message}`, { kind: "error" }); }
 }
 
-async function place(store: Store, view: LayoutView): Promise<void> {
+/** Un schéma sans erreur et non vide ; sinon, explique pourquoi on ne peut pas en faire un layout. */
+async function ready(store: Store, title: string): Promise<boolean> {
   const errors = store.analysis.circuit.erc.filter(e => e.level === "error");
-  if (!store.analysis.circuit.transistors.length || errors.length) {
-    await ui.alertBox("Placement impossible", errors.length ? "Le schéma a des erreurs à corriger d'abord." : "Le schéma ne contient aucun transistor.", errors.map(e => e.message).join("\n") || undefined);
-    return;
-  }
+  if (store.analysis.circuit.transistors.length && !errors.length) return true;
+  await ui.alertBox(title, errors.length ? "Le schéma a des erreurs à corriger d'abord." : "Le schéma ne contient aucun transistor.", errors.map(e => e.message).join("\n") || undefined);
+  return false;
+}
+
+async function place(store: Store, view: LayoutView): Promise<void> {
+  if (!(await ready(store, "Placement impossible"))) return;
   if (store.cell.layout.shapes.length) {
     const r = await ui.choose({ title: "Replacer les transistors ?", message: "Le layout actuel, câblage compris, sera remplacé par les transistors seuls (Ctrl+Z pour revenir).", buttons: [{ id: "cancel", label: "Annuler" }, { id: "go", label: "Replacer", primary: true, danger: true }] });
     if (r !== "go") return;
   }
   store.placeFromSchematic();
   view.fit();
+}
+
+let routing = false;
+
+/** Layout automatique : placement et routage calculés dans un fil à part, abandonnables. */
+async function autoLayout(store: Store, view: LayoutView): Promise<void> {
+  if (routing || !(await ready(store, "Layout automatique impossible"))) return;
+  if (store.cell.layout.shapes.length) {
+    const r = await ui.choose({ title: "Remplacer le layout ?", message: "Le layout actuel, retouches comprises, sera remplacé par un layout automatique (Ctrl+Z pour revenir).", buttons: [{ id: "cancel", label: "Annuler" }, { id: "go", label: "Remplacer", primary: true, danger: true }] });
+    if (r !== "go") return;
+  }
+  const { schematic, bulkN, bulkP, rules, name } = store.cell;
+  const asked = JSON.stringify([schematic, bulkN, bulkP, rules, name]);
+  routing = true;
+  const worker = new Worker(new URL("autoroute.js", location.href), { type: "module" });
+  const finish = () => { routing = false; worker.terminate(); progress.close(); };
+  const progress = ui.toast("Layout automatique en cours…", { sticky: true, actions: [{ label: "Abandonner", run: () => finish() }] });
+  worker.onerror = e => { finish(); ui.toast(`Layout automatique impossible — ${e.message}`, { kind: "error" }); };
+  worker.onmessage = (e: MessageEvent<AutoReply>) => {
+    finish();
+    if ("error" in e.data) { ui.toast(`Layout automatique impossible — ${e.data.error}`, { kind: "error" }); return; }
+    const now = store.cell;
+    if (JSON.stringify([now.schematic, now.bulkN, now.bulkP, now.rules, now.name]) !== asked) {
+      ui.toast("Le schéma a changé pendant le calcul : relance le layout automatique.", { kind: "warn" });
+      return;
+    }
+    const { layout, complete, unrouted } = e.data.result;
+    store.applyLayout(layout);
+    if (store.mode === "layout") view.fit();
+    if (complete) ui.toast("Layout automatique terminé : DRC et LVS au vert.", { kind: "ok" });
+    else ui.toast(unrouted.length ? `Routage incomplet : termine à la main ${unrouted.join(", ")} (fils guides).` : "Layout automatique avec des défauts : vois les onglets DRC et LVS.", { kind: "warn" });
+  };
+  worker.postMessage({ schematic, bulk: { n: bulkN, p: bulkP }, rules, name } satisfies AutoRequest);
 }
 
 async function main(): Promise<void> {
@@ -232,6 +270,7 @@ async function main(): Promise<void> {
       case "zoom+": view().zoomBy(1.25); break;
       case "zoom-": view().zoomBy(0.8); break;
       case "place": void place(store, lay); break;
+      case "auto": void autoLayout(store, lay); break;
       case "routed": if (store.cell.template) void left.apply(store.cell.template).then(() => lay.fit()); break;
       case "rules": void loadRules(store); break;
     }

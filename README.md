@@ -99,7 +99,9 @@ analysées par la coque Rust (`ttf-parser`).
 1. **Schéma** en transistors (NMOS, PMOS, VDD, GND, entrées, sorties, noms de nœuds, fils), ou un modèle INV, NAND,
    NOR, TGATE ; contrôle électrique (ERC) ; netlist SPICE tirée du schéma.
 2. **Placement** : les transistors sont posés (diffusions partagées quand c'est possible), avec les rails et les plots.
-3. **Routage à la main** (fils, contacts, vias, métal 1 et 2), guidé par les liaisons manquantes.
+3. **Routage à la main** (fils, contacts, vias, métal 1 et 2), guidé par les liaisons manquantes — ou **Auto layout**,
+   qui place et route tout seul (`core/autoroute.ts` ; au-delà d'une vingtaine de transistors, il peut laisser des
+   liaisons à terminer).
 4. **Vérification** : DRC (largeur, espacement) et LVS (le layout correspond-il au schéma ?).
 
 - `src/core` : schéma, placement, extraction, LVS, DRC, modèles, netlist, rapport — TypeScript pur, testé ;

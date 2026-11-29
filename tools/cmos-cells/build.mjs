@@ -21,5 +21,5 @@ export default async function build({ toolDir, outDir, common }) {
 </body>
 </html>
 `);
-  return [{ ...common, entryPoints: { cells: join(toolDir, "src/app/main.ts") }, outdir: outDir, format: "esm", platform: "browser" }];
+  return [{ ...common, entryPoints: { cells: join(toolDir, "src/app/main.ts"), autoroute: join(toolDir, "src/app/autoroute.worker.ts") }, outdir: outDir, format: "esm", platform: "browser" }];
 }
