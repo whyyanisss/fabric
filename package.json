@@ -9,15 +9,16 @@
     "web": "node scripts/build.mjs && node scripts/dev-browser.mjs --web",
     "build": "node scripts/build.mjs",
     "watch": "node scripts/build.mjs --watch",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p sdk/test/tsconfig.json && tsc --noEmit -p tools/spec/tsconfig.json && tsc --noEmit -p tools/cmos-cells/tsconfig.json",
-    "test": "npm run test:sdk && npm run test:spec && npm run test:cmos",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p sdk/test/tsconfig.json && tsc --noEmit -p tools/spec/tsconfig.json && tsc --noEmit -p tools/cmos-cells/tsconfig.json && tsc --noEmit -p tools/mips/tsconfig.json",
+    "test": "npm run test:sdk && npm run test:spec && npm run test:cmos && npm run test:mips",
     "test:spec": "cd tools/spec && node --test \"test/**/*.test.ts\"",
     "dev": "tauri dev",
     "dev:browser": "node scripts/build.mjs && node scripts/dev-browser.mjs",
     "app": "tauri build",
     "tauri": "tauri",
     "test:cmos": "cd tools/cmos-cells && node --test \"test/**/*.test.ts\"",
-    "test:sdk": "node --test \"sdk/test/**/*.test.ts\""
+    "test:sdk": "node --test \"sdk/test/**/*.test.ts\"",
+    "test:mips": "cd tools/mips && node --test \"test/**/*.test.ts\""
   },
   "dependencies": {
     "@tauri-apps/api": "~2.12.0",

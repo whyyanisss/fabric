@@ -1,0 +1,26 @@
+{
+  "id": "mips",
+  "name": "Atelier MIPS32",
+  "version": "0.1.0",
+  "description": "Assembleur et simulateur MIPS32 : tableau de saisie, exécution pas à pas, points d'arrêt, registres, mémoire, code machine, export .hex et chronogramme du pipeline.",
+  "summary": "Assembleur, simulateur pas à pas et pipeline.",
+  "color": "#1D4ED8",
+  "icon": "icon.svg",
+  "fileTypes": [
+    {
+      "suffix": ".asm",
+      "label": "Programme assembleur"
+    }
+  ],
+  "actions": [
+    {
+      "id": "new",
+      "label": "Nouveau programme"
+    }
+  ],
+  "window": {
+    "width": 1480,
+    "height": 860
+  },
+  "build": "build.mjs"
+}

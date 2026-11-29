@@ -1,0 +1,136 @@
+/* Atelier MIPS32 : seulement ce qui est propre à l'outil ; le reste vient du thème commun (sdk/theme.css). */
+:root{--lw:246px;--rw:424px;--logo-a:#1D4ED8;--logo-b:#B45309;
+  --c-label:#B45309;--c-op:#15803D;--c-params:#1D4ED8;--c-comment:#6B7280}
+
+#top .doc{max-width:200px}
+#top .check,.drawer .check{display:flex;align-items:center;gap:5px;white-space:nowrap;font-size:11px}
+.menu{position:relative}
+.menu .ctxmenu{position:absolute;left:0;top:calc(100% + 4px);min-width:250px}
+.ctxmenu hr{border:0;border-top:1px solid var(--line);margin:4px 2px;width:auto}
+#status .bad{color:#B91C1C;font-weight:600}
+.hint{color:var(--mut);font-size:10.5px;margin:6px 0}
+
+.c-label{color:var(--c-label)}
+.c-op{color:var(--c-op)}
+.c-params{color:var(--c-params)}
+.c-comment{color:var(--c-comment)}
+
+/* Référence des instructions */
+#panel{display:flex;flex-direction:column;overflow:hidden}
+.ref-head{padding:10px 12px 0;border-bottom:1px solid var(--line)}
+.ref-head h3{margin:0 0 8px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+.ref-head input{width:100%}
+.ref-list{overflow:auto;flex:1;min-height:0;padding:0 6px 10px}
+.ref-list h4{margin:12px 6px 4px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+.ins{padding:3px 6px;border-radius:3px}
+.ins[data-mn]{cursor:pointer}
+.ins[data-mn]:hover,.ins[data-mn]:focus-visible{background:#EEF0F3;outline:none}
+.ins code{display:block;font:11px/1.5 var(--mono);color:var(--c-params)}
+.ins code b{color:var(--c-op)}
+.ins small{display:block;color:var(--mut);font-size:10.5px;line-height:1.35}
+
+/* Plan de travail : barre de lignes, tableau, tiroir */
+#ws{display:flex;flex-direction:column;overflow:hidden;padding:8px 10px 10px}
+.rowbar{display:flex;gap:4px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.rowbar button{font-size:11px}
+.rowbar .sep{margin:2px 3px}
+.table{flex:1;min-height:0;display:flex;flex-direction:column}
+.thead,.trow{display:grid;grid-template-columns:46px 22px minmax(0,13ch) minmax(0,10ch) minmax(0,1.1fr) minmax(0,1.3fr);column-gap:3px;align-items:center}
+.thead{padding:5px 6px;border-bottom:1px solid var(--line);font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;scrollbar-gutter:stable;overflow:hidden}
+.thead span:not(.num){padding-left:6px}
+.thead .num{text-align:right;color:var(--mut)}
+.tbody{flex:1;min-height:0;overflow:auto;padding:3px 6px 40px;scrollbar-gutter:stable}
+.trow{padding:1px 0}
+.trow .num{text-align:right;padding:2px 4px;border-radius:2px;color:var(--mut);font-size:11px;cursor:pointer;user-select:none;white-space:nowrap}
+.trow .plus{padding:0;height:20px;border-color:transparent;background:transparent;color:var(--mut)}
+.trow:hover .plus,.trow.cur .plus{border-color:var(--line2);background:#fff}
+.trow input{font:inherit;min-width:0;width:100%;height:22px;padding:1px 5px;border:1px solid var(--line);border-radius:2px;background:#fff}
+.trow input:focus{outline:none;border-color:var(--sel);box-shadow:0 0 0 1px var(--sel)}
+.trow.cur .num{background:#E5E7EB;color:var(--fg)}
+.trow.bp .num{background:#B91C1C;color:#fff}
+.trow.exec .num{background:#15803D;color:#fff}
+.trow.exec input{background:#ECFDF3;border-color:#A7E0BC}
+
+.splitter{height:9px;flex:none;cursor:row-resize;touch-action:none;position:relative}
+.splitter::after{content:"";position:absolute;left:calc(50% - 20px);top:3px;width:40px;height:3px;border-radius:2px;background:var(--line2)}
+.drawer{flex:none;display:flex;flex-direction:column;min-height:0}
+
+.tabs{display:flex;align-items:center;border-bottom:1px solid var(--line);padding:5px 6px 0;gap:1px;flex:none}
+.tabs button{border:0;border-radius:3px 3px 0 0;background:transparent;padding:4px 8px;font-size:11px}
+.tabs button.on{font-weight:600;box-shadow:inset 0 -2px 0 var(--sel)}
+
+.preview{flex:1;min-height:0;overflow:auto;margin:0;padding:6px 0;font:11.5px/1.55 var(--mono);white-space:pre}
+.preview div{padding:0 10px;min-width:max-content}
+.preview div.cur{background:#FDF0E8}
+
+.drawer .tabs .check{margin-left:auto;padding-bottom:3px}
+.pipeline{flex:1;min-height:0;display:flex;flex-direction:column}
+.pipeline .stats{flex:none;padding:4px 10px;border-bottom:1px solid var(--line);color:var(--mut);font-size:11px}
+.pipeline .stats:empty{display:none}
+.pipeline .stats b{color:var(--fg)}
+.pipeline .grid{flex:1;min-height:0;overflow:auto}
+.pipeline .hint{padding:0 10px}
+.pipeline table{border-collapse:separate;border-spacing:0;font-size:11px;white-space:nowrap}
+.pipeline th,.pipeline td{height:20px;padding:0 4px;font-weight:400;text-align:left;border-bottom:1px solid var(--line)}
+.pipeline td{min-width:34px;text-align:center;border-right:1px solid #F1F2F4}
+.pipeline thead th,.pipeline thead td{position:sticky;top:0;z-index:2;background:var(--chrome);color:var(--mut);font-size:10px}
+.pipeline tbody th{position:sticky;z-index:1;background:#fff}
+.pipeline thead th{z-index:3}
+.pipeline .n{left:0;width:44px;min-width:44px;max-width:44px;text-align:right;color:var(--mut)}
+.pipeline .asm{left:44px;width:190px;min-width:190px;max-width:190px;overflow:hidden;text-overflow:ellipsis}
+.pipeline .why{left:234px;width:150px;min-width:150px;max-width:150px;overflow:hidden;text-overflow:ellipsis;color:var(--mut);font-size:10.5px;border-right:1px solid var(--line2)}
+.pipeline tr.flushed th{color:#9CA3AF;text-decoration:line-through}
+.pipeline tr.flushed th.why{text-decoration:none;color:#B91C1C}
+.pipeline td.s-if{background:#E8EEFB}
+.pipeline td.s-id{background:#FBF0DC}
+.pipeline td.s-ex{background:#E3F4E8}
+.pipeline td.s-mem{background:#F1E9FB}
+.pipeline td.s-wb{background:#E9ECEF}
+.pipeline td.s-x{background:#FEE2E2;color:#B91C1C;font-weight:700}
+.pipeline td.wait{background:repeating-linear-gradient(135deg,#fff 0 3px,#E5E7EB 3px 5px);color:var(--mut)}
+.pipeline td.fwd{box-shadow:inset 0 0 0 2px var(--sel);font-weight:600}
+
+/* Inspecteur et console */
+#props{display:flex;flex-direction:column;overflow:hidden}
+.inspector{flex:1;min-height:0;display:flex;flex-direction:column}
+.membar,.codebar{display:flex;align-items:center;gap:4px;padding:6px 10px;border-bottom:1px solid var(--line)}
+.membar input{width:11ch}
+.inspector .body{flex:1;min-height:0;overflow:auto;padding:6px 10px 10px}
+.state{display:grid;grid-template-columns:auto auto auto auto;justify-content:start;gap:2px 12px;margin:2px 0 8px}
+.state dt{color:var(--mut)}
+.state dd{margin:0;font-weight:600}
+.state dd span{font-weight:400;color:var(--mut)}
+.inspector table{border-collapse:collapse;width:100%;font-size:11px;white-space:nowrap}
+.inspector th,.inspector td{padding:1px 4px;text-align:left;font-weight:400}
+.inspector th{color:var(--mut)}
+.inspector thead th,.inspector thead td{color:var(--mut);font-size:10px;border-bottom:1px solid var(--line)}
+.regs th{width:34px}
+.regs .num{text-align:right}
+.regs .role{color:var(--mut);font-size:10.5px}
+.regs tr.chg th,.regs tr.chg td{background:#FDEBD8;color:#9A3412;font-weight:600}
+.mem .zero{color:#B6BBC4}
+.code .asm{color:var(--c-params)}
+.code .sub,.code .ln{color:var(--mut)}
+.inspector table.code th,.inspector table.code td{padding:1px 3px}
+.code tr.cur th,.code tr.cur td{background:#15803D;color:#fff}
+
+.console{flex:none;height:min(240px,32vh);display:flex;flex-direction:column;border-top:1px solid var(--line2);padding:8px 10px}
+.console h3{margin:0 0 6px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+.console .log{flex:1;min-height:0;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:3px;padding:5px 8px;white-space:pre-wrap;word-break:break-all}
+.console .log .err{color:#B91C1C}
+.console .log .inp{color:var(--c-params)}
+.console .log .info{color:var(--mut)}
+.console form{display:flex;align-items:center;gap:5px;margin-top:6px}
+.console form label{white-space:nowrap;font-weight:600}
+.console form input{flex:1;border-color:var(--sel)}
+
+@media (max-width:1250px){
+  :root{--lw:200px;--rw:368px}
+  .regs .role,.regs thead td:last-child{display:none}
+  .pipeline .why{display:none}
+  #top .doc{display:none}
+}
+@media (max-width:980px){
+  :root{--lw:0px;--rw:300px}
+  #panel{display:none}
+}

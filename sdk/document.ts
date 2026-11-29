@@ -25,6 +25,8 @@ export interface DocumentOptions {
   suffix: string;
   /** Libellé du type de fichier, ex. « Cellule CMOS ». */
   label: string;
+  /** Autres suffixes que « Ouvrir » accepte, ex. `.txt`. */
+  also?: string[];
   /** Contenu d'un nouveau document pour une action (`new`…), ou null pour annuler. */
   create: (action: string) => Promise<{ text: string; name: string } | null>;
   /** Avant enregistrement : l'outil vide ce qu'il a en attente (champ en cours de saisie…). */
@@ -105,6 +107,23 @@ export class DocumentSession {
     return true;
   }
 
+  /** Nouveau document, dans une autre fenêtre du même outil. */
+  async openNew(): Promise<void> {
+    await this.openSame({ action: "new" });
+  }
+
+  /** Choisit un fichier et l'ouvre dans une autre fenêtre du même outil. */
+  async openOther(): Promise<void> {
+    const extensions = [this.opts.suffix, ...this.opts.also ?? []].map(s => s.split(".").pop()!);
+    const file = await openDialog({ defaultPath: this.dir, filters: [{ name: this.opts.label, extensions }] });
+    if (file) await this.openSame({ file });
+  }
+
+  private async openSame(p: { file?: string; action?: string }): Promise<void> {
+    const t = (await listTools()).find(x => x.id === this.opts.tool);
+    if (t) await openTool(t, p);
+  }
+
   /** false : l'utilisateur annule la fermeture. */
   async confirmClose(): Promise<boolean> {
     this.opts.flush?.();
@@ -161,10 +180,6 @@ export async function openDocument(o: DocumentOptions): Promise<DocumentSession 
   addRecent(file, o.tool);
   const session = new DocumentSession(o, file, text);
 
-  const openSame = async (p: { file?: string; action?: string }) => {
-    const t = (await listTools()).find(x => x.id === o.tool);
-    if (t) await openTool(t, p);
-  };
   addEventListener("keydown", e => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const k = e.key.toLowerCase();
@@ -172,11 +187,8 @@ export async function openDocument(o: DocumentOptions): Promise<DocumentSession 
     if (k === "s" && e.shiftKey) run(() => session.saveAs());
     else if (k === "s") run(() => session.save());
     else if (k === "w") run(async () => { if (await session.confirmClose()) await win.close(); });
-    else if (k === "n" && !e.shiftKey) run(() => openSame({ action: "new" }));
-    else if (k === "o") run(async () => {
-      const f = await openDialog({ defaultPath: session.dir, filters: [{ name: o.label, extensions: [o.suffix.split(".").pop()!] }] });
-      if (f) await openSame({ file: f });
-    });
+    else if (k === "n" && !e.shiftKey) run(() => session.openNew());
+    else if (k === "o") run(() => session.openOther());
   }, true);
   await win.guardClose(() => session.confirmClose());
   return session;

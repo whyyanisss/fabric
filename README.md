@@ -12,6 +12,7 @@ fabric/
   tools/
     spec/           SPEC : éditeur de documentation technique (migré de l'extension VS Code)
     cmos-cells/     générateur de cellules CMOS + éditeur de layout (cahier des charges dans docs/)
+    mips/           atelier MIPS32 : assembleur, simulateur, pipeline (réécriture d'un outil Python)
   scripts/
     build.mjs       construit le hub et chaque outil dans dist/
     dev-browser.mjs lance Fabric sans Tauri (npm start) ou sert de banc d'essai (commandes natives par Node)
@@ -74,7 +75,7 @@ construction de l'installeur NSIS (artefact `fabric-installeur-windows` de l'ex�
 npm run build          # construit dist/
 npm run watch          # reconstruction continue (F5 dans la fenêtre pour recharger)
 npm run dev:browser    # banc d'essai : http://localhost:5179 (dialogues remplacés par une saisie de chemin)
-npm test               # tests du SDK, de SPEC et des cellules CMOS
+npm test               # tests du SDK, de SPEC, des cellules CMOS et de l'atelier MIPS32
 npm run typecheck
 ```
 
@@ -113,3 +114,21 @@ schéma SVG, layout JSON `layout-lambda` et SVG, rapport. Limite : les prises de
 vérifiées.
 
 Un fichier `*.cell.json` contient les paramètres, les règles utilisées et le layout (retouché ou non).
+
+## Atelier MIPS32 dans Fabric
+
+`tools/mips` reprend en TypeScript l'assembleur, le simulateur et l'éditeur en tableau d'un outil Python/Tkinter :
+
+- **Saisie** en colonnes Label / Opcode / Paramètres / Commentaires (`;` ouvre un commentaire), avec référence des
+  instructions, aperçu du fichier et annulation.
+- **Exécution** continue ou pas à pas, points d'arrêt, delay slot au choix ; registres r0..r31, mémoire, code
+  machine, console avec saisies ; export `.hex` du code et des données (`$readmemh`).
+- **Pipeline** IF, ID, EX, MEM, WB : chronogramme des instructions exécutées, suspensions, envois (forwarding),
+  annulations, nombre de cycles avec et sans envois. Hypothèses du modèle (branchements décidés dans ID, mémoire et
+  multiplication sans attente) : en tête de `src/core/pipeline.ts`.
+
+Différences avec l'outil d'origine : un `;` entre guillemets reste dans la chaîne, et un label seul sur sa ligne suit
+l'alignement du `.word` ou `.half` qui vient après.
+
+- `src/core` : assembleur, désassembleur, simulateur, pipeline, lecture des fichiers — TypeScript pur, testé ;
+- `src/app` : interface.
