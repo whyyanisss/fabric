@@ -1,0 +1,30 @@
+{
+  "id": "spec",
+  "name": "SPEC",
+  "version": "0.20.0",
+  "description": "Éditeur graphique de documentation technique : pages, blocs, machines à états, connexions, tableaux, chronogrammes, import Verilog, export PDF / SVG / PNG.",
+  "color": "#6D28D9",
+  "icon": "icon.svg",
+  "fileTypes": [
+    {
+      "suffix": ".spec.json",
+      "label": "Document SPEC"
+    }
+  ],
+  "actions": [
+    {
+      "id": "new",
+      "label": "Nouveau document"
+    },
+    {
+      "id": "template",
+      "label": "Depuis un modèle…"
+    }
+  ],
+  "window": {
+    "width": 1440,
+    "height": 900
+  },
+  "build": "build.mjs",
+  "summary": "Documentation technique : pages, blocs, FSM, tableaux."
+}

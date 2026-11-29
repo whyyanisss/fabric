@@ -1,0 +1,176 @@
+import { deleteObjects, newId, type SpecObject } from "../../core/model/index.ts";
+import { TEXT_SIZE, layoutTextObject, textBoxStyle, textContent } from "../../core/scene/scene.ts";
+import { plainDoc, plainText, type RtDoc } from "../../core/text/index.ts";
+import { labelFrame, shapeProps, shapeStyle } from "../../core/shapes/shapes.ts";
+import { PAD_X, CELL_SCALE, insertRow, layoutTable, setCells, tableProps, tableStyle } from "../../core/tables/tables.ts";
+import { openCodeEditor, type CodeEditor } from "../panels/richObjects.ts";
+import { loadMath, mathReady } from "../services/mathLoader.ts";
+import { CSS_FAMILY } from "../../core/text/fonts.ts";
+import { TextEditor } from "../editor/textEditor.ts";
+import { PX_PER_MM } from "../canvas/workspace.ts";
+import { render } from "../app/chrome.ts";
+import { currentPage, edit, flash, fonts, sel, sync, vscode, workspace, ws } from "../app/context.ts";
+import { zoom } from "./zoom.ts";
+
+/** Édition de texte : zones de texte, étiquettes, cellules de tableau, code et formules. */
+
+export let editor: TextEditor | null = null;
+export let editingId: string | null = null;
+
+
+/* ---------- Texte ---------- */
+
+/** Ajoute une zone de texte sous le dernier objet de la page courante, sur toute la largeur utile. */
+export function addText(content: RtDoc = plainDoc(), editNow = true): void {
+  const page = currentPage();
+  if (!page || !fonts) return;
+  const [mt, mr, , ml] = page.margins;
+  const id = newId("o");
+  edit(doc => {
+    const p = doc.pages.find(x => x.id === page.id)!;
+    const bottom = Math.max(mt, ...p.order.map(oid => doc.objects[oid]).filter(o => !!o).map(o => o!.y + o!.h + 4));
+    const o: SpecObject = {
+      id, page: p.id, type: "text", x: ml, y: bottom, w: Math.max(20, p.size.w - ml - mr), h: 0, rot: 0,
+      locked: false, hidden: false, group: null, props: { content }, style: {}
+    };
+    o.h = layoutTextObject(o, fonts!).height;
+    doc.objects[id] = o;
+    p.order.push(id);
+  });
+  sel.select([id]);
+  if (editNow) openEditor(id, true);
+}
+
+export function openCellEditor(id: string, r: number, c: number, selectAll = false): void {
+  closeEditor(true);
+  const doc = sync.doc, o = doc?.objects[id];
+  if (!doc || !o || o.type !== "table" || !fonts) return;
+  if (o.locked) { flash("Verrouillé (Ctrl+L)."); return; }
+  const l = layoutTable(o, fonts), p = tableProps(o), st = tableStyle(o);
+  const box = l.cells.find(b => b.r === r && b.c === c);
+  if (!box) return;
+  const wrap = workspace.wrapOf(o.page);
+  if (!wrap) return;
+  sel.cell = { id, r1: r, c1: c, r2: r, c2: c };
+  editingId = id;
+  document.body.classList.add("editing-text");
+  const cell = p.cells[r]![c]!;
+  const fill = cell.fill ?? (box.header ? st.headerFill : p.zebra && (r - p.headerRows) % 2 === 1 ? st.zebraFill : "#FFFFFF");
+  editor = new TextEditor({
+    host: wrap, scale: PX_PER_MM * zoom, x: o.x + box.x + PAD_X, y: o.y + box.y,
+    w: (box.w - 2 * PAD_X) / CELL_SCALE, textScale: CELL_SCALE, content: cell.text,
+    valign: { frameH: box.h }, align: box.align, color: box.header ? st.headerText : st.textColor, background: fill, selectAll,
+    onTab: back => {
+      // Cellule suivante dans l'ordre de lecture ; Tab sur la dernière ajoute une ligne (comme un traitement de texte).
+      const t = sync.doc?.objects[id];
+      if (!t || !fonts) return;
+      const order = layoutTable(t, fonts).cells.map(b => [b.r, b.c] as const);
+      const i = order.findIndex(([a, b]) => a === r && b === c);
+      if (!back && i === order.length - 1) {
+        sync.update(d => { const x = d.objects[id]!; x.props = insertRow(tableProps(x), tableProps(x).cells.length) as unknown as Record<string, unknown>; }, true);
+        openCellEditor(id, tableProps(sync.doc!.objects[id]!).cells.length - 1, 0, true);
+        return;
+      }
+      const next = order[Math.max(0, Math.min(order.length - 1, i + (back ? -1 : 1)))]!;
+      openCellEditor(id, next[0], next[1], true);
+    },
+    onClose: json => {
+      editor = null;
+      editingId = null;
+      document.body.classList.remove("editing-text");
+      if (json && sync.doc?.objects[id]) {
+        sync.update(d => { const x = d.objects[id]!; x.props = setCells(tableProps(x), r, c, r, c, { text: json }) as unknown as Record<string, unknown>; }, true);
+      } else render();
+      ws.focus({ preventScroll: true });
+    }
+  });
+}
+
+export function openEditor(id: string, isNew = false): HTMLElement | null {
+  closeEditor(true);
+  const doc = sync.doc, o = doc?.objects[id];
+  if (!doc || !o || !fonts) return null;
+  const frame = o.type === "shape" ? labelFrame(o) : null;
+  if (o.type !== "text" && !frame) return null;
+  if (o.locked) { flash("Verrouillé (Ctrl+L)."); return null; }
+  editingId = id;
+  workspace.refresh();
+  const wrap = workspace.wrapOf(o.page);
+  if (!wrap) { editingId = null; return null; }
+  document.body.classList.add("editing-text");
+  // La surcouche tourne autour du centre de l'objet, comme son rendu.
+  const pivot = { x: o.x + o.w / 2, y: o.y + o.h / 2 };
+  const place = frame
+    ? {
+      x: o.x + frame.x, y: o.y + frame.y, w: frame.w, content: shapeProps(o).label ?? plainDoc(),
+      valign: frame.valign === "middle" ? { frameH: frame.h } : undefined,
+      align: frame.align === "center" ? "center" as const : "left" as const, color: shapeStyle(o).textColor
+    }
+    : (() => {
+      // Zone de texte : corps, police et couleur propres (J15) ; l'éditeur reproduit la mise en page réduite / agrandie.
+      const st = textBoxStyle(o), k = (st.textSize ?? TEXT_SIZE) / TEXT_SIZE;
+      return { x: o.x, y: o.y, w: o.w / k, textScale: k, content: textContent(o), color: st.textColor ?? undefined, family: st.font ? CSS_FAMILY[st.font] : undefined };
+    })();
+  editor = new TextEditor({
+    host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
+    onClose: json => {
+      editor = null;
+      editingId = null;
+      document.body.classList.remove("editing-text");
+      const cur = sync.doc?.objects[id];
+      if (cur?.type === "shape") {
+        if (json) sync.update(d => {
+          const t = d.objects[id]!;
+          const { label: _old, ...rest } = t.props;
+          t.props = plainText(json).trim() ? { ...rest, label: json } : rest; // étiquette vide : supprimée
+        }, true);
+        else render();
+      } else if (cur && isNew && !plainText(json ?? textContent(cur)).trim()) {
+        sync.update(d => deleteObjects(d, [id]), true);
+      } else if (cur && json) {
+        sync.update(d => {
+          const t = d.objects[id]!;
+          t.props = { ...t.props, content: json };
+          t.h = layoutTextObject(t, fonts!).height;
+        }, true);
+      } else render();
+      ws.focus({ preventScroll: true });
+    }
+  });
+  return editor.view.dom as HTMLElement;
+}
+
+export function closeEditor(commit: boolean): void {
+  editor?.close(commit);
+}
+
+/* ---------- Code et formules ---------- */
+
+export let codeEditor: CodeEditor | null = null;
+
+export function editCode(id: string): void {
+  const o = sync.doc?.objects[id], wrap = o ? workspace.wrapOf(o.page) : null;
+  if (!o || !wrap || o.type !== "code" || !sync.editable) return;
+  if (o.locked) { flash("Verrouillé (Ctrl+L)."); return; }
+  codeEditor?.close(true);
+  codeEditor = openCodeEditor(wrap, o, PX_PER_MM * zoom, source => {
+    codeEditor = null;
+    if (source !== null) edit(d => { const x = d.objects[id]; if (x) x.props = { ...x.props, source }; });
+    ws.focus({ preventScroll: true });
+  });
+}
+
+/** Code : remis en page ; formule : recomposée (erreur TeX signalée, ancienne formule gardée). */
+export function richEdit(kind: "code" | "math", patch: Record<string, unknown>): void {
+  // Formule : MathJax d'abord (chargé à la demande), puis la modification.
+  if (kind === "math" && !mathReady()) { void loadMath(m => vscode.postMessage(m)).then(() => richEdit(kind, patch)).catch(e => flash(String((e as Error).message))); return; }
+  const retypeset = mathReady();
+  edit(d => {
+    for (const id of sel.ids) {
+      const o = d.objects[id];
+      if (!o || o.type !== kind) continue;
+      o.props = { ...o.props, ...patch };
+      if (kind === "math" && retypeset) { retypeset(o); const err = (o.props as { error?: string }).error; if (err) flash(`Formule : ${err}`); }
+    }
+  });
+}

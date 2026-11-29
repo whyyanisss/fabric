@@ -1,0 +1,88 @@
+/**
+ * Menu contextuel minimal (les boîtes `confirm`/`prompt` sont indisponibles dans une webview VS Code).
+ * Un seul menu ouvert à la fois ; Échap, un clic ailleurs ou le défilement le ferment.
+ */
+export interface MenuItem {
+  label: string;
+  hint?: string;
+  /** Icône SVG (balisage interne à SPEC, jamais issu du document). */
+  icon?: string;
+  /** Élément coché (outil actif). */
+  checked?: boolean;
+  /** Mots supplémentaires pour la recherche. */
+  keywords?: string;
+  danger?: boolean;
+  disabled?: boolean;
+  run(): void;
+}
+
+let open: HTMLElement | null = null;
+
+export function closeMenu(): boolean {
+  if (!open) return false;
+  open.remove();
+  open = null;
+  return true;
+}
+
+/** Sans accents ni casse : « memoire » trouve « Mémoire ». */
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+export function showMenu(x: number, y: number, items: (MenuItem | "-")[], opts: { search?: string } = {}): void {
+  closeMenu();
+  const m = document.createElement("div");
+  m.className = "ctxmenu";
+  m.setAttribute("role", "menu");
+  let input: HTMLInputElement | null = null;
+  if (opts.search !== undefined) {
+    // Champ de recherche : filtre les entrées ; Entrée choisit la première visible.
+    input = Object.assign(document.createElement("input"), { type: "search", placeholder: opts.search, className: "msearch", spellcheck: false });
+    m.append(input);
+  }
+  for (const it of items) {
+    if (it === "-") { m.append(Object.assign(document.createElement("hr"), {})); continue; }
+    const b = document.createElement("button");
+    b.setAttribute("role", "menuitem");
+    b.disabled = !!it.disabled;
+    if (it.danger) b.classList.add("danger");
+    if (it.checked) b.classList.add("checked");
+    b.innerHTML = `${it.icon ? `<i class="mi">${it.icon}</i>` : ""}<span></span>${it.hint ? `<kbd></kbd>` : ""}`;
+    b.querySelector("span")!.textContent = it.label;
+    if (it.hint) b.querySelector("kbd")!.textContent = it.hint;
+    b.addEventListener("click", () => { closeMenu(); it.run(); });
+    b.dataset.find = fold(`${it.label} ${it.keywords ?? ""} ${it.hint ?? ""}`);
+    m.append(b);
+  }
+  input?.addEventListener("input", () => {
+    const words = fold(input!.value).split(/\s+/).filter(Boolean);
+    for (const el of m.children) {
+      if (el instanceof HTMLButtonElement) el.hidden = !words.every(w => el.dataset.find!.includes(w));
+      else if (el instanceof HTMLHRElement) el.hidden = words.length > 0;
+    }
+  });
+  input?.addEventListener("keydown", e => {
+    if (e.key !== "Enter") return;
+    (m.querySelector("button:not(:disabled):not([hidden])") as HTMLButtonElement | null)?.click();
+    e.preventDefault();
+  });
+  document.body.append(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = `${Math.max(4, Math.min(x, innerWidth - r.width - 4))}px`;
+  m.style.top = `${Math.max(4, Math.min(y, innerHeight - r.height - 4))}px`;
+  open = m;
+  ((input ?? m.querySelector("button:not(:disabled)")) as HTMLElement | null)?.focus();
+}
+
+addEventListener("pointerdown", e => { if (open && !open.contains(e.target as Node)) closeMenu(); }, true);
+addEventListener("keydown", e => {
+  if (!open) return;
+  if (e.key === "Escape") { closeMenu(); e.stopPropagation(); e.preventDefault(); return; }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const btns = [...open.querySelectorAll<HTMLButtonElement>("button:not(:disabled):not([hidden])")];
+    const i = btns.indexOf(document.activeElement as HTMLButtonElement);
+    btns[(i + (e.key === "ArrowDown" ? 1 : btns.length - 1)) % btns.length]?.focus();
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}, true);
+addEventListener("blur", () => closeMenu());

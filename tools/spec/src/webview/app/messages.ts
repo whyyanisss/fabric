@@ -1,0 +1,50 @@
+import { onMathCode } from "../services/mathLoader.ts";
+import { setLibraries } from "../panels/components.ts";
+import type { HostMessage } from "../../shared/protocol.ts";
+import { renderUpdateBanner } from "./chrome.ts";
+import { fileName, props, sel, setFileName, sync, workspace } from "./context.ts";
+import { applyFonts, onFontList } from "../features/docFonts.ts";
+import { onAssetData, onAssetSaved } from "../features/images.ts";
+import { closeEditor, editor } from "../features/text.ts";
+import { onVerilogFile, sourceTexts } from "../features/verilog.ts";
+
+/** Messages de l'hôte. */
+
+/* ---------- Messages de l'hôte ---------- */
+
+/** Branchements sur le DOM (appelé une fois au démarrage). */
+export function install(): void {
+  addEventListener("message", (e: MessageEvent<HostMessage>) => {
+    const m = e.data;
+    if (m?.type === "library") {
+      setLibraries(m.libraries);
+      renderUpdateBanner();
+      props.render(true);
+      return;
+    }
+    if (m?.type === "fontList") {
+      onFontList(m.families);
+      return;
+    }
+    if (m?.type === "fonts") { void applyFonts(m); return; }
+    if (m?.type === "verilogFile") { onVerilogFile(m.file, m.text); return; }
+    if (m?.type === "mathCode") { onMathCode(m.code); return; }
+    if (m?.type === "assetSaved") { void onAssetSaved(m); return; }
+    if (m?.type === "assetData") { onAssetData(m.data); return; }
+    if (m?.type === "sources") {
+      for (const [k, v] of Object.entries(m.texts)) sourceTexts.set(k, v);
+      renderUpdateBanner();
+      props.render(true);
+      return;
+    }
+    if (m?.type === "load") {
+      const first = !fileName;
+      setFileName(m.fileName);
+      if (editor) closeEditor(false); // une modification externe l'emporte
+      sel.cancel();
+      sync.receive(m.text, m.fileName);
+      if (first) requestAnimationFrame(() => { const p = sync.doc?.pages[0]; if (p) workspace.centerHorizontally(p.id); });
+    }
+  });
+  addEventListener("blur", () => { sync.flush(); sel.cancel(); });
+}

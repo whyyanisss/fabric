@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>SPEC — Maquette de l'interface</title>
+<style>
+:root{
+  --ws:#EEF0F3;--page:#fff;--chrome:#FBFBFC;--line:#E3E6EA;--line2:#CDD2D9;--fg:#111827;--mut:#6B7280;
+  --sel:#E8590C;--guide:#DB2777;--wire:#1F2937;
+  --c-proc:#1D4ED8;--c-arith:#C2410C;--c-mem:#B45309;--c-seq:#15803D;--c-ctrl:#6D28D9;--c-io:#0F766E;--c-cust:#B91C1C;
+  --mono:"IBM Plex Mono","Cascadia Code",Consolas,monospace;--sans:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:12px/1.4 var(--mono);color:var(--fg);background:var(--chrome);display:grid;grid-template-rows:40px 1fr 24px;grid-template-columns:44px 248px 1fr 280px;height:100vh;overflow:hidden}
+button,input,select{font:inherit;color:var(--fg);background:#fff;border:1px solid var(--line2);border-radius:3px;padding:3px 8px}
+button{cursor:pointer;white-space:nowrap}.tg{white-space:nowrap}button:hover{background:#F3F4F6}
+button.p{background:#111827;border-color:#111827;color:#fff;font-weight:600}
+.sep{width:1px;align-self:stretch;background:var(--line);margin:6px 4px}
+/* barre supérieure */
+#top{grid-column:1/-1;display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--line);background:var(--chrome)}
+#top .logo{font-weight:700;letter-spacing:.12em;margin-right:6px;display:flex;align-items:center;gap:7px}
+#top .logo i{display:inline-block;width:14px;height:14px;background:var(--c-ctrl);border-radius:2px;box-shadow:5px 5px 0 -1px var(--c-mem)}
+#top .doc{color:var(--mut)}
+#top .grow{flex:1}
+.tg{display:flex;align-items:center;gap:5px;color:var(--mut)}
+.tg b{display:inline-block;width:12px;height:12px;border:1px solid var(--line2);border-radius:2px;background:#111827;box-shadow:inset 0 0 0 2px #fff}
+/* rail d'outils */
+#rail{grid-row:2;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0;background:var(--chrome)}
+#rail button{width:32px;height:32px;padding:0;border:1px solid transparent;background:none;font-size:15px;display:grid;place-items:center;position:relative}
+#rail button:hover{background:#EEF0F3}
+#rail button.on{background:#fff;border-color:var(--line2);box-shadow:inset 0 -2px 0 var(--sel)}
+#rail button kbd{position:absolute;right:1px;bottom:0;font-size:8px;color:var(--mut);font-family:var(--mono)}
+#rail hr{width:22px;border:0;border-top:1px solid var(--line);margin:4px 0}
+/* panneau gauche */
+#left{grid-row:2;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:var(--chrome)}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs span{flex:1;text-align:center;padding:8px 0;color:var(--mut);cursor:pointer}
+.tabs span.on{color:var(--fg);box-shadow:inset 0 -2px 0 var(--fg);font-weight:600}
+#left .search{margin:10px;padding:5px 8px;width:calc(100% - 20px)}
+#lib{overflow:auto;padding:0 10px 10px;flex:1}
+.cath{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);padding:10px 2px 5px;display:flex;align-items:center;gap:6px}
+.cath i{width:8px;height:8px;border-radius:1px;display:inline-block}
+.item{display:flex;align-items:center;gap:8px;padding:4px 4px;border-radius:3px;cursor:grab}
+.item:hover{background:#EEF0F3}
+.item svg{flex:none}
+.item small{color:var(--mut);margin-left:auto;font-size:10px}
+/* zone de travail */
+#ws{grid-row:2;background:var(--ws);overflow:auto;position:relative}
+.pagewrap{width:max-content;margin:28px auto 0;position:relative}
+.pagewrap .plabel{position:absolute;left:0;top:-18px;color:var(--mut);font-size:11px}
+.page{display:block;background:var(--page);box-shadow:0 1px 2px rgba(15,23,42,.10),0 0 0 1px #E3E6EA}
+#ctx{position:absolute;display:flex;gap:2px;background:#fff;border:1px solid var(--line2);border-radius:4px;padding:3px;box-shadow:0 4px 12px rgba(15,23,42,.10)}
+#ctx button{border:0;padding:3px 7px}
+#ctx .sep{margin:2px 2px}
+/* panneau droit */
+#props{grid-row:2;border-left:1px solid var(--line);overflow:auto;background:var(--chrome)}
+.ph{padding:10px 12px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.ph .sw{width:12px;height:12px;border-radius:2px;background:var(--c-ctrl)}
+.ph b{font-size:13px}.ph small{color:var(--mut);margin-left:auto}
+.sec{padding:10px 12px;border-bottom:1px solid var(--line)}
+.sec h4{margin:0 0 8px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);display:flex;justify-content:space-between}
+.grid4{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.f{display:flex;align-items:center;border:1px solid var(--line2);border-radius:3px;background:#fff;overflow:hidden}
+.f span{padding:0 6px;color:var(--mut);font-size:10px;border-right:1px solid var(--line)}
+.f input{border:0;width:100%;padding:4px 6px;font-variant-numeric:tabular-nums}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.row label{color:var(--mut)}
+.row input[type=text],.row select{width:150px}
+.ports{width:100%;border-collapse:collapse;font-size:11px}
+.ports td{padding:3px 4px;border-bottom:1px solid var(--line)}
+.ports td:first-child{font-weight:600}
+.ports .d{color:var(--mut)}
+.chips{display:flex;gap:4px;flex-wrap:wrap}
+.chip{width:20px;height:20px;border-radius:3px;border:1px solid rgba(0,0,0,.08);cursor:pointer}
+.chip.on{outline:2px solid var(--fg);outline-offset:1px}
+.seg{display:flex;border:1px solid var(--line2);border-radius:3px;overflow:hidden}
+.seg span{flex:1;text-align:center;padding:3px 0;cursor:pointer;color:var(--mut)}
+.seg span.on{background:#111827;color:#fff}
+/* barre d'état */
+#status{grid-column:1/-1;border-top:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:0 10px;color:var(--mut);font-size:11px;background:var(--chrome)}
+#status .grow{flex:1}
+#status b{color:var(--fg);font-weight:500}
+/* texte SVG */
+.page text{font-family:var(--sans)}
+.page .m{font-family:var(--mono)}
+</style>
+</head>
+<body>
+
+<!-- ============ BARRE SUPÉRIEURE ============ -->
+<header id="top">
+  <span class="logo"><i></i>SPEC</span>
+  <span class="doc">uart_top.spec.json</span>
+  <span class="sep"></span>
+  <button title="Annuler (Ctrl+Z)">↶</button><button title="Rétablir (Ctrl+Maj+Z)">↷</button>
+  <span class="sep"></span>
+  <button>A4 portrait ▾</button>
+  <span class="tg"><b></b>Grille 5 mm</span>
+  <span class="tg"><b></b>Magnétisme</span>
+  <span class="grow"></span>
+  <button>−</button><button style="min-width:56px">100 %</button><button>+</button><button>Ajuster</button>
+  <span class="sep"></span>
+  <button>Exporter ▾</button>
+  <button class="p">Exporter PDF</button>
+</header>
+
+<!-- ============ RAIL D'OUTILS ============ -->
+<nav id="rail">
+  <button class="on" title="Sélection">↖<kbd>V</kbd></button>
+  <button title="Main">✥<kbd>H</kbd></button>
+  <hr>
+  <button title="Texte" style="font-family:var(--sans);font-weight:600">T<kbd>T</kbd></button>
+  <button title="Bloc fonctionnel">▭<kbd>B</kbd></button>
+  <button title="État FSM">◯<kbd>S</kbd></button>
+  <button title="Connecteur">↗<kbd>C</kbd></button>
+  <button title="Formes">◇<kbd>R</kbd></button>
+  <button title="Tableau">▦<kbd>G</kbd></button>
+  <button title="Annotation">✎<kbd>N</kbd></button>
+  <hr>
+  <button title="Code" style="font-size:12px">{ }</button>
+  <button title="Formule" style="font-family:serif;font-style:italic">∑</button>
+</nav>
+
+<!-- ============ PANNEAU GAUCHE ============ -->
+<aside id="left">
+  <div class="tabs"><span>Pages</span><span class="on">Bibliothèque</span><span>Calques</span></div>
+  <input class="search" placeholder="Chercher un composant…">
+  <div id="lib">
+    <div class="cath"><i style="background:var(--c-proc)"></i>Traitement</div>
+    <div class="item"><svg width="26" height="18"><rect x="1" y="1" width="24" height="16" rx="1" fill="#1D4ED8"/></svg>Processor</div>
+    <div class="item"><svg width="26" height="18"><polygon points="1,1 25,5 25,13 1,17" fill="#C2410C"/></svg>ALU<small>arith.</small></div>
+    <div class="cath"><i style="background:var(--c-mem)"></i>Mémoire</div>
+    <div class="item"><svg width="26" height="18"><rect x="1" y="1" width="24" height="16" rx="1" fill="#B45309"/></svg>Memory</div>
+    <div class="item"><svg width="26" height="18"><rect x="1" y="1" width="24" height="16" rx="1" fill="#B45309"/><path d="M8 1v16M13 1v16M18 1v16" stroke="#fff" stroke-opacity=".5"/></svg>FIFO</div>
+    <div class="cath"><i style="background:var(--c-seq)"></i>Séquentiel</div>
+    <div class="item"><svg width="26" height="18"><rect x="1" y="1" width="24" height="16" rx="1" fill="#15803D"/><path d="M9 17l4-5 4 5z" fill="#0b4a23"/></svg>Register</div>
+    <div class="cath"><i style="background:var(--c-ctrl)"></i>Contrôle</div>
+    <div class="item"><svg width="26" height="18"><rect x="1" y="1" width="24" height="16" rx="1" fill="#6D28D9"/></svg>Controller</div>
+    <div class="item"><svg width="26" height="18"><circle cx="13" cy="9" r="7.5" fill="#F3EEFC" stroke="#6D28D9" stroke-width="1.5"/></svg>État FSM</div>
+    <div class="item"><svg width="26" height="18"><circle cx="13" cy="9" r="7.5" fill="#F3EEFC" stroke="#6D28D9" stroke-width="1.2"/><circle cx="13" cy="9" r="5" fill="none" stroke="#6D28D9" stroke-width="1.2"/></svg>État final</div>
+    <div class="cath"><i style="background:var(--c-io)"></i>Interface</div>
+    <div class="item"><svg width="26" height="18"><rect x="1" y="1" width="24" height="16" rx="1" fill="#fff" stroke="#0F766E" stroke-width="1.2"/><rect x="1" y="1" width="24" height="5" fill="#0F766E"/></svg>Interface</div>
+    <div class="item"><svg width="26" height="18"><polygon points="1,4 18,4 25,9 18,14 1,14" fill="#0F766E"/></svg>Port E/S</div>
+    <div class="cath"><i style="background:#64748B"></i>Tableaux</div>
+    <div class="item"><svg width="26" height="18"><rect x="1" y="1" width="24" height="16" fill="#fff" stroke="#CDD2D9"/><rect x="1" y="1" width="24" height="4" fill="#1F2937"/><path d="M1 9h24M1 13h24M9 1v16" stroke="#CDD2D9"/></svg>Ports d'un module</div>
+    <div class="item"><svg width="26" height="18"><rect x="1" y="1" width="24" height="16" fill="#fff" stroke="#CDD2D9"/><path d="M4 1v16M7 1v16M10 1v16M13 1v16M16 1v16M19 1v16M22 1v16" stroke="#CDD2D9"/><rect x="1" y="1" width="9" height="16" fill="#1D4ED8" fill-opacity=".15"/></svg>Carte de registres</div>
+    <div class="cath"><i style="background:var(--c-cust)"></i>Mes composants</div>
+    <div class="item"><svg width="26" height="18"><rect x="1" y="1" width="24" height="16" rx="1" fill="#B91C1C"/></svg>uart_tx<small>v3</small></div>
+    <div class="item" style="color:var(--mut)">＋ Nouveau composant…</div>
+  </div>
+</aside>
+
+<!-- ============ ZONE DE TRAVAIL ============ -->
+<main id="ws">
+  <div class="pagewrap">
+    <span class="plabel">1 · Architecture</span>
+    <!-- Page A4 : 210 × 297 mm, rendue à ~3 px/mm. Toutes les coordonnées sont en mm. -->
+    <svg class="page" width="630" height="891" viewBox="0 0 210 297">
+      <defs>
+        <pattern id="grid" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="0" cy="0" r=".22" fill="#D9DDE3"/></pattern>
+        <marker id="ar" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="2.6" markerHeight="2.6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1F2937"/></marker>
+        <marker id="av" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="2.6" markerHeight="2.6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#3B2470"/></marker>
+      </defs>
+      <!-- grille (visible uniquement dans la page) + marges -->
+      <rect x="15" y="15" width="180" height="267" fill="url(#grid)"/>
+      <rect x="15" y="15" width="180" height="267" fill="none" stroke="#93C5FD" stroke-width=".15" stroke-dasharray="1 1"/>
+
+      <!-- En-tête -->
+      <text x="15" y="24" font-size="6.6" font-weight="600" fill="#111827">Contrôleur UART — Spécification</text>
+      <text class="m" x="15" y="30" font-size="2.6" fill="#6B7280">module uart_top · révision B · 27/11/2026</text>
+      <line x1="15" y1="33" x2="195" y2="33" stroke="#111827" stroke-width=".35"/>
+
+      <!-- 1. Architecture -->
+      <text x="15" y="43" font-size="4.2" font-weight="600" fill="#111827">1. Chemin d'émission</text>
+
+      <!-- connexions (sous les blocs) -->
+      <path d="M55 63H74.6" stroke="#1F2937" stroke-width=".35" fill="none" marker-end="url(#ar)"/>
+      <path d="M107 63H126.6" stroke="#1F2937" stroke-width=".35" fill="none" marker-end="url(#ar)"/>
+      <path d="M107 92H147V74.4" stroke="#1F2937" stroke-width=".35" fill="none" marker-end="url(#ar)"/>
+      <path d="M167 63H177.6" stroke="#1F2937" stroke-width=".35" fill="none" marker-end="url(#ar)"/>
+      <path d="M55 79H62V92H74.6" stroke="#1F2937" stroke-width=".35" fill="none" marker-end="url(#ar)"/>
+      <!-- étiquettes de connexions -->
+      <rect x="57.5" y="58.6" width="15" height="3" fill="#fff"/><text class="m" x="65" y="61" font-size="2.2" text-anchor="middle" fill="#374151">wdata[7:0]</text>
+      <text class="m" x="117" y="61" font-size="2.2" text-anchor="middle" fill="#374151">dout</text>
+      <rect x="120" y="88" width="10" height="3" fill="#fff"/><text class="m" x="125" y="90.4" font-size="2.2" text-anchor="middle" fill="#374151">tick</text>
+
+      <!-- Bloc variante « document » : bandeau plein + corps teinté -->
+      <rect x="15" y="52" width="40" height="34" rx=".5" fill="#0F766E" fill-opacity=".07" stroke="#0F766E" stroke-width=".35"/>
+      <path d="M15.5 52h39a.5 .5 0 0 1 .5 .5V59H15V52.5a.5 .5 0 0 1 .5-.5z" fill="#0F766E"/>
+      <text class="m" x="35" y="57" font-size="2.9" font-weight="700" text-anchor="middle" fill="#fff">CPU IF</text>
+      <text class="m" x="18" y="64.5" font-size="2.1" fill="#6B7280">APB · 32 bits</text>
+      <text class="m" x="52.5" y="64" font-size="2.3" text-anchor="end" fill="#134E4A">wdata<tspan font-size="1.6" dx=".6" fill-opacity=".7">8</tspan></text>
+      <text class="m" x="52.5" y="80" font-size="2.3" text-anchor="end" fill="#134E4A">start</text>
+      <circle cx="55" cy="63" r=".9" fill="#fff" stroke="#0F766E" stroke-width=".3"/>
+      <circle cx="55" cy="79" r=".9" fill="#fff" stroke="#0F766E" stroke-width=".3"/>
+
+      <!-- Blocs variante « plein » (identité Venturi) -->
+      <rect x="75" y="52" width="32" height="22" rx=".5" fill="#B45309"/>
+      <path d="M83 52v22M91 52v22M99 52v22" stroke="#fff" stroke-opacity=".12" stroke-width=".3"/>
+      <text class="m" x="91" y="61" font-size="2.9" font-weight="700" text-anchor="middle" fill="#fff">TX FIFO</text>
+      <text class="m" x="91" y="65.5" font-size="2.1" text-anchor="middle" fill="#fff" fill-opacity=".8">16 × 8</text>
+      <circle cx="75" cy="63" r=".9" fill="#fff" stroke="#7A3906" stroke-width=".3"/>
+      <circle cx="107" cy="63" r=".9" fill="#fff" stroke="#7A3906" stroke-width=".3"/>
+
+      <rect x="75" y="84" width="32" height="16" rx=".5" fill="#15803D"/>
+      <path d="M88 100l3-3.6 3 3.6z" fill="#0B4A23"/>
+      <text class="m" x="91" y="91" font-size="2.9" font-weight="700" text-anchor="middle" fill="#fff">BAUD GEN</text>
+      <text class="m" x="91" y="95" font-size="2.1" text-anchor="middle" fill="#fff" fill-opacity=".8">÷ 434</text>
+      <circle cx="75" cy="92" r=".9" fill="#fff" stroke="#0B4A23" stroke-width=".3"/>
+      <circle cx="107" cy="92" r=".9" fill="#fff" stroke="#0B4A23" stroke-width=".3"/>
+
+      <rect x="127" y="52" width="40" height="22" rx=".5" fill="#6D28D9"/>
+      <text class="m" x="147" y="61" font-size="2.9" font-weight="700" text-anchor="middle" fill="#fff">UART TX</text>
+      <text class="m" x="147" y="65.5" font-size="2.1" text-anchor="middle" fill="#fff" fill-opacity=".8">8N1 · FSM</text>
+      <circle cx="127" cy="63" r=".9" fill="#fff" stroke="#3B2470" stroke-width=".3"/>
+      <circle cx="167" cy="63" r=".9" fill="#fff" stroke="#3B2470" stroke-width=".3"/>
+      <circle cx="147" cy="74" r=".9" fill="#fff" stroke="#3B2470" stroke-width=".3"/>
+
+      <polygon points="178,59 190,59 195,63 190,67 178,67" fill="#0F766E"/>
+      <text class="m" x="184.5" y="64" font-size="2.6" font-weight="700" text-anchor="middle" fill="#fff">tx</text>
+
+      <!-- guide d'alignement (bords hauts alignés) + sélection -->
+      <line x1="11" y1="52" x2="171" y2="52" stroke="#DB2777" stroke-width=".18" stroke-dasharray=".8 .6"/>
+      <rect x="126.4" y="51.4" width="41.2" height="23.2" fill="none" stroke="#E8590C" stroke-width=".3"/>
+      <g fill="#fff" stroke="#E8590C" stroke-width=".25">
+        <rect x="125.7" y="50.7" width="1.4" height="1.4"/><rect x="146.3" y="50.7" width="1.4" height="1.4"/><rect x="166.9" y="50.7" width="1.4" height="1.4"/>
+        <rect x="125.7" y="62.3" width="1.4" height="1.4"/><rect x="166.9" y="62.3" width="1.4" height="1.4"/>
+        <rect x="125.7" y="73.9" width="1.4" height="1.4"/><rect x="146.3" y="73.9" width="1.4" height="1.4"/><rect x="166.9" y="73.9" width="1.4" height="1.4"/>
+      </g>
+      <rect x="135" y="76.8" width="24" height="3.4" rx=".6" fill="#E8590C"/>
+      <text class="m" x="147" y="79.2" font-size="2" text-anchor="middle" fill="#fff">40,0 × 22,0 mm</text>
+
+      <text x="105" y="110" font-size="2.7" font-style="italic" text-anchor="middle" fill="#6B7280">Figure 1 — Chemin d'émission du contrôleur UART</text>
+
+      <!-- 2. FSM -->
+      <text x="15" y="122" font-size="4.2" font-weight="600" fill="#111827">2. Machine à états du transmetteur</text>
+      <g fill="none" stroke="#3B2470" stroke-width=".35">
+        <circle cx="18.5" cy="139.8" r="1.2" fill="#111827" stroke="none"/>
+        <path d="M19.7 140.6L27.4 146.8" marker-end="url(#av)"/>
+        <path d="M43.5 149.1Q58 134 76.5 137.9" marker-end="url(#av)"/>
+        <path d="M93.6 137.7Q114 134 131.4 149.3" marker-end="url(#av)"/>
+        <path d="M135.5 144.2C130 130 150 130 144.5 144.2" marker-end="url(#av)"/>
+        <path d="M131.5 155.1Q117 171 93.5 168.9" marker-end="url(#av)"/>
+        <path d="M76.6 168.7Q54 172 43.4 155.3" marker-end="url(#av)"/>
+      </g>
+      <g class="m" font-size="2.2" fill="#3B2470" text-anchor="middle">
+        <rect x="47" y="134.6" width="20" height="3" fill="#fff"/><text x="57" y="137">valid &amp;&amp; ready</text>
+        <rect x="106" y="132.6" width="15" height="3" fill="#fff"/><text x="113.5" y="135">baud_tick</text>
+        <text x="140" y="130">cnt != 7</text>
+        <rect x="111" y="167.5" width="25" height="3" fill="#fff"/><text x="123.5" y="170">cnt == 7 / last ← 1</text>
+        <rect x="47" y="168.5" width="15" height="3" fill="#fff"/><text x="54.5" y="171">baud_tick</text>
+      </g>
+      <g stroke="#6D28D9" stroke-width=".5" fill="#F5F1FD">
+        <circle cx="35" cy="152" r="9"/><circle cx="85" cy="135" r="9"/><circle cx="140" cy="152" r="9"/>
+        <circle cx="85" cy="172" r="9"/><circle cx="85" cy="172" r="7.4" fill="none" stroke-width=".35"/>
+      </g>
+      <g class="m" font-size="2.6" font-weight="700" text-anchor="middle" fill="#111827">
+        <text x="35" y="151">IDLE</text><text x="85" y="135.9">START</text><text x="140" y="151">DATA</text><text x="85" y="172.9">STOP</text>
+      </g>
+      <g class="m" font-size="1.9" text-anchor="middle" fill="#6B7280">
+        <line x1="29" y1="152.8" x2="41" y2="152.8" stroke="#C4B5FD" stroke-width=".2"/><text x="35" y="155.6">tx=1</text>
+        <line x1="134" y1="152.8" x2="146" y2="152.8" stroke="#C4B5FD" stroke-width=".2"/><text x="140" y="155.6">tx=d[i]</text>
+      </g>
+      <text x="105" y="190" font-size="2.7" font-style="italic" text-anchor="middle" fill="#6B7280">Figure 2 — FSM de uart_tx (Moore, sorties sous le nom de l'état)</text>
+
+      <!-- 3. Tableau -->
+      <text x="15" y="201" font-size="4.2" font-weight="600" fill="#111827">3. Interface du module</text>
+      <g class="m" font-size="2.3">
+        <rect x="15" y="205" width="180" height="7" fill="#1F2937"/>
+        <g fill="#fff" font-weight="600"><text x="17" y="209.6">Signal</text><text x="47" y="209.6">Direction</text><text x="71" y="209.6">Type</text><text x="89" y="209.6">Width</text><text x="105" y="209.6">Description</text></g>
+        <rect x="15" y="218.5" width="180" height="6.5" fill="#F7F8FA"/><rect x="15" y="231.5" width="180" height="6.5" fill="#F7F8FA"/><rect x="15" y="244.5" width="180" height="6.5" fill="#F7F8FA"/>
+        <g stroke="#CDD2D9" stroke-width=".2">
+          <path d="M15 218.5H195M15 225H195M15 231.5H195M15 238H195M15 244.5H195M15 251H195"/>
+          <path d="M45 212V251M69 212V251M87 212V251M103 212V251"/>
+          <rect x="15" y="205" width="180" height="46" fill="none"/>
+        </g>
+        <g fill="#111827">
+          <text x="17" y="216.4" font-weight="600">clk</text><text x="47" y="216.4">Input</text><text x="71" y="216.4">wire</text><text x="89" y="216.4">1</text><text x="105" y="216.4" style="font-family:var(--sans)">Horloge système 50 MHz</text>
+          <text x="17" y="222.9" font-weight="600">rst_n</text><text x="47" y="222.9">Input</text><text x="71" y="222.9">wire</text><text x="89" y="222.9">1</text><text x="105" y="222.9" style="font-family:var(--sans)">Reset asynchrone actif bas</text>
+          <text x="17" y="229.4" font-weight="600">wdata</text><text x="47" y="229.4">Input</text><text x="71" y="229.4">wire</text><text x="89" y="229.4">8</text><text x="105" y="229.4" style="font-family:var(--sans)">Octet à émettre</text>
+          <text x="17" y="235.9" font-weight="600">start</text><text x="47" y="235.9">Input</text><text x="71" y="235.9">wire</text><text x="89" y="235.9">1</text><text x="105" y="235.9" style="font-family:var(--sans)">Démarre l'émission (impulsion)</text>
+          <text x="17" y="242.4" font-weight="600">tx</text><text x="47" y="242.4">Output</text><text x="71" y="242.4">reg</text><text x="89" y="242.4">1</text><text x="105" y="242.4" style="font-family:var(--sans)">Ligne série, repos à 1</text>
+          <text x="17" y="248.9" font-weight="600">busy</text><text x="47" y="248.9">Output</text><text x="71" y="248.9">reg</text><text x="89" y="248.9">1</text><text x="105" y="248.9" style="font-family:var(--sans)">Émission en cours</text>
+        </g>
+      </g>
+      <text x="105" y="256.5" font-size="2.7" font-style="italic" text-anchor="middle" fill="#6B7280">Tableau 1 — Ports de uart_top</text>
+
+      <!-- Paragraphe -->
+      <text font-size="3" fill="#1F2937"><tspan x="15" y="265">Le transmetteur reste dans l'état IDLE tant que </tspan><tspan class="m" font-size="2.7">valid &amp;&amp; ready</tspan><tspan> est faux. Chaque</tspan><tspan x="15" y="269.6">bit est maintenu pendant une période de </tspan><tspan class="m" font-size="2.7">baud_tick</tspan><tspan>, soit 434 cycles d'horloge à 50 MHz.</tspan></text>
+
+      <!-- pied de page -->
+      <line x1="15" y1="285" x2="195" y2="285" stroke="#E3E6EA" stroke-width=".25"/>
+      <text class="m" x="15" y="289.5" font-size="2.2" fill="#9CA3AF">uart_top — Spécification de conception</text>
+      <text class="m" x="195" y="289.5" font-size="2.2" fill="#9CA3AF" text-anchor="end">1 / 3</text>
+    </svg>
+    <!-- barre contextuelle au-dessus de la sélection -->
+    <div id="ctx" style="left:378px;top:104px">
+      <button title="Couleur"><span style="display:inline-block;width:10px;height:10px;background:#6D28D9;border-radius:2px"></span></button>
+      <button>Plein ▾</button><span class="sep"></span>
+      <button title="Ajouter un port">＋ port</button><button title="Créer un composant">⧉</button><button title="Verrouiller">🔒</button>
+    </div>
+  </div>
+  <div class="pagewrap" style="margin:36px auto 28px">
+    <span class="plabel">2 · Registres</span>
+    <svg class="page" width="630" height="300" viewBox="0 0 210 100">
+      <text x="15" y="24" font-size="4.2" font-weight="600" fill="#111827">4. Carte des registres</text>
+      <line x1="15" y1="28" x2="195" y2="28" stroke="#E3E6EA" stroke-width=".25"/>
+    </svg>
+  </div>
+</main>
+
+<!-- ============ PANNEAU DE PROPRIÉTÉS ============ -->
+<aside id="props">
+  <div class="ph"><span class="sw"></span><b>UART TX</b><small>Bloc · Contrôle</small></div>
+  <div class="sec">
+    <h4>Position <span>mm</span></h4>
+    <div class="grid4">
+      <div class="f"><span>X</span><input value="127,0"></div><div class="f"><span>Y</span><input value="52,0"></div>
+      <div class="f"><span>L</span><input value="40,0"></div><div class="f"><span>H</span><input value="22,0"></div>
+      <div class="f"><span>⟳</span><input value="0°"></div><div class="f"><span>🔒</span><input value="non"></div>
+    </div>
+  </div>
+  <div class="sec">
+    <h4>Contenu</h4>
+    <div class="row"><label>Titre</label><input type="text" value="UART TX"></div>
+    <div class="row"><label>Sous-titre</label><input type="text" value="8N1 · FSM"></div>
+    <div class="row"><label>Composant</label><select><option>uart_tx v3 (perso)</option></select></div>
+  </div>
+  <div class="sec">
+    <h4>Ports <span>＋</span></h4>
+    <table class="ports">
+      <tr><td>din</td><td class="d">in</td><td class="d">8</td><td class="d">gauche</td></tr>
+      <tr><td>tick</td><td class="d">in</td><td class="d">1</td><td class="d">bas</td></tr>
+      <tr><td>tx</td><td class="d">out</td><td class="d">1</td><td class="d">droite</td></tr>
+      <tr><td>clk</td><td class="d">in · ▷</td><td class="d">1</td><td class="d">masqué</td></tr>
+    </table>
+  </div>
+  <div class="sec">
+    <h4>Apparence</h4>
+    <div class="row"><label>Variante</label><div class="seg" style="width:150px"><span class="on">Plein</span><span>Document</span></div></div>
+    <div class="row"><label>Catégorie</label></div>
+    <div class="chips">
+      <span class="chip" style="background:#1D4ED8" title="Traitement"></span>
+      <span class="chip" style="background:#C2410C" title="Arithmétique"></span>
+      <span class="chip" style="background:#B45309" title="Mémoire"></span>
+      <span class="chip" style="background:#15803D" title="Séquentiel"></span>
+      <span class="chip on" style="background:#6D28D9" title="Contrôle"></span>
+      <span class="chip" style="background:#0F766E" title="Interface"></span>
+      <span class="chip" style="background:#B91C1C" title="Personnalisé"></span>
+      <span class="chip" style="background:repeating-linear-gradient(45deg,#64748B 0 2px,#fff 2px 5px)" title="Sous-système"></span>
+    </div>
+  </div>
+  <div class="sec">
+    <h4>Ordre</h4>
+    <div style="display:flex;gap:4px"><button>⤒</button><button>↑</button><button>↓</button><button>⤓</button><span style="flex:1"></span><button>Dupliquer</button></div>
+  </div>
+</aside>
+
+<!-- ============ BARRE D'ÉTAT ============ -->
+<footer id="status">
+  <span>Page <b>1</b> / 3</span>
+  <span>x <b>147,0</b> y <b>63,0</b> mm</span>
+  <span>1 objet sélectionné</span>
+  <span class="grow">Glisser : déplacer · Alt+glisser : dupliquer · Double-clic : éditer · Maj : multi-sélection · Espace : déplacer la vue</span>
+  <span>Enregistré</span>
+</footer>
+</body>
+</html>

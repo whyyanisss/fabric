@@ -1,0 +1,220 @@
+import {
+  PDFDocument, PDFHexString, PDFName, PDFNull, PDFNumber, rgb, type PDFRef, LineCapStyle, pushGraphicsState, popGraphicsState, concatTransformationMatrix,
+  type PDFFont, type PDFPage, type PDFImage
+} from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
+import { missingImagePaths } from "../core/images/image.ts";
+import type { Page, SpecDocument } from "../core/model/types.ts";
+import { pageScene, toPage, type SceneItem } from "../core/scene/scene.ts";
+import { TOC_LINE, contentPages, fieldValues, tocTargets } from "../core/docs/docfields.ts";
+import { FONT_FEATURES, FONT_KEYS, fontkitMetrics, type FontKey, type FontSet } from "../core/text/fonts.ts";
+
+/**
+ * Export PDF : un véritable moteur de rendu, pas une capture. Il consomme la même scène que l'écran.
+ * - pages aux dimensions exactes (mm → pt) ;
+ * - texte réel, polices embarquées en sous-ensemble → sélectionnable et cherchable (table ToUnicode) ;
+ * - mêmes avances de glyphes que le moteur de mise en page (crénage et ligatures désactivés) ;
+ * - formes vectorielles : exactement les chemins de la scène (M/L/C/Z), mêmes épaisseurs et motifs de trait ;
+ * - chaque élément est dessiné dans son repère, sous une matrice qui reproduit la translation et la rotation de
+ *   l'écran (`toPage`).
+ * Sans dépendance à VS Code : utilisable dans l'hôte, les tests et des scripts.
+ */
+
+export const MM_PT = 72 / 25.4;
+
+export interface PdfOptions {
+  /** Date fixe pour un fichier reproductible (tests). */
+  date?: Date;
+  /** Octets d'une ressource image (null : introuvable, cadre barré). */
+  asset?: (id: string) => { bytes: Uint8Array; mime: string } | null;
+  /** Image SVG → PNG (pdf-lib n'incorpore que PNG et JPEG). Sans elle, une image SVG est un cadre barré. */
+  rasterizeSvg?: (svg: string, wMm: number, hMm: number) => Promise<Uint8Array>;
+}
+
+export async function exportPdf(doc: SpecDocument, fontBytes: Record<FontKey, Uint8Array>, opts: PdfOptions = {}): Promise<Uint8Array> {
+  const metrics = {} as FontSet;
+  for (const k of FONT_KEYS) metrics[k] = fontkitMetrics(fontkit.create(fontBytes[k]) as never);
+
+  const pdf = await PDFDocument.create();
+  pdf.registerFontkit(fontkit);
+  const date = opts.date ?? new Date();
+  pdf.setTitle(doc.meta.title || "Document SPEC", { showInWindowTitleBar: true });
+  if (doc.meta.author) pdf.setAuthor(doc.meta.author);
+  pdf.setCreator("SPEC — Technical Visual Documentation Editor");
+  pdf.setProducer("SPEC (pdf-lib)");
+  pdf.setCreationDate(date);
+  pdf.setModificationDate(date);
+  pdf.setLanguage("fr-FR");
+
+  // Polices embarquées à la demande : seules celles réellement utilisées entrent dans le fichier.
+  // Un même fichier peut servir plusieurs clés (police choisie sans demi-gras : 600 → 700) : incorporé une fois.
+  const embedded = new Map<Uint8Array, Promise<PDFFont>>();
+  const font = (k: FontKey): Promise<PDFFont> => {
+    const b = fontBytes[k];
+    let f = embedded.get(b);
+    if (!f) {
+      // OpenType CFF (« OTTO ») : sous-ensemble non fiable dans pdf-lib, police incorporée entière.
+      const cff = b[0] === 0x4f && b[1] === 0x54 && b[2] === 0x54 && b[3] === 0x4f;
+      f = pdf.embedFont(b, { subset: !cff, features: { ...FONT_FEATURES } });
+      embedded.set(b, f);
+    }
+    return f;
+  };
+
+  // Images incorporées une fois par ressource (une même image peut servir sur plusieurs pages).
+  const images = new Map<string, Promise<PDFImage | null>>();
+  const image = (id: string, wMm: number, hMm: number): Promise<PDFImage | null> => {
+    let im = images.get(id);
+    if (!im) {
+      im = (async () => {
+        const a = opts.asset?.(id);
+        if (!a) return null;
+        if (a.mime === "image/png") return pdf.embedPng(a.bytes);
+        if (a.mime === "image/jpeg") return pdf.embedJpg(a.bytes);
+        if (a.mime === "image/svg+xml" && opts.rasterizeSvg) return pdf.embedPng(await opts.rasterizeSvg(new TextDecoder().decode(a.bytes), wMm, hMm));
+        return null;
+      })().catch(() => null);
+      images.set(id, im);
+    }
+    return im;
+  };
+
+  // Pages du document seulement : les pages modèles sont dessinées sous chaque page qui les utilise.
+  const values = fieldValues(doc);
+  for (const page of contentPages(doc)) {
+    const p: PDFPage = pdf.addPage([page.size.w * MM_PT, page.size.h * MM_PT]);
+    for (const item of pageScene(doc, page, metrics, values)) await drawItem(p, page.size.h, item, font, image);
+  }
+  addOutline(pdf, doc);
+  addTocLinks(pdf, doc);
+  return pdf.save();
+}
+
+/**
+ * Liens du sommaire (J12) : chaque ligne d'un sommaire ou d'une liste des figures / tableaux mène, au clic, à la page
+ * et à la hauteur de son titre ou de sa légende. Zones de lien invisibles (sans bordure), posées sur les lignes.
+ */
+function addTocLinks(pdf: PDFDocument, doc: SpecDocument): void {
+  const ctx = pdf.context, pages = pdf.getPages(), content = contentPages(doc);
+  content.forEach((pg, i) => {
+    for (const id of pg.order) {
+      const o = doc.objects[id];
+      if (!o || o.type !== "toc" || o.hidden || o.rot !== 0) continue;
+      const targets = tocTargets(doc, o), H = pg.size.h;
+      targets.forEach((t, k) => {
+        const dest = content[t.page - 1], target = pages[t.page - 1];
+        if (!dest || !target) return;
+        const top = o.y + k * TOC_LINE;
+        const annot = ctx.obj({
+          Type: "Annot", Subtype: "Link", Border: [0, 0, 0],
+          Rect: [o.x * MM_PT, (H - top - TOC_LINE) * MM_PT, (o.x + o.w) * MM_PT, (H - top) * MM_PT].map(v => Math.round(v * 100) / 100),
+          Dest: [target.ref, PDFName.of("XYZ"), PDFNull, PDFNumber.of(Math.round((dest.size.h - Math.max(0, t.y - 4)) * MM_PT)), PDFNull]
+        });
+        pages[i]!.node.addAnnot(ctx.register(annot));
+      });
+    }
+  });
+}
+
+/** Titres de niveau 1 et 2 des zones de texte d'une page, de haut en bas : signets du PDF. */
+export function pageHeadings(doc: SpecDocument, page: Page): { title: string; y: number }[] {
+  const out: { title: string; y: number }[] = [];
+  for (const id of page.order) {
+    const o = doc.objects[id];
+    if (!o || o.hidden || o.type !== "text") continue;
+    const content = (o.props.content as { content?: { type: string; attrs?: { level?: number }; content?: { text?: string }[] }[] } | undefined)?.content ?? [];
+    let dy = 0;
+    for (const b of content) {
+      if (b.type === "heading" && (b.attrs?.level ?? 1) <= 2) {
+        const title = (b.content ?? []).map(t => t.text ?? "").join("").trim();
+        if (title) out.push({ title, y: o.y + dy });
+      }
+      dy += 6; // position approchée dans la zone (le signet amène au voisinage du titre)
+    }
+  }
+  return out.sort((a, b) => a.y - b.y);
+}
+
+/**
+ * Signets (conception §2.9) : un par page (son nom), et dessous les titres de niveau 1 et 2 de la page.
+ * Le lecteur PDF ouvre le panneau des signets.
+ */
+function addOutline(pdf: PDFDocument, doc: SpecDocument): void {
+  const ctx = pdf.context, pages = pdf.getPages();
+  const root = ctx.nextRef();
+  type Node = { ref: PDFRef; title: string; page: number; top: number; kids: Node[] };
+  const nodes: Node[] = contentPages(doc).map((pg, i) => ({
+    ref: ctx.nextRef(), title: pg.name || `Page ${i + 1}`, page: i, top: pg.size.h * MM_PT,
+    kids: pageHeadings(doc, pg).map(h => ({ ref: ctx.nextRef(), title: h.title, page: i, top: (pg.size.h - h.y) * MM_PT, kids: [] }))
+  }));
+  const write = (list: Node[], parent: PDFRef) => {
+    list.forEach((n, i) => {
+      const dest = ctx.obj([pages[n.page]!.ref, PDFName.of("XYZ"), PDFNull, PDFNumber.of(Math.round(n.top)), PDFNull]);
+      const d = ctx.obj({ Title: PDFHexString.fromText(n.title), Parent: parent, Dest: dest });
+      if (i > 0) d.set(PDFName.of("Prev"), list[i - 1]!.ref);
+      if (i < list.length - 1) d.set(PDFName.of("Next"), list[i + 1]!.ref);
+      if (n.kids.length) {
+        d.set(PDFName.of("First"), n.kids[0]!.ref);
+        d.set(PDFName.of("Last"), n.kids[n.kids.length - 1]!.ref);
+        d.set(PDFName.of("Count"), PDFNumber.of(n.kids.length));
+        write(n.kids, n.ref);
+      }
+      ctx.assign(n.ref, d);
+    });
+  };
+  write(nodes, root);
+  ctx.assign(root, ctx.obj({ Type: "Outlines", First: nodes[0]!.ref, Last: nodes[nodes.length - 1]!.ref, Count: nodes.length }));
+  pdf.catalog.set(PDFName.of("Outlines"), root);
+  pdf.catalog.set(PDFName.of("PageMode"), PDFName.of("UseOutlines"));
+}
+
+/**
+ * Matrice (a b c d e f) qui envoie l'espace de dessin de l'élément — origine en son coin haut-gauche, axe y vers
+ * le HAUT, unités pt — sur la page PDF. Calculée à partir de `toPage` en trois points : aucune erreur de signe
+ * possible entre les conventions SVG (y vers le bas) et PDF (y vers le haut).
+ */
+export function itemMatrix(it: SceneItem, pageH: number): [number, number, number, number, number, number] {
+  const F = (s: number, t: number) => {
+    const q = toPage(it, s / MM_PT, -t / MM_PT);
+    return [q.x * MM_PT, (pageH - q.y) * MM_PT] as const;
+  };
+  const [ox, oy] = F(0, 0), [ax, ay] = F(1, 0), [bx, by] = F(0, 1);
+  return [ax - ox, ay - oy, bx - ox, by - oy, ox, oy];
+}
+
+async function drawItem(p: PDFPage, pageH: number, it: SceneItem, font: (k: FontKey) => Promise<PDFFont>,
+  image: (id: string, w: number, h: number) => Promise<PDFImage | null> = async () => null): Promise<void> {
+  p.pushOperators(pushGraphicsState(), concatTransformationMatrix(...itemMatrix(it, pageH)));
+  // Repère de l'objet : x vers la droite, y vers le HAUT (en points) ; une image occupe [y, y+h] mm vers le bas.
+  for (const im of it.images ?? []) {
+    const img = await image(im.asset, im.w, im.h);
+    if (img) p.drawImage(img, { x: im.x * MM_PT, y: -(im.y + im.h) * MM_PT, width: im.w * MM_PT, height: im.h * MM_PT, opacity: im.opacity });
+    else for (const path of missingImagePaths(im.w, im.h)) p.drawSvgPath(path.d, { x: im.x * MM_PT, y: -im.y * MM_PT, scale: MM_PT, ...(path.fill ? { color: color(path.fill) } : {}), borderColor: color(path.stroke!), borderWidth: path.width });
+  }
+  for (const path of it.paths) {
+    if (path.role === "port") continue; // marqueurs de port : aide à l'écran, pas dans les exports
+    const fill = path.fill ? color(path.fill) : undefined;
+    const stroke = path.stroke && path.width > 0 ? color(path.stroke) : undefined;
+    if (!fill && !stroke) continue;
+    // drawSvgPath : (x, y) = origine du chemin, `scale` appliqué par la matrice → épaisseur et tirets en mm.
+    p.drawSvgPath(path.d, {
+      x: 0, y: 0, scale: MM_PT,
+      ...(fill ? { color: fill, opacity: path.fillOpacity * path.opacity } : {}),
+      ...(stroke ? {
+        borderColor: stroke, borderWidth: path.width, borderOpacity: path.opacity,
+        ...(path.dash ? { borderDashArray: path.dash } : {}),
+        ...(path.cap === "round" ? { borderLineCap: LineCapStyle.Round } : {})
+      } : {})
+    });
+  }
+  for (const f of it.fragments) {
+    if (!f.text.trim()) continue;
+    p.drawText(f.text, { x: f.x * MM_PT, y: -f.y * MM_PT, size: f.size * MM_PT, font: await font(f.font), color: color(f.color) });
+  }
+  p.pushOperators(popGraphicsState());
+}
+
+function color(hex: string) {
+  const n = parseInt(hex.slice(1), 16);
+  return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+}

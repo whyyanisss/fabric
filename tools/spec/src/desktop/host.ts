@@ -1,0 +1,261 @@
+import type { HostMessage, WebviewMessage } from "../shared/protocol.ts";
+import { parseDocument } from "../core/model/document.ts";
+import { extOf, isImageMime } from "../core/images/image.ts";
+import type { SpecDocument } from "../core/model/types.ts";
+import {
+  addRecent, fs, fromBase64, openDialog, path, saveDialog, sha1Hex, shell, toBase64, ui, watchFiles, win
+} from "../../../../sdk/index.ts";
+import { documentFonts, fontIndex, packFonts } from "./fonts.ts";
+import { LibraryService } from "./library.ts";
+import { assetDataUrl, exportImage, exportJson, exportPdf, type DocRef } from "./exports.ts";
+
+/**
+ * Hôte de SPEC dans Fabric : remplace l'extension VS Code (host/editorProvider.ts). L'interface d'édition
+ * (src/webview) est inchangée : elle parle toujours par `postMessage` avec le protocole de shared/protocol.ts ;
+ * ici, les messages restent dans la même page (pas de processus séparé).
+ *
+ * Ce que VS Code fournissait et qui est refait ici : le fichier ouvert (texte, état « modifié », enregistrement
+ * atomique, Enregistrer sous), la détection des modifications externes, les notifications et boîtes de dialogue.
+ * L'annulation est déjà gérée par la webview (core/model/history.ts).
+ */
+export class SpecHost {
+  private file: string;
+  private text: string;
+  /** Contenu tel qu'il est sur le disque (dernier enregistrement ou chargement). */
+  private saved: string;
+  private queue: Promise<void> = Promise.resolve();
+  private readonly library: LibraryService;
+  /** Sources Verilog liées : chemin relatif (du document) → absolu. */
+  private sources = new Map<string, string>();
+  /** Vide les modifications en attente de la webview (branché après son chargement). */
+  flush: () => void = () => {};
+
+  constructor(file: string, text: string) {
+    this.file = file;
+    this.text = this.saved = text;
+    this.library = new LibraryService(this.dir);
+    this.library.subscribe(libraries => this.post({ type: "library", libraries }));
+    watchFiles(() => [this.file, ...this.sources.values()], changed => void this.onDiskChange(changed));
+    void this.updateTitle();
+  }
+
+  get dir(): string { return path.dirname(this.file); }
+  get name(): string { return path.basename(this.file); }
+  get dirty(): boolean { return this.text !== this.saved; }
+  private get ref(): DocRef { return { path: this.file, dir: this.dir, text: () => this.text }; }
+
+  /** Hôte → webview : même forme qu'un message VS Code (événement `message` de la fenêtre), toujours asynchrone. */
+  post(m: HostMessage): void {
+    setTimeout(() => dispatchEvent(new MessageEvent("message", { data: m })), 0);
+  }
+
+  /** Webview → hôte. Les messages sont traités un par un, dans l'ordre. */
+  receive(msg: WebviewMessage): void {
+    this.queue = this.queue.then(() => this.handle(msg)).catch(e => {
+      console.error("[spec]", e);
+      ui.toast(`Erreur : ${(e as Error).message ?? e}`, { kind: "error" });
+    });
+  }
+
+  private async handle(msg: WebviewMessage): Promise<void> {
+    switch (msg.type) {
+      case "ready":
+        this.post({ type: "load", text: this.text, fileName: this.name });
+        this.post({ type: "library", libraries: await this.library.all() });
+        break;
+      case "edit":
+        if (msg.text !== this.text) { this.text = msg.text; void this.updateTitle(); }
+        break;
+      case "saveComponent": {
+        const file = await this.library.save(msg.scope, msg.def);
+        if (file) ui.toast(`Composant « ${msg.def.name} » (v${msg.def.version}) enregistré dans la bibliothèque ${msg.scope === "personal" ? "personnelle" : "du dossier"}.`, { kind: "ok" });
+        break;
+      }
+      case "needMath": {
+        const r = await fetch("mathjax.js");
+        if (!r.ok) { ui.toast("MathJax introuvable.", { kind: "error" }); break; }
+        this.post({ type: "mathCode", code: await r.text() });
+        break;
+      }
+      case "saveAsset":
+      case "pickImage":
+      case "loadAssets":
+        await this.assets(msg);
+        break;
+      case "pickVerilog": {
+        const pick = await openDialog({ defaultPath: this.dir, filters: [{ name: "Verilog / SystemVerilog", extensions: ["v", "sv", "vh", "svh"] }] });
+        if (typeof pick !== "string") break;
+        this.post({ type: "verilogFile", file: path.relative(this.dir, pick), text: await fs.readText(pick) });
+        break;
+      }
+      case "readSources": {
+        // Seulement des fichiers Verilog : un document ne fait pas lire n'importe quel fichier de la machine.
+        const files = [...new Set(msg.files)].filter(f => /\.(s?v|s?vh)$/i.test(f)).slice(0, 200);
+        this.sources = new Map(files.map(f => [f, path.resolve(this.dir, f)]));
+        const texts: Record<string, string | null> = {};
+        for (const [rel, abs] of this.sources) texts[rel] = await fs.readText(abs).catch(() => null);
+        this.post({ type: "sources", texts });
+        break;
+      }
+      case "listFonts": {
+        const fams = [...(await fontIndex(this.dir)).values()]
+          .map(f => ({ name: f.name, mono: f.mono, faces: f.faces.length }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        this.post({ type: "fontList", families: fams });
+        break;
+      }
+      case "needFonts": {
+        const meta = { fonts: { sans: msg.sans, mono: msg.mono, extra: msg.extra ?? [] } } as SpecDocument["meta"];
+        const r = await documentFonts({ meta }, this.dir);
+        this.post({ type: "fonts", key: r.key, fonts: packFonts(r.bytes), missing: r.missing });
+        if (r.missing.length) ui.toast(`Police${r.missing.length > 1 ? "s" : ""} introuvable${r.missing.length > 1 ? "s" : ""} sur cette machine : ${r.missing.join(", ")}. IBM Plex est utilisée à la place (le document n'est pas modifié).`, { kind: "warn" });
+        break;
+      }
+      case "locked": {
+        const what = {
+          "invalid-json": "Le fichier n'est pas un JSON valide",
+          invalid: "Le document ne respecte pas le format SPEC",
+          newer: "Le document a été créé par une version plus récente de SPEC"
+        }[msg.reason];
+        const r = await ui.choose({
+          title: "Document verrouillé",
+          message: `${what}. L'éditeur est verrouillé pour ne rien écraser.`,
+          detail: msg.detail,
+          buttons: [{ id: "open", label: "Ouvrir dans l'éditeur du système" }, { id: "ok", label: "OK", primary: true }]
+        });
+        if (r === "open") await shell.open(this.file);
+        break;
+      }
+      case "command":
+        if (msg.command === "viewJson") await ui.showText(`JSON — ${this.name}`, this.text);
+        break;
+      case "exportImage":
+        await exportImage(this.ref, msg);
+        break;
+      case "exportJson":
+        await exportJson(this.ref);
+        break;
+      case "export":
+        await exportPdf(this.ref);
+        break;
+    }
+  }
+
+  /* ---------- Fichier ---------- */
+
+  private async updateTitle(): Promise<void> {
+    document.title = `${this.dirty ? "● " : ""}${this.name} — SPEC`;
+    await win.setTitle(document.title).catch(() => {});
+  }
+
+  /** Enregistre (après avoir récupéré les modifications en attente de l'éditeur). */
+  async save(): Promise<boolean> {
+    this.flush();
+    if (!this.dirty) return true;
+    const text = this.text;
+    try {
+      await fs.writeText(this.file, text);
+      this.saved = text;
+      await this.updateTitle();
+      return true;
+    } catch (e) {
+      ui.toast(`Enregistrement impossible — ${(e as Error).message}`, { kind: "error" });
+      return false;
+    }
+  }
+
+  /** Enregistrer sous : les images du document sont recopiées à côté du nouveau fichier. */
+  async saveAs(): Promise<void> {
+    this.flush();
+    let target = await saveDialog({ defaultPath: this.file, filters: [{ name: "Document SPEC", extensions: ["json"] }] });
+    if (!target) return;
+    if (!/\.spec\.json$/i.test(target)) target = target.replace(/(\.spec)?(\.json)?$/i, ".spec.json");
+    const r = parseDocument(this.text);
+    const newDir = path.dirname(target);
+    if (r.status === "ok" && !path.samePath(newDir, this.dir)) {
+      for (const a of Object.values(r.doc.assets)) {
+        try { await fs.writeBytes(path.resolve(newDir, a.path), await fs.readBytes(path.resolve(this.dir, a.path))); }
+        catch { /* image déjà manquante */ }
+      }
+    }
+    try { await fs.writeText(target, this.text); }
+    catch (e) { ui.toast(`Enregistrement impossible — ${(e as Error).message}`, { kind: "error" }); return; }
+    this.file = target;
+    this.saved = this.text;
+    addRecent(target, "spec");
+    history.replaceState(null, "", `?file=${encodeURIComponent(target)}`);
+    this.post({ type: "load", text: this.text, fileName: this.name });
+    this.library.invalidate();
+    await this.updateTitle();
+  }
+
+  /** Fermeture : propose d'enregistrer si besoin. false = annuler la fermeture. */
+  async confirmClose(): Promise<boolean> {
+    this.flush();
+    if (!this.dirty) return true;
+    const r = await ui.choose({
+      title: "Modifications non enregistrées",
+      message: `Enregistrer les modifications de « ${this.name} » avant de fermer ?`,
+      buttons: [{ id: "discard", label: "Ne pas enregistrer", danger: true }, { id: "cancel", label: "Annuler" }, { id: "save", label: "Enregistrer", primary: true }]
+    });
+    if (r === "save") return this.save();
+    return r === "discard";
+  }
+
+  /** Fichier modifié hors de SPEC (éditeur texte, git…) ou source Verilog modifiée. */
+  private async onDiskChange(changed: string[]): Promise<void> {
+    for (const c of changed) {
+      if (path.samePath(c, this.file)) {
+        let disk: string;
+        try { disk = await fs.readText(this.file); } catch { ui.toast(`${this.name} a été supprimé ou déplacé sur le disque.`, { kind: "warn" }); continue; }
+        if (disk === this.saved) continue; // notre propre enregistrement
+        if (!this.dirty) {
+          this.text = this.saved = disk;
+          this.post({ type: "load", text: disk, fileName: this.name });
+        } else {
+          ui.toast(`${this.name} a été modifié sur le disque, mais tu as des modifications non enregistrées.`, {
+            kind: "warn",
+            sticky: true,
+            actions: [{ label: "Recharger (perdre mes modifications)", run: () => { this.text = this.saved = disk; this.post({ type: "load", text: disk, fileName: this.name }); void this.updateTitle(); } }]
+          });
+        }
+      } else {
+        for (const [rel, abs] of this.sources) {
+          if (path.samePath(abs, c)) this.post({ type: "sources", texts: { [rel]: await fs.readText(abs).catch(() => null) } });
+        }
+      }
+    }
+  }
+
+  /* ---------- Images ---------- */
+
+  /**
+   * Images : rangées dans `<nom>.assets/` à côté du document, nommées par leur empreinte (une image collée deux fois
+   * n'est enregistrée qu'une fois). L'affichage reçoit des URL data:.
+   */
+  private async assets(msg: Extract<WebviewMessage, { type: "saveAsset" | "pickImage" | "loadAssets" }>): Promise<void> {
+    if (msg.type === "loadAssets") {
+      const data: Record<string, string | null> = {};
+      for (const p of msg.paths) data[p] = await assetDataUrl(this.dir, p);
+      this.post({ type: "assetData", data });
+      return;
+    }
+    let bytes: Uint8Array, mime: string;
+    if (msg.type === "pickImage") {
+      const pick = await openDialog({ defaultPath: this.dir, filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "svg"] }] });
+      if (typeof pick !== "string") return;
+      bytes = await fs.readBytes(pick);
+      const ext = path.extname(pick);
+      mime = ext === ".svg" ? "image/svg+xml" : ext === ".png" ? "image/png" : "image/jpeg";
+    } else {
+      bytes = fromBase64(msg.data);
+      mime = msg.mime;
+    }
+    if (!isImageMime(mime)) { ui.toast("Seules les images PNG, JPEG et SVG sont prises en charge.", { kind: "warn" }); return; }
+    const hash = (await sha1Hex(bytes)).slice(0, 16);
+    const rel = `${this.name.replace(/\.spec\.json$/i, "")}.assets/${hash}.${extOf(mime)}`;
+    const abs = path.resolve(this.dir, rel);
+    if (!(await fs.exists(abs))) await fs.writeBytes(abs, bytes);
+    this.post({ type: "assetSaved", req: msg.req, asset: { id: `a_${hash}`, mime, path: rel }, dataUrl: `data:${mime};base64,${toBase64(bytes)}` });
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "format": "cmos-rules",
+  "version": 1,
+  "name": "Règles de démonstration (λ, type SCMOS)",
+  "lambda_um": 0.1,
+  "models": { "nmos": "nmos", "pmos": "pmos" },
+  "layers": {
+    "nwell":   { "width": 10, "spacing": 9 },
+    "pdiff":   { "width": 3,  "spacing": 3 },
+    "ndiff":   { "width": 3,  "spacing": 3 },
+    "poly":    { "width": 2,  "spacing": 2 },
+    "contact": { "width": 2,  "spacing": 2 },
+    "metal1":  { "width": 3,  "spacing": 3 }
+  },
+  "transistor": {
+    "minW": 3,
+    "minL": 2,
+    "polyExtension": 2,
+    "contactToGate": 2,
+    "diffOverContact": 1,
+    "polyOverContact": 1,
+    "metalOverContact": 1,
+    "wellOverDiff": 5
+  },
+  "cell": {
+    "railWidth": 6,
+    "edgeMargin": 1,
+    "railToDiff": 4
+  }
+}

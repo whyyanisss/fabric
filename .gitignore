@@ -1,0 +1,13 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+tools/*/dist/
+tools/*/out/
+*.fabric-tmp
+
+# Archive d'origine de l'extension (154 Mo, au-delà de la limite de GitHub) ; son code est dans tools/spec.
+SPEC.zip
+# Copie d'origine du cahier des charges ; la version suivie est dans tools/cmos-cells/docs/.
+/cahier-des-charges-generateur-cellules-cmos-v02.md
+.claude/settings.local.json

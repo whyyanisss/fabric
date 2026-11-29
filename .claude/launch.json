@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "fabric-browser", "runtimeExecutable": "node", "runtimeArgs": ["scripts/dev-browser.mjs", "5179"], "port": 5179 }
+  ]
+}

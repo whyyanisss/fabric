@@ -1,0 +1,403 @@
+/* SPEC — thème clair. Jetons définis dans docs/01-conception.md §3.2. */
+:root{
+  --ws:#EEF0F3;--page:#fff;--chrome:#FBFBFC;--line:#E3E6EA;--line2:#CDD2D9;--fg:#111827;--mut:#6B7280;
+  --sel:#E8590C;--guide:#DB2777;--wire:#1F2937;--grid:#D9DDE3;--marg:#93C5FD;
+  --c-proc:#1D4ED8;--c-arith:#C2410C;--c-mem:#B45309;--c-seq:#15803D;--c-ctrl:#6D28D9;--c-io:#0F766E;--c-cust:#B91C1C;
+  --mono:"IBM Plex Mono","Cascadia Code",Consolas,"DejaVu Sans Mono",monospace;
+  --sans:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:12px/1.4 var(--mono);color:var(--fg);background:var(--chrome);overflow:hidden}
+#app{height:100%;display:grid;grid-template-rows:40px minmax(0,1fr) 26px;grid-template-columns:var(--lw,196px) minmax(0,1fr) var(--rw,232px)}
+body.nopanel{--lw:0px}
+body.nopanel #panel{visibility:hidden}
+/* Panneau de droite (Document / Propriétés) masquable */
+body.noprops{--rw:0px}
+body.noprops #props{visibility:hidden}
+#top,#status{grid-column:1/-1}
+#panel{grid-column:1}
+#ws{grid-row:2;grid-column:2}
+#props{grid-column:3}
+#boot{padding:14px;max-width:620px}
+button{font:inherit;color:var(--fg);background:#fff;border:1px solid var(--line2);border-radius:3px;padding:3px 8px;cursor:pointer;white-space:nowrap}
+button:hover{background:#F3F4F6}
+button:disabled{opacity:.4;cursor:default;background:#fff}
+button.p{background:#111827;border-color:#111827;color:#fff;font-weight:600}
+:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
+[hidden]{display:none!important}
+.sep{width:1px;align-self:stretch;background:var(--line);margin:6px 4px}
+.grow{flex:1}
+
+#top{display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--line);background:var(--chrome);min-width:0}
+#top .logo{font-weight:700;letter-spacing:.12em;margin-right:4px;display:flex;align-items:center;gap:7px}
+#top .logo i{display:inline-block;width:12px;height:12px;background:var(--c-ctrl);border-radius:2px;box-shadow:4px 4px 0 -1px var(--c-mem)}
+#top .doc{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#zl{min-width:58px}
+button.icon{min-width:28px;padding:3px 6px}
+button[aria-pressed="true"]{background:#EEF0F3}
+
+#ws{position:relative;background:var(--ws);overflow:auto}
+#ws.pan,#ws.pan *{cursor:grab}
+#pages{display:flex;flex-direction:column;align-items:center;gap:36px;padding:36px 32px 48px;width:max-content;min-width:100%}
+.pagewrap{position:relative}
+.plabel{position:absolute;left:0;top:-20px;color:var(--mut);font-size:11px;white-space:nowrap}
+svg.page{display:block;background:var(--page);box-shadow:0 1px 2px rgba(15,23,42,.10),0 0 0 1px var(--line)}
+svg.page .gdot{fill:var(--grid)}
+svg.page .margin{fill:none;stroke:var(--marg);stroke-width:.15;stroke-dasharray:1 1;vector-effect:non-scaling-stroke}
+
+#lock{position:absolute;inset:0;padding:32px;background:var(--ws)}
+#lock h2{margin:0 0 8px;font-size:15px;color:#B91C1C}
+#lock p{margin:0 0 12px;color:var(--fg)}
+#lock pre{background:#fff;border:1px solid var(--line2);border-radius:3px;padding:10px;max-height:50vh;overflow:auto;white-space:pre-wrap;color:#7F1D1D;font:11px/1.5 var(--mono)}
+
+#status{display:flex;align-items:center;gap:14px;padding:0 10px;border-top:1px solid var(--line);background:var(--chrome);color:var(--mut);font-size:11px;white-space:nowrap;overflow:hidden}
+#status .grow{overflow:hidden;text-overflow:ellipsis}
+#status .flash{color:var(--fg)}
+.pnav{display:flex;align-items:center;gap:4px;color:var(--fg)}
+.pnav button{border:0;background:none;padding:0 4px}
+.pnav input{width:44px;font:inherit;padding:1px 4px;border:1px solid var(--line2);border-radius:3px;text-align:right;-moz-appearance:textfield}
+.pnav input::-webkit-inner-spin-button{display:none}
+body.locked #st-sync{color:#B91C1C;font-weight:600}
+.ver{opacity:.7}
+
+/* ---------- Objets (J1 : texte) ---------- */
+svg rect.hit{fill:transparent;stroke:none}
+.pthumb text{white-space:pre}
+svg.page .obj.text:hover .hit{stroke:var(--sel);stroke-opacity:.45;stroke-width:1;vector-effect:non-scaling-stroke}
+svg.page .obj.text.editing{visibility:hidden}
+svg.page .obj.shape.editing text{visibility:hidden}
+
+/* Surcouche d'édition : mêmes mesures que la page (mm CSS), mise à l'échelle du zoom. */
+.spec-edit{position:absolute;transform-origin:0 0;background:#fff;box-shadow:0 0 0 calc(1px / var(--z,1)) var(--sel);z-index:5;cursor:text}
+.spec-edit .spec-rt{min-height:4mm}
+.spec-edit-frame{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0;z-index:5}
+.spec-edit.label{background:transparent;box-shadow:0 0 0 calc(1px / var(--z,1)) var(--sel),0 0 0 calc(3px / var(--z,1)) rgba(232,89,12,.15)}
+.spec-edit.align-center .spec-rt{text-align:center}
+.spec-edit .spec-rt.label-color :is(p,h1,h2,h3),.spec-edit .spec-rt.label-color li::before{color:var(--label-color)}
+.spec-edit .spec-rt ::selection{background:#FDE2CF}
+.spec-fmt{position:absolute;z-index:6;display:flex;gap:2px;align-items:center;transform:translateY(calc(-100% - 6px));background:#fff;
+  border:1px solid var(--line2);border-radius:4px;padding:3px;box-shadow:0 4px 12px rgba(15,23,42,.10);white-space:nowrap}
+.spec-fmt button{border:0;padding:2px 7px;min-width:26px}
+.spec-fmt button.on{background:#111827;color:#fff}
+.spec-fmt button.b{font-weight:700}.spec-fmt button.i{font-style:italic}
+.spec-fmt .sep{margin:2px 2px}
+.spec-fmt .hint{color:var(--mut);font-size:10px;padding:0 6px}
+
+/* ---------- Panneau des pages (J2) ---------- */
+#panel{grid-row:2;border-right:1px solid var(--line);background:var(--chrome);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.ph-title{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);border-bottom:1px solid var(--line)}
+.ph-title button{padding:0 7px;font-size:14px;line-height:20px}
+.plist{flex:1;overflow-y:auto;padding:10px 0 24px;position:relative;outline:none}
+.plist.reordering{cursor:grabbing}
+.pcard{position:relative;margin:0 10px 12px;padding:6px;border-radius:4px;cursor:pointer;outline:none;user-select:none}
+.pcard:hover{background:#EEF0F3}
+.pcard:focus-visible{box-shadow:0 0 0 2px var(--sel)}
+.pcard.current .pthumb svg{box-shadow:0 0 0 2px var(--sel)}
+.pcard.dragging{opacity:.35}
+.pthumb{display:flex;justify-content:center}
+.pthumb svg{display:block;background:#fff;box-shadow:0 0 0 1px var(--line2);pointer-events:none}
+.pinfo{display:flex;flex-direction:column;margin-top:5px;min-width:0}
+.pname{font-size:11px;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pcard.current .pname{font-weight:600}
+.pmeta{font-size:10px;color:var(--mut)}
+.prename{font:inherit;font-size:11px;width:100%;padding:1px 4px;border:1px solid var(--sel);border-radius:3px}
+.pmore{position:absolute;right:8px;top:8px;border:0;background:#fff;box-shadow:0 0 0 1px var(--line2);padding:0 6px;line-height:18px;opacity:0}
+.pcard:hover .pmore,.pcard.current .pmore,.pmore:focus-visible{opacity:1}
+.drop-marker{height:2px;margin:-7px 10px 5px;background:var(--sel);border-radius:1px}
+
+/* ---------- Menus et fenêtres flottantes ---------- */
+.ctxmenu{position:fixed;z-index:50;min-width:210px;background:#fff;border:1px solid var(--line2);border-radius:4px;padding:4px;box-shadow:0 8px 24px rgba(15,23,42,.14);display:flex;flex-direction:column}
+.ctxmenu button{display:flex;justify-content:space-between;gap:16px;border:0;background:none;text-align:left;padding:5px 8px;border-radius:3px}
+.ctxmenu button:hover,.ctxmenu button:focus-visible{background:#EEF0F3;outline:none}
+.ctxmenu button.danger{color:#B91C1C}
+.ctxmenu kbd{font:inherit;color:var(--mut);font-size:11px}
+.ctxmenu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+.popover{position:fixed;z-index:40;width:290px;background:#fff;border:1px solid var(--line2);border-radius:4px;padding:10px 12px;box-shadow:0 8px 24px rgba(15,23,42,.14)}
+.popover h4{margin:0 0 8px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+.popover .row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.popover select{font:inherit;border:1px solid var(--line2);border-radius:3px;padding:2px 4px;max-width:180px}
+.popover input[type=number]{font:inherit;width:64px;border:1px solid var(--line2);border-radius:3px;padding:2px 4px;text-align:right}
+.popover .pair{display:flex;align-items:center;gap:4px}
+.popover .u{color:var(--mut);font-size:10px}
+.popover .custom{display:none}
+.popover.is-custom .custom{display:flex}
+.popover .seg{display:flex;border:1px solid var(--line2);border-radius:3px;overflow:hidden}
+.popover .seg button{border:0;border-radius:0;padding:2px 10px}
+.popover .seg button.on{background:#111827;color:#fff}
+.popover .margins{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-bottom:6px}
+.popover .margins label{display:flex;align-items:center;justify-content:space-between;color:var(--mut)}
+.popover .chk{display:flex;align-items:center;gap:6px;margin:6px 0}
+.popover hr{border:0;border-top:1px solid var(--line);margin:8px 0}
+.popover .actions button{width:100%}
+
+/* ---------- Outils (J3) ---------- */
+button.tool{min-width:30px;font-weight:600}
+button.tool[aria-pressed="true"]{background:#fff;box-shadow:inset 0 -2px 0 var(--sel);border-color:var(--line2)}
+body.tool-create #ws svg.page{cursor:crosshair}
+button.tool.shape{display:inline-flex;align-items:center;gap:2px;padding:3px 5px}
+button.tool.shape i,.ctxmenu .mi{display:inline-flex;width:18px;height:14px}
+.ctxmenu button.checked{background:#FFF4EC}
+.ctxmenu .mi{margin-right:8px;color:var(--fg)}
+.ctxmenu button span{flex:1}
+#ws{outline:none}
+
+/* ---------- Objets et calque d'interface ---------- */
+svg.page .obj{cursor:default}
+svg.page .obj.locked{cursor:not-allowed}
+svg.page .obj .hit{fill:transparent}
+svg .hit.line{fill:none;stroke:transparent;stroke-width:3;pointer-events:stroke}
+svg.page .obj.shape:hover .hit:not(.line){stroke:var(--sel);stroke-opacity:.35;stroke-width:1;vector-effect:non-scaling-stroke}
+svg.page .dragging{opacity:.85}
+svg.overlay{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:3}
+body.editing-text svg.overlay{display:none}
+svg.overlay .sel-box{fill:none;stroke:var(--sel)}
+svg.overlay .sel-item{fill:none;stroke:var(--sel);stroke-opacity:.55;stroke-dasharray:2 2}
+svg.overlay .handle{fill:#fff;stroke:var(--sel);pointer-events:all}
+svg.overlay .h-e,svg.overlay .h-w{cursor:ew-resize}
+svg.overlay .h-n,svg.overlay .h-s{cursor:ns-resize}
+svg.overlay .h-ne,svg.overlay .h-sw{cursor:nesw-resize}
+svg.overlay .h-nw,svg.overlay .h-se{cursor:nwse-resize}
+svg.overlay .handle.rot{fill:#fff;cursor:grab}
+svg.overlay .handle.end{fill:var(--sel);cursor:move}
+svg.overlay .rot-stem{stroke:var(--sel)}
+svg.overlay .sel-line{stroke:var(--sel);stroke-dasharray:3 2}
+svg.overlay .create-box{fill:var(--sel);fill-opacity:.05;stroke:var(--sel);stroke-dasharray:3 2}
+svg.overlay .guide{stroke:var(--guide)}
+svg.overlay .marquee{fill:var(--sel);fill-opacity:.06;stroke:var(--sel);stroke-dasharray:3 2}
+svg.overlay .create{stroke:var(--sel)}
+svg.overlay .drop-page{fill:var(--sel);fill-opacity:.04;stroke:var(--sel)}
+svg.overlay .sel-dim rect{fill:var(--sel)}
+svg.overlay .sel-dim text{fill:#fff;font-family:var(--mono)}
+svg.overlay .sel-lock{font-family:var(--sans)}
+.plabel.warn{color:#B45309}
+
+/* ---------- Panneau Propriétés ---------- */
+#props{grid-row:2;border-left:1px solid var(--line);background:var(--chrome);overflow-y:auto}
+#props .tag{font-size:9px;text-transform:uppercase;letter-spacing:.06em;background:#EEF0F3;border-radius:3px;padding:1px 5px;color:var(--mut)}
+#props section{padding:10px 12px;border-bottom:1px solid var(--line)}
+#props h5{margin:0 0 8px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);display:flex;justify-content:space-between}
+#props .pp-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#props .pp-grid label{display:flex;align-items:center;border:1px solid var(--line2);border-radius:3px;background:#fff;overflow:hidden}
+#props .pp-grid span{padding:0 6px;color:var(--mut);font-size:10px;border-right:1px solid var(--line)}
+#props .pp-grid input{border:0;width:100%;padding:4px 6px;font:inherit;font-variant-numeric:tabular-nums;min-width:0}
+#props .pp-grid input:disabled{background:#F7F8FA;color:var(--mut)}
+#props .pp-chk{display:flex;align-items:center;gap:6px;margin-top:8px}
+#props kbd{font:inherit;font-size:10px;color:var(--mut);margin-left:auto}
+#props .pp-row{display:flex;gap:3px;margin-bottom:4px}
+#props .pp-row button{flex:1;padding:3px 0}
+#props .pp-col{display:flex;flex-direction:column;gap:4px}
+#props .pp-col button{display:flex;justify-content:space-between;text-align:left}
+#props .pp-field{margin-bottom:8px}
+#props .pp-field>span{display:flex;align-items:center;justify-content:space-between;color:var(--mut);font-size:10px;margin-bottom:4px}
+#props .pp-sw{display:grid;grid-template-columns:repeat(12,1fr);gap:3px}
+#props .sw{width:100%;height:auto;aspect-ratio:1;max-width:20px;padding:0;border:1px solid var(--line2);border-radius:3px;background:var(--c,#fff);position:relative;cursor:pointer}
+#props .sw.on{box-shadow:0 0 0 2px #fff,0 0 0 3px var(--sel)}
+#props .sw.none{background:linear-gradient(to top right,#fff calc(50% - .7px),#B91C1C calc(50% - .7px),#B91C1C calc(50% + .7px),#fff calc(50% + .7px))}
+#props .sw.pick{background:conic-gradient(#EF4444,#F59E0B,#22C55E,#3B82F6,#A855F7,#EF4444);overflow:hidden}
+#props .sw.pick[style]{background:var(--c)}
+#props .sw.pick input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;padding:0;border:0}
+#props .pp-auto{font-size:10px;padding:0 6px}
+#props .pp-auto.on{box-shadow:inset 0 -2px 0 var(--sel)}
+#props .pp-grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px}
+#props .pp-grid2 label{display:flex;flex-direction:column;gap:3px;color:var(--mut);font-size:10px}
+#props select{font:inherit;color:var(--fg);border:1px solid var(--line2);border-radius:3px;background:#fff;padding:3px 4px;min-width:0}
+#props .pp-line{display:flex !important;flex-direction:row !important;align-items:center;gap:6px;color:var(--mut);font-size:10px;margin:8px 0 0}
+#props .pp-grid2 .pp-line{margin:0}
+#props .pp-grid2 select{width:100%}
+#props .pp-grid2>*{min-width:0}
+#props .pp-line span{flex:1}
+#props .pp-line input{width:56px;border:1px solid var(--line2);border-radius:3px;padding:3px 5px;font:inherit;font-size:12px;color:var(--fg);font-variant-numeric:tabular-nums}
+#props .pp-line i{font-style:normal;width:16px}
+#props button.danger{color:#B91C1C}
+#props .pp-empty{padding:12px;color:var(--mut);line-height:1.55}
+
+/* ---------- Blocs (J5) ---------- */
+button.tool.block{display:inline-flex;align-items:center;gap:4px;font-weight:400;padding:3px 7px}
+button.tool.block i{display:none}
+.ctxmenu .msearch{font:inherit;border:1px solid var(--line2);border-radius:3px;padding:5px 8px;margin:2px 2px 6px;outline:none}
+.ctxmenu .msearch:focus{border-color:var(--sel);box-shadow:0 0 0 2px rgba(232,89,12,.15)}
+.ctxmenu button[hidden]{display:none}
+.ctxmenu{max-height:70vh;overflow-y:auto}
+svg.page .obj.block:hover .hit{stroke:var(--sel);stroke-opacity:.35;stroke-width:1;vector-effect:non-scaling-stroke}
+#props .pp-text{display:flex;flex-direction:column;gap:3px;color:var(--mut);font-size:10px;margin-bottom:8px}
+#props .pp-text input,#props .pp-port input{font:inherit;font-size:12px;color:var(--fg);border:1px solid var(--line2);border-radius:3px;padding:3px 6px;min-width:0}
+#props .pp-text input:focus,#props .pp-port input:focus,#props select:focus{outline:none;border-color:var(--sel)}
+#props .pp-seg{display:flex;margin-bottom:8px}
+#props .pp-seg button{flex:1;border-radius:0;padding:3px 0}
+#props .pp-seg button:first-child{border-radius:3px 0 0 3px}
+#props .pp-seg button:last-child{border-radius:0 3px 3px 0;margin-left:-1px}
+#props .pp-seg button.on{background:#111827;color:#fff;border-color:#111827}
+#props .pp-ports{display:flex;flex-direction:column;gap:3px;margin-bottom:6px}
+#props .pp-port{display:grid;grid-template-columns:minmax(0,1fr) 34px 58px 38px;grid-template-rows:auto auto;gap:3px;align-items:center}
+#props .pp-port.head{color:var(--mut);font-size:9px;text-transform:uppercase;letter-spacing:.04em}
+#props .pp-port select{padding:3px 2px;font-size:11px}
+#props .pp-port input[data-pf="name"]{font-family:var(--mono)}
+#props .pp-port input[data-pf="width"]{padding:3px 3px;font-variant-numeric:tabular-nums}
+#props .pp-port .pp-pa{grid-column:1/-1;display:flex;gap:2px;justify-content:flex-end;margin:-1px 0 3px}
+#props .pp-port:not(.head){padding-bottom:3px;border-bottom:1px dashed var(--line)}
+#props .pp-pa button{padding:0 6px;font-size:11px;line-height:16px}
+#props .pp-pa button.tg.on{background:#111827;color:#fff;border-color:#111827}
+#props .pp-pa button.danger{color:#B91C1C}
+#props .pp-add{width:100%}
+#props .pp-chk2{display:flex !important;flex-direction:row !important;align-items:center;gap:6px;color:var(--fg) !important;font-size:12px !important}
+#props .pp-line input[data-b="glyph"]{width:60px;font-family:var(--mono)}
+
+/* ---------- Connexions (J6) ---------- */
+svg.page .obj.connector{cursor:pointer}
+svg.page .obj.connector:hover path:not(.hit){stroke:var(--sel)}
+body.tool-create.over-port #ws svg.page,body.over-port #ws svg.page{cursor:crosshair}
+body:has(#tool-connector[aria-pressed="true"]) #ws svg.page{cursor:crosshair}
+svg.overlay .wire-preview{fill:none;stroke:var(--sel);stroke-dasharray:4 3}
+svg.overlay .sel-wire{fill:none;stroke:var(--sel);stroke-opacity:.55}
+svg.overlay .attach{fill:var(--sel);fill-opacity:.15;stroke:var(--sel)}
+svg.overlay .port-hot{fill:none;stroke:var(--sel);stroke-opacity:.5}
+svg.overlay .port-hot.on{fill:var(--sel);fill-opacity:.2;stroke-opacity:1}
+svg.overlay .port-tip rect{fill:#111827;fill-opacity:.88}
+svg.overlay .port-tip text{fill:#fff;font-family:var(--mono)}
+svg.overlay .handle.cend{fill:var(--sel);cursor:move}
+svg.overlay .handle.cend.free{fill:#fff}
+svg.overlay .handle.seg{fill:#fff;stroke:var(--sel)}
+svg.overlay .handle.seg.h{cursor:ns-resize}
+svg.overlay .handle.seg.v{cursor:ew-resize}
+#props .pp-ends{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-family:var(--mono);font-size:11px;margin-bottom:8px}
+#props .pp-ends span{background:#EEF0F3;border-radius:3px;padding:1px 5px}
+#props .pp-ends i{font-style:normal;color:var(--mut)}
+#props .pp-warn{background:#FEF3C7;border:1px solid #F59E0B;color:#92400E;border-radius:3px;padding:4px 6px;font-size:11px;margin-bottom:8px}
+#props input[type="range"]{width:100px}
+
+/* ---------- Machines à états (J7) ---------- */
+svg.page .obj.state:hover .hit{stroke:none}
+svg.overlay .state-ring{fill:none;stroke:var(--sel);stroke-opacity:.3}
+svg.overlay .handle.bend{fill:#fff;stroke:var(--sel);cursor:move}
+body:has(#tool-state[aria-pressed="true"]) #ws svg.page{cursor:copy}
+#ws svg.page{user-select:none;-webkit-user-select:none}
+
+/* ---------- Tableaux (J8) ---------- */
+.spec-edit.align-right .spec-rt{text-align:right}
+svg.overlay .cell-sel{fill:var(--sel);fill-opacity:.12;stroke:var(--sel)}
+svg.overlay .col-grip{fill:var(--sel);fill-opacity:0;cursor:col-resize;pointer-events:all}
+svg.overlay .col-grip:hover{fill-opacity:.35}
+svg.overlay .add-line{fill:#fff;stroke:var(--sel);cursor:pointer;pointer-events:all}
+svg.overlay .add-line-t{fill:var(--sel);font-family:var(--sans);font-weight:700;pointer-events:none}
+.popover.tables{width:236px}
+.popover.tables .tgrid{display:grid;grid-template-columns:repeat(8,22px);gap:3px;margin:4px 0 6px}
+.popover.tables .tgrid i{width:22px;height:16px;border:1px solid var(--line2);border-radius:2px;background:#fff;cursor:pointer}
+.popover.tables .tgrid i.on{background:#FDE2CF;border-color:var(--sel)}
+.popover.tables .tsize{font-size:11px;color:var(--mut);margin-bottom:8px;font-family:var(--mono)}
+.popover.tables .tpl{display:block;width:100%;text-align:left;border:0;background:none;padding:5px 6px;border-radius:3px}
+.popover.tables .tpl:hover{background:#EEF0F3}
+.popover.tables h6{margin:4px 0;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+#props .pp-cols{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:8px}
+#props .pp-cols input{width:100%;border:1px solid var(--line2);border-radius:3px;padding:3px 4px;font:inherit;font-size:11px;font-variant-numeric:tabular-nums;min-width:0}
+#props .pp-btns{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:6px}
+#props .pp-btns button{font-size:11px;padding:3px 4px}
+
+/* ---------- Bibliothèque de composants (J9) ---------- */
+#upd{position:sticky;top:0;left:0;z-index:8;display:flex;align-items:center;gap:12px;justify-content:center;padding:6px 12px;background:#FFF4EC;border-bottom:1px solid #F5C9A9;color:#7C2D12;font-size:12px}
+#upd[hidden]{display:none}
+.popover.compdlg{width:320px}
+.popover.compdlg h6{margin:2px 0 4px;font-size:12px}
+.popover.compdlg .cd-sub{margin:0 0 10px;color:var(--mut);font-size:11px}
+.popover.compdlg .cd-row{display:flex;flex-direction:column;gap:3px;margin-bottom:8px;font-size:11px;color:var(--mut)}
+.popover.compdlg .cd-row input,.popover.compdlg .cd-row select{font:inherit;font-size:12px;color:var(--fg);border:1px solid var(--line2);border-radius:3px;padding:4px 6px}
+.popover.compdlg .actions{display:flex;justify-content:flex-end;gap:6px}
+#props .pp-desc{margin:0 0 8px;font-size:11px;color:var(--mut)}
+#props button.pp-add.p{background:var(--sel);color:#fff;border-color:var(--sel);margin-bottom:6px}
+svg.page .obj.instance:hover .hit{stroke:var(--sel);stroke-opacity:.35;stroke-width:1;vector-effect:non-scaling-stroke}
+
+/* ---------- Export, code et formules (J10) ---------- */
+.popover.exportdlg{width:340px}
+.popover.exportdlg h6{margin:2px 0 8px;font-size:12px}
+.popover.exportdlg .pp-seg{display:flex;margin-bottom:8px}
+.popover.exportdlg .pp-seg button{flex:1;border-radius:0;padding:4px 0}
+.popover.exportdlg .pp-seg button:first-child{border-radius:3px 0 0 3px}
+.popover.exportdlg .pp-seg button:last-child{border-radius:0 3px 3px 0}
+.popover.exportdlg .pp-seg button.on{background:#111827;color:#fff;border-color:#111827}
+.popover.exportdlg .cd-sub{margin:0 0 10px;color:var(--mut);font-size:11px;line-height:1.45}
+.popover.exportdlg .cd-row{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--mut)}
+.popover.exportdlg .actions{display:flex;justify-content:flex-end;gap:6px;margin-top:4px}
+.code-edit{position:absolute;z-index:6;box-sizing:border-box;margin:0;border:0;outline:none;resize:none;overflow:hidden;white-space:pre-wrap;word-break:break-all;
+  font-family:"SPEC Mono","SPEC Sans";color:#1F2937;background:#FFFFFF;box-shadow:0 0 0 1px var(--sel),0 0 0 4px rgba(232,89,12,.15);border-radius:2px;tab-size:2}
+#props textarea{font:12px/1.45 var(--mono);color:var(--fg);border:1px solid var(--line2);border-radius:3px;padding:4px 6px;resize:vertical;min-width:0}
+#props textarea:focus{outline:none;border-color:var(--sel)}
+#props .pp-desc code{font-family:var(--mono);font-size:10px;background:#EEF0F3;border-radius:2px;padding:0 3px}
+svg.page .obj.code:hover .hit,svg.page .obj.math:hover .hit{stroke:var(--sel);stroke-opacity:.35;stroke-width:1;vector-effect:non-scaling-stroke}
+
+/* ---------- Fonctions de document (J11) ---------- */
+svg.page g.master{pointer-events:none}
+.pagewrap.master svg.page{outline:2px dashed #CBD5E1;outline-offset:4px}
+.pagewrap.master .plabel{color:#7C3AED}
+.pcard.master .pname{color:#7C3AED}
+svg.page .obj.caption:hover .hit,svg.page .obj.toc:hover .hit{stroke:var(--sel);stroke-opacity:.35;stroke-width:1;vector-effect:non-scaling-stroke}
+#props kbd{font-family:var(--mono);font-size:10px;color:var(--mut)}
+
+/* ---------- Polices du document (J12) ---------- */
+.popover.fontdlg{width:380px}
+.fd-row{display:grid;grid-template-columns:52px 1fr 26px;gap:6px;align-items:center}
+.fd-row input{min-width:0}
+.fd-prev{margin:2px 0 8px 58px;padding:4px 6px;border-radius:4px;background:var(--bg2,#F3F4F6);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fontdlg code{font-family:var(--mono)}
+
+/* ---------- Pont Verilog (J13) ---------- */
+.popover.verilogdlg{width:360px}
+.verilogdlg .pp-chk2{display:block;margin:4px 0}
+.verilogdlg .pp-chk2.off{opacity:.5}
+.verilogdlg code,#props .vl-diff code,#upd code{font-family:var(--mono)}
+#props .vl-ok{color:#15803D}
+#props .vl-warn{color:#C2410C}
+#props .vl-diff{margin:4px 0 6px;padding-left:4px;list-style:none;font-size:11px}
+#props .vl-diff li.add{color:#15803D}
+#props .vl-diff li.del{color:#B91C1C}
+#props .vl-diff li.chg{color:#C2410C}
+#props .pp-row{display:flex;gap:6px;flex-wrap:wrap}
+
+/* ---------- Barre allégée ---------- */
+#status .stb{height:20px;padding:0 6px;font-size:11px;color:var(--mut);background:none;border:1px solid transparent;border-radius:4px}
+#status .stb:hover{border-color:var(--line);color:var(--fg)}
+#status .zoom{display:flex;align-items:center;gap:2px}
+#status .zoom .icon{height:20px;width:20px;font-size:12px}
+#props .pp-font{display:flex;justify-content:space-between;align-items:baseline;margin:2px 0 6px;font-size:12px}
+#props .pp-font span{color:var(--mut)}
+#props .pp-font b{font-weight:500;font-size:13px}
+
+/* Marqueurs de port : au survol du bloc, ou avec l'outil Connexion */
+svg.page path.port{opacity:0;transition:opacity .08s}
+svg.page g.obj:hover path.port,body.show-ports svg.page path.port{opacity:1}
+
+/* ---------- Chronogramme : édition visuelle ---------- */
+#props .tm-pal{display:grid;grid-template-columns:repeat(7,1fr);margin:4px 0 6px}
+#props .tm-pal button{font-family:var(--mono);padding:0}
+#props .tm-bus{display:grid;grid-template-columns:auto 1fr auto;gap:6px;align-items:center;margin-bottom:6px}
+#props .tm-bus input{min-width:0;font-family:var(--mono)}
+#props .tm-text summary{cursor:pointer;color:var(--mut);font-size:11px;margin:6px 0 4px}
+#props .tm-src{width:100%;font-family:var(--mono);font-size:11px;white-space:pre;resize:vertical}
+
+/* Points d'accroche au survol (tirer une flèche) et poignée d'étiquette */
+svg.overlay .link-dot{fill:#FFFFFF;stroke:var(--sel);cursor:crosshair;pointer-events:all;opacity:.9}
+svg.overlay .link-dot:hover{fill:var(--sel)}
+svg.overlay .handle.lab{fill:#FFFFFF;stroke:var(--sel);cursor:ew-resize}
+
+/* Couleurs récentes, sous le nuancier */
+#props .pp-sw.recent{margin-top:3px;padding-top:3px;border-top:1px dashed var(--line)}
+
+/* Flèches : coudes, ajout de coude, poignées de courbe */
+svg.overlay .handle.wp{fill:#FFFFFF;stroke:var(--sel);cursor:move}
+svg.overlay .handle.mid circle{fill:#FFFFFF;stroke:var(--sel);opacity:.85}
+svg.overlay .handle.mid path{stroke:var(--sel);fill:none}
+svg.overlay .handle.mid{cursor:copy;pointer-events:all}
+svg.overlay .handle.ctrl{fill:var(--sel);stroke:#FFFFFF;cursor:move}
+svg.overlay .ctrl-line{stroke:var(--sel);stroke-dasharray:2 2;fill:none;opacity:.7}
+
+/* Points de contact de l'objet visé pendant le tracé d'une flèche */
+svg.overlay .contact{stroke:var(--sel);fill:none;opacity:.8}
+
+#props .tb-fmt button{min-width:32px}
+/* Machine à états : vérification */
+#props .pp-issues{list-style:none;margin:0 0 6px;padding:0;font-size:11px;line-height:1.4}
+#props .pp-issues li{padding:2px 6px;margin-bottom:2px;border-radius:3px;cursor:pointer}
+#props .pp-issues li.error{background:#FEE2E2;color:#991B1B}
+#props .pp-issues li.warn{background:#FEF3C7;color:#92400E}
+#props .pp-issues li:hover{text-decoration:underline}
+#props .pp-ok{font-size:11px;color:#15803D;margin-bottom:6px}

@@ -1,0 +1,366 @@
+import type { Id, Page, SpecDocument, SpecObject } from "../model/types.ts";
+import { newId } from "../model/ids.ts";
+import type { FontSet, FontKey } from "../text/fonts.ts";
+import type { TextFragment } from "../text/layout.ts";
+import type { RtDoc } from "../text/richtext.ts";
+import { PT_MM } from "../text/styles.ts";
+import { computeBreaks, fitTable, fragmentProps, layoutCell, layoutTable, tableProps } from "../tables/tables.ts";
+import { insertPage, setupOf } from "../model/pageOps.ts";
+import type { ScenePath } from "../shapes/shapes.ts";
+
+/**
+ * Fonctions de document (jalon J11) : pages modèles, champs ({{page}}, {{section}}, {{ref:…}}…), légendes
+ * numérotées, sommaire et listes des figures / tableaux.
+ *
+ * Tout ce qui dépend de l'ensemble du document (numéros, entrées du sommaire) est recalculé après chaque
+ * modification (`relayoutDocument`) et ENREGISTRÉ dans les objets : leur rendu ne dépend que d'eux, comme le tracé
+ * des fils (J6). Les champs, eux, dépendent de la page où le texte est dessiné (une page modèle sert à toutes) : ils
+ * sont remplacés au moment du rendu (`bindFields`), la source `{{page}}` restant dans le document.
+ */
+
+/* ---------- Pages modèles ---------- */
+
+export const isMaster = (p: Page) => p.kind === "master";
+export const contentPages = (doc: SpecDocument) => doc.pages.filter(p => !isMaster(p));
+export const masterPages = (doc: SpecDocument) => doc.pages.filter(isMaster);
+export const masterOf = (doc: SpecDocument, p: Page): Page | undefined => (p.master ? doc.pages.find(m => m.id === p.master && isMaster(m)) : undefined);
+
+/** Les pages modèles restent après les pages du document (ordre stable). Retourne vrai si l'ordre a changé. */
+export function keepMastersLast(doc: SpecDocument): boolean {
+  const content = contentPages(doc), masters = masterPages(doc);
+  const next = [...content, ...masters];
+  if (next.every((p, i) => p === doc.pages[i])) return false;
+  doc.pages = next;
+  return true;
+}
+
+const text = (x: number, y: number, w: number, s: string, opts: { align?: "left" | "right" | "center"; bold?: boolean; size?: "small" } = {}): Omit<SpecObject, "id" | "page"> => ({
+  type: "text", x, y, w, h: 6, rot: 0, locked: false, hidden: false, group: null, style: {},
+  props: { content: { type: "doc", content: [{ type: "paragraph", attrs: { align: opts.align ?? null }, content: [{ type: "text", text: s, ...(opts.bold ? { marks: [{ type: "strong" }] } : {}) }] }] } }
+});
+const rule = (x: number, y: number, w: number): Omit<SpecObject, "id" | "page"> => ({
+  type: "shape", x, y, w, h: 0, rot: 0, locked: false, hidden: false, group: null,
+  props: { shape: "line", from: "tl", heads: { start: "none", end: "none" } }, style: { stroke: "#94A3B8", strokeWidth: 0.25 }
+});
+
+/**
+ * Nouvelle page modèle standard, aux dimensions de `like` : titre du document et section en haut, filets, date et
+ * « page / pages » en bas. Ce ne sont que des objets ordinaires : tout se modifie avec les outils habituels.
+ */
+export function addMaster(doc: SpecDocument, like: Page, name = "Modèle standard"): Page {
+  const m: Page = { ...structuredClone(like), id: newId("p"), name, kind: "master", order: [] };
+  delete m.master;
+  const [mt, mr, mb, ml] = m.margins, w = m.size.w - ml - mr, top = Math.max(4, mt - 10), bottom = m.size.h - mb + 3;
+  const objs = [
+    text(ml, top, w / 2, "{{title}}", { bold: true }),
+    text(ml + w / 2, top, w / 2, "{{section}}", { align: "right" }),
+    rule(ml, mt - 3, w),
+    rule(ml, m.size.h - mb + 1.5, w),
+    text(ml, bottom, w / 2, "{{date}}"),
+    text(ml + w / 2, bottom, w / 2, "{{page}} / {{pages}}", { align: "right" })
+  ];
+  for (const o of objs) {
+    const id = newId("o");
+    doc.objects[id] = { ...o, id, page: m.id } as SpecObject;
+    m.order.push(id);
+  }
+  doc.pages.push(m);
+  return m;
+}
+
+/** Applique une page modèle (ou aucune) à des pages du document. */
+export function setMaster(doc: SpecDocument, pageIds: Id[], masterId: Id | null): void {
+  for (const p of doc.pages) if (pageIds.includes(p.id) && !isMaster(p)) { if (masterId) p.master = masterId; else delete p.master; }
+}
+
+/* ---------- Titres, légendes, champs ---------- */
+
+interface Heading { page: number; level: number; text: string; y: number; x: number }
+
+type RtNode = { type: string; attrs?: { level?: number }; content?: RtNode[]; text?: string };
+const plain = (n: RtNode): string => n.text ?? (n.content ?? []).map(plain).join("");
+
+/** Objets d'une page dans l'ordre de lecture (haut en bas, puis gauche à droite). */
+const reading = (doc: SpecDocument, p: Page) => p.order.map(id => doc.objects[id]!).filter(o => o && !o.hidden).sort((a, b) => a.y - b.y || a.x - b.x);
+
+/**
+ * Titre d'un sommaire (« Sommaire », « Table des figures ») : zone de texte faite d'un seul titre, posée juste
+ * au-dessus d'un sommaire (moins de 15 mm) et qui le chevauche horizontalement. Elle n'entre pas dans le sommaire.
+ */
+function isTocTitle(o: SpecObject, toc: SpecObject): boolean {
+  const blocks = ((o.props.content as RtDoc | undefined)?.content ?? []) as RtNode[];
+  if (blocks.length !== 1 || blocks[0]!.type !== "heading") return false;
+  const gap = toc.y - (o.y + o.h);
+  return gap >= -1 && gap < 15 && o.x < toc.x + toc.w && toc.x < o.x + o.w;
+}
+
+/** Titres de niveau 1 et 2 des zones de texte, dans l'ordre du document (pages modèles exclues). */
+export function headings(doc: SpecDocument): Heading[] {
+  const out: Heading[] = [];
+  contentPages(doc).forEach((p, i) => {
+    const objs = reading(doc, p), tocs = objs.filter(o => o.type === "toc");
+    for (const o of objs) {
+      if (o.type !== "text" || tocs.some(t => isTocTitle(o, t))) continue;
+      let dy = 0;
+      for (const b of ((o.props.content as RtDoc | undefined)?.content ?? []) as RtNode[]) {
+        if (b.type === "heading" && (b.attrs?.level ?? 1) <= 2) {
+          const t = plain(b).trim();
+          if (t && !t.includes("{{")) out.push({ page: i + 1, level: b.attrs?.level ?? 1, text: t, y: o.y + dy, x: o.x });
+        }
+        dy += 6;
+      }
+    }
+  });
+  return out;
+}
+
+export type CaptionKind = "figure" | "table" | "equation";
+export const CAPTION_LABEL: Record<CaptionKind, string> = { figure: "Figure", table: "Tableau", equation: "Équation" };
+export interface CaptionProps { kind: CaptionKind; text: string; label: string; number?: number }
+export const captionProps = (o: { props: Record<string, unknown> }) => o.props as unknown as CaptionProps;
+
+/** Légendes dans l'ordre de lecture, avec leur page. */
+export function captions(doc: SpecDocument): { o: SpecObject; page: number }[] {
+  const out: { o: SpecObject; page: number }[] = [];
+  contentPages(doc).forEach((p, i) => { for (const o of reading(doc, p)) if (o.type === "caption") out.push({ o, page: i + 1 }); });
+  return out;
+}
+
+export type Values = Record<string, string>;
+
+/** Valeurs des champs pour chaque page du document (et pour une page modèle seule : sans numéro). */
+export function fieldValues(doc: SpecDocument): Map<Id, Values> {
+  const content = contentPages(doc), hs = headings(doc).filter(h => h.level === 1);
+  const base: Values = {
+    pages: String(content.length), title: doc.meta.title, author: doc.meta.author, date: (doc.meta.modified || doc.meta.created).slice(0, 10)
+  };
+  for (const { o } of captions(doc)) {
+    const c = captionProps(o);
+    if (c.label && c.number) base[`ref:${c.label}`] = `${CAPTION_LABEL[c.kind]} ${c.number}`;
+  }
+  const out = new Map<Id, Values>();
+  content.forEach((p, i) => {
+    // Section : premier titre de niveau 1 de la page, sinon le dernier rencontré avant.
+    const here = hs.find(h => h.page === i + 1) ?? [...hs].reverse().find(h => h.page < i + 1);
+    out.set(p.id, { ...base, page: String(i + 1), section: here?.text ?? "" });
+  });
+  for (const m of masterPages(doc)) out.set(m.id, { ...base, page: "#", section: "Section" });
+  return out;
+}
+
+const FIELD = /\{\{\s*([\w:.-]+)\s*\}\}/g;
+const hasFieldsMemo = new WeakMap<object, boolean>();
+
+/** L'objet contient-il des champs ? (mémorisé par objet de propriétés, remplacé à chaque modification). */
+export function hasFields(o: SpecObject): boolean {
+  let v = hasFieldsMemo.get(o.props);
+  if (v === undefined) { v = JSON.stringify(o.props).includes("{{"); hasFieldsMemo.set(o.props, v); }
+  return v;
+}
+
+/** Remplace les champs d'un texte ; un renvoi cassé devient « ?? », un champ inconnu reste visible. */
+export const bindText = (s: string, v: Values) => s.replace(FIELD, (m, k: string) => (k in v ? v[k]! : k.startsWith("ref:") ? "??" : m));
+
+/** Copie de l'objet, champs remplacés dans toutes ses chaînes (textes riches, étiquettes, cellules). */
+export function bindFields(o: SpecObject, v: Values): SpecObject {
+  if (!hasFields(o)) return o;
+  const walk = (x: unknown): unknown => typeof x === "string" ? (x.includes("{{") ? bindText(x, v) : x)
+    : Array.isArray(x) ? x.map(walk) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, e]) => [k, walk(e)])) : x;
+  return { ...o, props: walk(o.props) as Record<string, unknown> };
+}
+
+/** Renvois (`{{ref:…}}`) dont l'étiquette n'existe pas. */
+export function brokenRefs(doc: SpecDocument): string[] {
+  const labels = new Set(captions(doc).map(c => captionProps(c.o).label));
+  const out = new Set<string>();
+  for (const o of Object.values(doc.objects)) {
+    if (!hasFields(o)) continue;
+    for (const [, k] of JSON.stringify(o.props).matchAll(FIELD)) if (k!.startsWith("ref:") && !labels.has(k!.slice(4))) out.add(k!.slice(4));
+  }
+  return [...out];
+}
+
+/* ---------- Légendes : rendu ---------- */
+
+const SCALE_TEXT = (o: SpecObject): RtDoc => {
+  const c = captionProps(o);
+  return { type: "doc", content: [{ type: "paragraph", attrs: { align: "center" }, content: [
+    { type: "text", text: `${CAPTION_LABEL[c.kind] ?? "Figure"} ${c.number ?? "?"} — `, marks: [{ type: "strong" }] },
+    ...(c.text ? [{ type: "text", text: c.text, marks: [{ type: "em" }] }] : [])
+  ] }] } as RtDoc;
+};
+
+export function captionScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; fragments: TextFragment[]; height: number } {
+  const l = layoutCell(SCALE_TEXT(o), o.w, fonts, "center", "#374151");
+  return { paths: [], fragments: l.fragments, height: l.height };
+}
+
+/* ---------- Sommaire : rendu ---------- */
+
+export type TocKind = "headings" | "figures" | "tables";
+export interface TocEntry { level: number; text: string; page: number }
+export interface TocProps { kind: TocKind; entries: TocEntry[] }
+export const tocProps = (o: { props: Record<string, unknown> }) => o.props as unknown as TocProps;
+export const TOC_LABEL: Record<TocKind, string> = { headings: "Sommaire", figures: "Liste des figures", tables: "Liste des tableaux" };
+export const TOC_LINE = 6;
+const TOC_INDENT = 6;
+
+export function tocScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; fragments: TextFragment[]; height: number } {
+  const t = tocProps(o), fragments: TextFragment[] = [];
+  const entries = t.entries?.length ? t.entries : [{ level: 1, text: `(${TOC_LABEL[t.kind ?? "headings"].toLowerCase()} vide)`, page: 0 }];
+  const adv = (k: FontKey, size: number, s: string) => (fonts[k].advance(s) / fonts[k].unitsPerEm) * size;
+  entries.forEach((e, i) => {
+    const bold = e.level === 1 && t.kind === "headings";
+    const font: FontKey = bold ? "sans-semibold" : "sans-regular", size = (bold ? 10.5 : 10) * PT_MM;
+    const y = i * TOC_LINE + TOC_LINE * 0.72, x = e.level === 2 ? TOC_INDENT : 0;
+    const num = e.page ? String(e.page) : "", nw = adv(font, size, num);
+    // Texte coupé avec « … » s'il est trop long pour laisser la place des points et du numéro.
+    let label = e.text;
+    const room = o.w - x - nw - 8;
+    while (label.length > 1 && adv(font, size, label) > room) label = label.slice(0, -2) + "…";
+    fragments.push({ text: label, font, size, color: "#111827", x, y });
+    if (num) {
+      fragments.push({ text: num, font, size, color: "#111827", x: o.w - nw, y });
+      // Points de conduite, alignés sur une grille commune (colonnes de points identiques d'une ligne à l'autre).
+      const dot = adv("sans-regular", size, ". "), x0 = x + adv(font, size, label) + 2, x1 = o.w - nw - 2;
+      const start = Math.ceil(x0 / dot) * dot, n = Math.max(0, Math.floor((x1 - start) / dot));
+      if (n) fragments.push({ text: ". ".repeat(n).trimEnd(), font: "sans-regular", size, color: "#9CA3AF", x: start, y });
+    }
+  });
+  return { paths: [], fragments, height: entries.length * TOC_LINE };
+}
+
+/* ---------- Recalcul après chaque modification ---------- */
+
+/**
+ * Numérote les légendes, met à jour les sommaires et listes, garde les pages modèles en fin de document, ajuste la
+ * hauteur des légendes et des sommaires. Les propriétés ne sont REMPLACÉES que si elles changent (cache de rendu).
+ */
+export function relayoutDocument(doc: SpecDocument, fonts: FontSet): void {
+  keepMastersLast(doc);
+  for (const p of doc.pages) if (p.master && !doc.pages.some(m => m.id === p.master && isMaster(m))) delete p.master; // modèle supprimé
+  flowTables(doc, fonts); // avant la numérotation : une suite de tableau peut ajouter des pages
+  const caps = captions(doc), count: Record<string, number> = {};
+  for (const { o } of caps) {
+    const c = captionProps(o), n = (count[c.kind] = (count[c.kind] ?? 0) + 1);
+    if (c.number !== n) o.props = { ...o.props, number: n };
+  }
+  const hs = headings(doc);
+  for (const o of Object.values(doc.objects)) {
+    if (o.type === "caption") {
+      const h = Math.round(captionScene(o, fonts).height * 1e4) / 1e4;
+      if (o.h !== h) o.h = h;
+    } else if (o.type === "toc") {
+      const t = tocProps(o);
+      const entries: TocEntry[] = t.kind === "headings" ? hs.map(h => ({ level: h.level, text: h.text, page: h.page }))
+        : caps.filter(c => captionProps(c.o).kind === (t.kind === "figures" ? "figure" : "table"))
+          .map(c => ({ level: 1, text: `${CAPTION_LABEL[captionProps(c.o).kind]} ${captionProps(c.o).number ?? "?"} — ${captionProps(c.o).text}`, page: c.page }));
+      if (JSON.stringify(entries) !== JSON.stringify(t.entries)) o.props = { ...o.props, entries };
+      const h = Math.max(1, entries.length) * TOC_LINE;
+      if (o.h !== h) o.h = h;
+    }
+  }
+}
+
+/**
+ * Cibles des entrées d'un sommaire (même ordre que `entries`) : page (1 = première page du document) et ordonnée du
+ * titre ou de la légende. Sert aux liens cliquables du PDF.
+ */
+export function tocTargets(doc: SpecDocument, toc: SpecObject): { page: number; y: number }[] {
+  const t = tocProps(toc);
+  if (t.kind === "headings") return headings(doc).map(h => ({ page: h.page, y: h.y }));
+  return captions(doc).filter(c => captionProps(c.o).kind === (t.kind === "figures" ? "figure" : "table")).map(c => ({ page: c.page, y: c.o.y }));
+}
+
+/* ---------- Tableaux sur plusieurs pages (J12) ---------- */
+
+/**
+ * Coupe les tableaux « suite sur les pages suivantes » qui dépassent la marge du bas de leur page. Les coupures sont
+ * enregistrées dans le tableau (`breaks`) et sa hauteur devient celle de sa première partie. Chaque suite a SA page
+ * (`continues` = id du tableau), insérée juste après la page du tableau, au même format et avec la même page
+ * modèle : la suite ne recouvre jamais le contenu d'une autre page. Les pages de suite devenues inutiles sont
+ * retirées si elles sont vides, simplement libérées sinon.
+ */
+export function flowTables(doc: SpecDocument, fonts: FontSet): void {
+  const wanted = new Map<Id, number>(); // tableau → nombre de suites
+  for (const page of [...contentPages(doc)]) {
+    for (const id of page.order) {
+      const o = doc.objects[id];
+      if (o?.type !== "table") continue;
+      const p = tableProps(o);
+      const breaks = p.split && !o.hidden && o.rot === 0 && page.kind === "page"
+        ? computeBreaks(p, layoutTable(o, fonts), i => i === 0 ? page.size.h - page.margins[2] - o.y : page.size.h - page.margins[0] - page.margins[2])
+        : [];
+      if (JSON.stringify(breaks) !== JSON.stringify(p.breaks ?? [])) {
+        const { breaks: _old, ...rest } = o.props;
+        o.props = breaks.length ? { ...rest, breaks } : rest;
+      }
+      fitTable(o, fonts);
+      if (!breaks.length) continue;
+      wanted.set(o.id, breaks.length);
+      // Pages de suite : à la suite de la page du tableau (après celles qui existent déjà).
+      let have = suitePages(doc, o.id);
+      while (have.length < breaks.length) {
+        const after = have.at(-1) ?? page;
+        const np = insertPage(doc, doc.pages.indexOf(after) + 1, setupOf(page), `${page.name} (suite)`);
+        np.continues = o.id;
+        if (page.master) np.master = page.master;
+        have = suitePages(doc, o.id);
+      }
+    }
+  }
+  // Suites en trop (tableau raccourci, supprimé, suite désactivée) : page vide retirée, page remplie libérée.
+  const count = new Map<Id, number>();
+  for (const p of [...doc.pages]) {
+    if (!p.continues) continue;
+    const n = (count.get(p.continues) ?? 0) + 1;
+    count.set(p.continues, n);
+    if (n <= (wanted.get(p.continues) ?? 0)) continue;
+    if (p.order.length || contentPages(doc).length <= 1) delete p.continues;
+    else doc.pages.splice(doc.pages.indexOf(p), 1);
+  }
+}
+
+/** Pages de suite d'un tableau, dans l'ordre du document. */
+const suitePages = (doc: SpecDocument, tableId: Id) => doc.pages.filter(p => p.continues === tableId);
+
+/**
+ * Suite de tableau à dessiner sur une page de suite : objet-image (non enregistré, non sélectionnable), en haut de la
+ * zone utile, à la même abscisse que le tableau d'origine, lignes d'en-tête répétées.
+ */
+export function flowObjects(doc: SpecDocument, page: Page): SpecObject[] {
+  if (!page.continues || isMaster(page)) return [];
+  const o = doc.objects[page.continues];
+  if (o?.type !== "table" || o.hidden) return [];
+  const b = tableProps(o).breaks, i = suitePages(doc, o.id).indexOf(page) + 1; // i-ème suite
+  if (!b || i < 1 || i > b.length) return [];
+  const from = b[i - 1]!, to = b[i] ?? tableProps(o).cells.length;
+  return [{ ...o, id: `${o.id}~${i}`, page: page.id, y: page.margins[0], rot: 0, locked: true, props: fragmentProps(o.props, from, to) }];
+}
+
+/** Étiquette libre pour une nouvelle légende : « fig1 », « tab2 »… */
+export function nextLabel(doc: SpecDocument, kind: CaptionKind): string {
+  const prefix = kind === "figure" ? "fig" : kind === "table" ? "tab" : "eq";
+  const used = new Set(Object.values(doc.objects).filter(o => o.type === "caption").map(o => captionProps(o).label));
+  let n = 1;
+  while (used.has(`${prefix}${n}`)) n++;
+  return `${prefix}${n}`;
+}
+
+/* ---------- Validation ---------- */
+
+export function validateCaption(o: { props: Record<string, unknown> }, path: string): string[] {
+  const e: string[] = [], p = o.props;
+  if (!["figure", "table", "equation"].includes(p.kind as string)) e.push(`${path}.props.kind : "figure", "table" ou "equation" attendu`);
+  if (typeof p.text !== "string") e.push(`${path}.props.text : texte attendu`);
+  if (typeof p.label !== "string" || !/^[\w.-]+$/.test(p.label)) e.push(`${path}.props.label : étiquette [a-z0-9_.-] attendue`);
+  if (p.number !== undefined && !Number.isInteger(p.number)) e.push(`${path}.props.number : entier attendu`);
+  return e;
+}
+
+export function validateToc(o: { props: Record<string, unknown> }, path: string): string[] {
+  const e: string[] = [], p = o.props;
+  if (!["headings", "figures", "tables"].includes(p.kind as string)) e.push(`${path}.props.kind : "headings", "figures" ou "tables" attendu`);
+  if (!Array.isArray(p.entries)) e.push(`${path}.props.entries : liste attendue`);
+  return e;
+}
