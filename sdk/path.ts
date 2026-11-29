@@ -26,15 +26,16 @@ export function extname(p: string): string {
   return i > 0 ? b.slice(i).toLowerCase() : "";
 }
 
-/** Normalise `.` et `..`. */
+/** Normalise `.` et `..`. La racine d'un chemin virtuel (`web:/<volume>`) n'est jamais remontée. */
 export function normalize(p: string): string {
   const sep = sepOf(p);
   const unc = p.startsWith("\\\\") || p.startsWith("//");
   const abs = unc || /^[\\/]/.test(p);
   const out: string[] = [];
+  const floor = p.startsWith("web:") ? 2 : 0;
   for (const part of p.split(SPLIT)) {
     if (!part || part === ".") continue;
-    if (part === ".." && out.length && out[out.length - 1] !== ".." && !/^[a-zA-Z]:$/.test(out[out.length - 1]!)) out.pop();
+    if (part === ".." && out.length > floor && out[out.length - 1] !== ".." && !/^[a-zA-Z]:$/.test(out[out.length - 1]!)) out.pop();
     else out.push(part);
   }
   const body = out.join(sep);

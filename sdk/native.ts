@@ -1,48 +1,28 @@
-import { invoke } from "@tauri-apps/api/core";
+import { platform } from "./platform/index.ts";
+import type { OpenOptions } from "./platform/types.ts";
 
 /**
- * Services natifs de Fabric (commandes Rust de `src-tauri`). Les outils ne parlent au système que par ici : un
- * outil n'importe jamais `@tauri-apps/api/core` directement, ce qui garde un seul point à adapter.
+ * Services de la machine, quelle que soit la plateforme (bureau : commandes Rust ; navigateur : platform/web).
+ * Les outils ne parlent au système que par ici : un outil n'importe jamais `@tauri-apps/…` ni une API de fichiers du
+ * navigateur.
  */
 
-export const fs = {
-  readText: (path: string) => invoke<string>("read_text", { path }),
-  /** Écriture atomique (fichier temporaire puis renommage) : jamais de fichier à moitié écrit. */
-  writeText: (path: string, text: string) => invoke<void>("write_text", { path, text }),
-  readBytes: async (path: string) => new Uint8Array(await invoke<ArrayBuffer>("read_bytes", { path })),
-  writeBytes: (path: string, bytes: Uint8Array) =>
-    invoke<void>("write_bytes", bytes, { headers: { "x-path": encodeURIComponent(path) } }),
-  exists: (path: string) => invoke<boolean>("exists", { path }),
-  mkdir: (path: string) => invoke<void>("mkdir", { path }),
-  listDir: (path: string) => invoke<{ name: string; dir: boolean }[]>("list_dir", { path }),
-  /** Dates de modification en ms (null : fichier absent). */
-  mtimes: (paths: string[]) => invoke<(number | null)[]>("mtimes", { paths })
-};
+export type { FaceFile, OpenOptions, SaveOptions, SeriesOptions } from "./platform/types.ts";
 
-export const shell = {
-  /** Ouvre un fichier avec l'application par défaut du système. */
-  open: (path: string) => invoke<void>("open_path", { path }),
-  /** Montre un fichier dans l'explorateur. */
-  reveal: (path: string) => invoke<void>("reveal_path", { path }),
-  /** Fichiers passés en argument au lancement de l'application. */
-  startupFiles: () => invoke<string[]>("startup_files")
-};
+export const fs = platform.fs;
+export const fonts = platform.fonts;
+export const shell = platform.shell;
+export const files = platform.files;
+export const bus = platform.bus;
 
-export interface FaceFile {
-  path: string;
-  family: string;
-  style: string;
-  weight: number;
-  italic: boolean;
-  mono: boolean;
-  variable: boolean;
+/** Choisir un ou plusieurs fichiers ; null si annulé. */
+export function openDialog(o: OpenOptions & { multiple: true }): Promise<string[] | null>;
+export function openDialog(o?: OpenOptions): Promise<string | null>;
+export function openDialog(o: OpenOptions = {}): Promise<string | string[] | null> {
+  return platform.dialogs.open(o);
 }
-
-export const fonts = {
-  systemDirs: () => invoke<string[]>("system_font_dirs"),
-  /** Faces TrueType / OpenType lisibles des dossiers donnés (sous-dossiers compris). */
-  scan: (dirs: string[]) => invoke<FaceFile[]>("scan_fonts", { dirs })
-};
+export const saveDialog = platform.dialogs.save;
+export const saveSeries = platform.dialogs.saveSeries;
 
 /**
  * Surveillance de fichiers par interrogation des dates de modification (simple, robuste, sans fil natif).

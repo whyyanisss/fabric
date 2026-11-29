@@ -3,7 +3,7 @@ import { parseDocument } from "../core/model/document.ts";
 import { extOf, isImageMime } from "../core/images/image.ts";
 import type { SpecDocument } from "../core/model/types.ts";
 import {
-  addRecent, fs, fromBase64, openDialog, path, saveDialog, sha1Hex, shell, toBase64, ui, watchFiles, win
+  addRecent, files, fs, fromBase64, openDialog, path, saveDialog, sha1Hex, shell, toBase64, ui, watchFiles, win
 } from "../../../../sdk/index.ts";
 import { documentFonts, fontIndex, packFonts } from "./fonts.ts";
 import { LibraryService } from "./library.ts";
@@ -27,6 +27,9 @@ export class SpecHost {
   private readonly library: LibraryService;
   /** Sources Verilog liées : chemin relatif (du document) → absolu. */
   private sources = new Map<string, string>();
+  /** Images demandées par la webview (relues si l'accès au dossier est accordé plus tard). */
+  private readonly assetPaths = new Set<string>();
+  private folderOffered = false;
   /** Vide les modifications en attente de la webview (branché après son chargement). */
   flush: () => void = () => {};
 
@@ -83,18 +86,21 @@ export class SpecHost {
         await this.assets(msg);
         break;
       case "pickVerilog": {
+        // Le bloc garde le chemin de la source par rapport au document : il faut voir son dossier.
+        if (!(await files.ensureFolder(this.file))) break;
         const pick = await openDialog({ defaultPath: this.dir, filters: [{ name: "Verilog / SystemVerilog", extensions: ["v", "sv", "vh", "svh"] }] });
-        if (typeof pick !== "string") break;
-        this.post({ type: "verilogFile", file: path.relative(this.dir, pick), text: await fs.readText(pick) });
+        if (!pick) break;
+        const rel = path.relative(this.dir, pick);
+        if (rel.includes("web:")) { ui.toast("Choisis un fichier situé dans le dossier autorisé du document.", { kind: "warn" }); break; }
+        this.post({ type: "verilogFile", file: rel, text: await fs.readText(pick) });
         break;
       }
       case "readSources": {
         // Seulement des fichiers Verilog : un document ne fait pas lire n'importe quel fichier de la machine.
-        const files = [...new Set(msg.files)].filter(f => /\.(s?v|s?vh)$/i.test(f)).slice(0, 200);
-        this.sources = new Map(files.map(f => [f, path.resolve(this.dir, f)]));
-        const texts: Record<string, string | null> = {};
-        for (const [rel, abs] of this.sources) texts[rel] = await fs.readText(abs).catch(() => null);
-        this.post({ type: "sources", texts });
+        const wanted = [...new Set(msg.files)].filter(f => /\.(s?v|s?vh)$/i.test(f)).slice(0, 200);
+        this.sources = new Map(wanted.map(f => [f, path.resolve(this.dir, f)]));
+        await this.sendSources();
+        if (wanted.length) await this.offerFolder();
         break;
       }
       case "listFonts": {
@@ -167,13 +173,14 @@ export class SpecHost {
   /** Enregistrer sous : les images du document sont recopiées à côté du nouveau fichier. */
   async saveAs(): Promise<void> {
     this.flush();
-    let target = await saveDialog({ defaultPath: this.file, filters: [{ name: "Document SPEC", extensions: ["json"] }] });
+    const target = await saveDialog({ defaultPath: this.file, filters: [{ name: "Document SPEC", extensions: ["json"] }], suffix: ".spec.json", document: true });
     if (!target) return;
-    if (!/\.spec\.json$/i.test(target)) target = target.replace(/(\.spec)?(\.json)?$/i, ".spec.json");
     const r = parseDocument(this.text);
     const newDir = path.dirname(target);
     if (r.status === "ok" && !path.samePath(newDir, this.dir)) {
-      for (const a of Object.values(r.doc.assets)) {
+      const assets = Object.values(r.doc.assets);
+      if (assets.length && !(await files.ensureFolder(target))) ui.toast("Images non recopiées : sans accès au nouveau dossier, elles manqueront.", { kind: "warn" });
+      for (const a of assets) {
         try { await fs.writeBytes(path.resolve(newDir, a.path), await fs.readBytes(path.resolve(this.dir, a.path))); }
         catch { /* image déjà manquante */ }
       }
@@ -227,6 +234,35 @@ export class SpecHost {
     }
   }
 
+  private async sendSources(): Promise<void> {
+    const texts: Record<string, string | null> = {};
+    for (const [rel, abs] of this.sources) texts[rel] = await fs.readText(abs).catch(() => null);
+    this.post({ type: "sources", texts });
+  }
+
+  /**
+   * Navigateur : seul le document est autorisé. S'il a des fichiers à côté de lui, proposer une fois d'ouvrir son
+   * dossier, puis les relire. Sans effet sur le bureau.
+   */
+  private async offerFolder(): Promise<void> {
+    if (this.folderOffered || !(await files.needsFolder(this.file))) return;
+    this.folderOffered = true;
+    ui.toast("Ce document utilise des images ou des sources rangées à côté de lui.", {
+      kind: "warn",
+      sticky: true,
+      actions: [{ label: "Autoriser le dossier", run: () => void this.openFolder() }]
+    });
+  }
+
+  private async openFolder(): Promise<void> {
+    if (!(await files.ensureFolder(this.file))) { this.folderOffered = false; await this.offerFolder(); return; }
+    const data: Record<string, string | null> = {};
+    for (const p of this.assetPaths) data[p] = await assetDataUrl(this.dir, p);
+    this.post({ type: "assetData", data });
+    await this.sendSources();
+    this.library.invalidate();
+  }
+
   /* ---------- Images ---------- */
 
   /**
@@ -236,14 +272,15 @@ export class SpecHost {
   private async assets(msg: Extract<WebviewMessage, { type: "saveAsset" | "pickImage" | "loadAssets" }>): Promise<void> {
     if (msg.type === "loadAssets") {
       const data: Record<string, string | null> = {};
-      for (const p of msg.paths) data[p] = await assetDataUrl(this.dir, p);
+      for (const p of msg.paths) { this.assetPaths.add(p); data[p] = await assetDataUrl(this.dir, p); }
       this.post({ type: "assetData", data });
+      if (Object.values(data).includes(null)) await this.offerFolder();
       return;
     }
     let bytes: Uint8Array, mime: string;
     if (msg.type === "pickImage") {
       const pick = await openDialog({ defaultPath: this.dir, filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "svg"] }] });
-      if (typeof pick !== "string") return;
+      if (!pick) return;
       bytes = await fs.readBytes(pick);
       const ext = path.extname(pick);
       mime = ext === ".svg" ? "image/svg+xml" : ext === ".png" ? "image/png" : "image/jpeg";
@@ -255,6 +292,7 @@ export class SpecHost {
     const hash = (await sha1Hex(bytes)).slice(0, 16);
     const rel = `${this.name.replace(/\.spec\.json$/i, "")}.assets/${hash}.${extOf(mime)}`;
     const abs = path.resolve(this.dir, rel);
+    if (!(await files.ensureFolder(this.file))) { ui.toast("Image non insérée : elle se range à côté du document, dont le dossier doit être autorisé.", { kind: "warn" }); return; }
     if (!(await fs.exists(abs))) await fs.writeBytes(abs, bytes);
     this.post({ type: "assetSaved", req: msg.req, asset: { id: `a_${hash}`, mime, path: rel }, dataUrl: `data:${mime};base64,${toBase64(bytes)}` });
   }

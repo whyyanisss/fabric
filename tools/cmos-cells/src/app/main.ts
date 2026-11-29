@@ -92,7 +92,7 @@ async function exportAs(kind: string, store: Store, doc: DocumentSession): Promi
     await fs.writeText(target, spec.text());
     ui.toast(`${path.basename(target)} exporté${a.drc.length ? " (avec erreurs DRC)" : ""}.`, {
       kind: a.drc.length ? "warn" : "ok",
-      actions: [{ label: "Ouvrir", run: () => void shell.open(target) }, { label: "Dossier", run: () => void shell.reveal(target) }]
+      actions: shell.actions(target)
     });
   } catch (e) {
     ui.toast(`Échec de l'export — ${(e as Error).message ?? e}`, { kind: "error" });
@@ -101,7 +101,7 @@ async function exportAs(kind: string, store: Store, doc: DocumentSession): Promi
 
 async function loadRules(store: Store, params: ParamsPanel): Promise<void> {
   const f = await openDialog({ filters: [{ name: "Règles de dessin (JSON)", extensions: ["json"] }] });
-  if (typeof f !== "string") return;
+  if (!f) return;
   let rules: Rules;
   try { rules = JSON.parse(await fs.readText(f)) as Rules; }
   catch (e) { ui.toast(`Fichier de règles illisible — ${(e as Error).message}`, { kind: "error" }); return; }

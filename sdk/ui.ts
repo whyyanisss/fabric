@@ -130,6 +130,26 @@ export function choose(o: { title: string; message?: string; detail?: string; bu
 export const alertBox = (title: string, message: string, detail?: string) =>
   choose({ title, message, detail, buttons: [{ id: "ok", label: "OK", primary: true }] }).then(() => undefined);
 
+/** Saisie d'une ligne ; renvoie le texte, ou null si annulé. */
+export function ask(o: { title: string; message?: string; value?: string }): Promise<string | null> {
+  return modal((box, done) => {
+    box.append(el("h2", {}, o.title));
+    const body = el("div", { class: "fx-body" }, o.message ?? "");
+    const input = el("input", { type: "text", spellcheck: "false", autofocus: "" });
+    input.value = o.value ?? "";
+    input.onkeydown = e => { if (e.key === "Enter") done(input.value); };
+    body.append(input);
+    box.append(body);
+    const row = el("div", { class: "fx-actions" });
+    const cancel = el("button", {}, "Annuler");
+    cancel.onclick = () => done(null);
+    const ok = el("button", { class: "primary" }, "OK");
+    ok.onclick = () => done(input.value);
+    row.append(cancel, ok);
+    box.append(row);
+  });
+}
+
 /** Liste de choix (modèles, outils…) ; renvoie l'id choisi ou null. */
 export function pick(o: { title: string; items: { id: string; label: string; description?: string }[] }): Promise<string | null> {
   return modal((box, done) => {

@@ -25,10 +25,9 @@ async function createNew(action: string): Promise<string | null> {
     tpl = DOCUMENT_TEMPLATES.find(t => t.id === id);
     if (!tpl) return null;
   }
-  let target = await saveDialog({ title: "Nouveau document SPEC", defaultPath: `${tpl?.fileName ?? "document"}${SUFFIX}`, filters: [{ name: "Document SPEC", extensions: ["json"] }] });
+  const target = await saveDialog({ title: "Nouveau document SPEC", defaultPath: `${tpl?.fileName ?? "document"}${SUFFIX}`, filters: [{ name: "Document SPEC", extensions: ["json"] }], suffix: SUFFIX, document: true });
   if (!target) return null;
-  if (!target.toLowerCase().endsWith(SUFFIX)) target = target.replace(/(\.spec)?(\.json)?$/i, SUFFIX);
-  const title = path.basename(target).slice(0, -SUFFIX.length);
+  const title = path.basename(target).replace(/(\.spec)?\.json$/i, "");
   const doc = tpl ? tpl.build(title, await (await import("./exports.ts")).plexMetrics()) : createDocument(title);
   await fs.writeText(target, serializeDocument(doc));
   return target;
@@ -79,7 +78,7 @@ async function boot(): Promise<void> {
     else if (k === "n" && !e.shiftKey) run(() => openSpec({ action: "new" }));
     else if (k === "o") run(async () => {
       const f = await openDialog({ defaultPath: host.dir, filters: [{ name: "Document SPEC", extensions: ["json"] }] });
-      if (typeof f === "string") await openSpec({ file: f });
+      if (f) await openSpec({ file: f });
     });
   }, true);
 

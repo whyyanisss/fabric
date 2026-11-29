@@ -1,17 +1,4 @@
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { platform } from "./platform/index.ts";
 
-/**
- * Fenêtre courante d'un outil : titre (avec ● si modifié) et garde à la fermeture.
- */
-export const win = {
-  setTitle: (title: string) => getCurrentWindow().setTitle(title),
-  close: () => getCurrentWindow().destroy(),
-  /**
-   * `canClose` est appelé quand l'utilisateur ferme la fenêtre ; s'il renvoie false, la fermeture est annulée
-   * (ex. « Enregistrer les modifications ? » → Annuler).
-   */
-  guardClose: (canClose: () => Promise<boolean>) =>
-    getCurrentWindow().onCloseRequested(async e => {
-      if (!(await canClose())) e.preventDefault();
-    })
-};
+/** Fenêtre (ou onglet) courant d'un outil : titre (avec ● si modifié), fermeture et garde à la fermeture. */
+export const win = platform.window;

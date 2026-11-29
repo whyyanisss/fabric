@@ -1,6 +1,6 @@
-import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { Window } from "@tauri-apps/api/window";
 import { basename } from "./path.ts";
+import { platform } from "./platform/index.ts";
+import { appRoot } from "./root.ts";
 
 /**
  * Registre des outils. Chaque outil est un dossier `tools/<id>/` avec un `tool.json` (son manifeste) ; la
@@ -42,7 +42,7 @@ let registry: Promise<ToolManifest[]> | null = null;
 
 /** Outils installés (dist/tools.json). */
 export function listTools(): Promise<ToolManifest[]> {
-  registry ??= fetch(new URL("/tools.json", location.origin).href).then(r => r.json() as Promise<ToolManifest[]>);
+  registry ??= fetch(new URL("tools.json", appRoot())).then(r => r.json() as Promise<ToolManifest[]>);
   return registry;
 }
 
@@ -69,34 +69,27 @@ function windowLabel(tool: string, file?: string): string {
  * Une fenêtre par document : un outil qui plante n'emporte ni le hub ni les autres documents.
  */
 export async function openTool(tool: ToolManifest, params: { file?: string; action?: string } = {}): Promise<void> {
-  const label = windowLabel(tool.id, params.file);
-  const existing = await Window.getByLabel(label);
-  if (existing) {
-    await existing.unminimize();
-    await existing.setFocus();
-    return;
-  }
   const q = new URLSearchParams();
   if (params.file) q.set("file", params.file);
   if (params.action) q.set("action", params.action);
-  const w = new WebviewWindow(label, {
-    url: `/tools/${tool.id}/index.html?${q}`,
+  await platform.window.open({
+    url: `tools/${tool.id}/index.html?${q}`,
+    label: windowLabel(tool.id, params.file),
     title: params.file ? `${basename(params.file)} — ${tool.name}` : tool.name,
     width: tool.window.width,
-    height: tool.window.height,
-    minWidth: 720,
-    minHeight: 480,
-    center: true
-  });
-  await new Promise<void>((res, rej) => {
-    void w.once("tauri://created", () => res());
-    void w.once("tauri://error", (e: { payload: unknown }) => rej(new Error(String(e.payload))));
+    height: tool.window.height
   });
 }
 
 /* ---------- Fichiers récents (partagés entre fenêtres : même origine, même localStorage) ---------- */
 
-export interface RecentFile { path: string; tool: string; at: number }
+export interface RecentFile {
+  path: string;
+  tool: string;
+  at: number;
+  /** Emplacement en clair, noté à l'ouverture (un chemin virtuel du navigateur ne dit rien). */
+  where?: string;
+}
 const RECENT_KEY = "fabric.recent";
 
 export function recentFiles(): RecentFile[] {
@@ -105,7 +98,7 @@ export function recentFiles(): RecentFile[] {
 
 export function addRecent(path: string, tool: string): void {
   const list = recentFiles().filter(r => r.path.toLowerCase() !== path.toLowerCase());
-  list.unshift({ path, tool, at: Date.now() });
+  list.unshift({ path, tool, at: Date.now(), where: platform.files.location(path) });
   localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 24)));
 }
 

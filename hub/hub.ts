@@ -1,6 +1,5 @@
-import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import {
-  listTools, openTool, toolForFile, recentFiles, removeRecent, openDialog, shell, ui, path, fs,
+  listTools, openTool, toolForFile, recentFiles, removeRecent, openDialog, files, platform, ui, path, fs,
   type ToolManifest
 } from "../sdk/index.ts";
 
@@ -92,7 +91,7 @@ function renderRecent(): void {
   const focused = rows().indexOf(document.activeElement as HTMLButtonElement);
   const q = $<HTMLInputElement>("#filter").value.trim().toLowerCase();
   const all = recentFiles();
-  const items = all.filter(r => !q || r.path.toLowerCase().includes(q));
+  const items = all.filter(r => !q || `${r.where ?? ""} ${r.path}`.toLowerCase().includes(q));
   list.innerHTML = "";
   if (!items.length) {
     list.innerHTML = `<li class="empty">${all.length
@@ -104,9 +103,11 @@ function renderRecent(): void {
     const li = document.createElement("li");
     li.className = "row";
     li.style.setProperty("--c", tool?.color ?? "#9CA3AF");
-    li.innerHTML = `<button class="go" title="${esc(r.path)}">
+    const where = r.where ?? path.dirname(r.path);
+    const full = r.path.startsWith("web:") ? `${where} — ${path.basename(r.path)}` : r.path;
+    li.innerHTML = `<button class="go" title="${esc(full)}">
         <span class="name">${esc(path.basename(r.path))}</span>
-        <span class="dir"><bdi>${esc(path.dirname(r.path))}</bdi></span>
+        <span class="dir"><bdi>${esc(where)}</bdi></span>
         <span class="app">${esc(tool?.name ?? r.tool)}</span>
         <span class="when">${when(r.at)}</span>
       </button><button class="x" title="Retirer de la liste (Suppr)" aria-label="Retirer de la liste" tabindex="-1">✕</button>`;
@@ -149,13 +150,17 @@ async function main(): Promise<void> {
   addEventListener("storage", e => { if (e.key === "fabric.recent") renderRecent(); });
   addEventListener("focus", renderRecent);
 
-  void getCurrentWebview().onDragDropEvent((e: { payload: DragDropEvent }) => {
-    const t = e.payload.type;
-    document.body.classList.toggle("drop", t === "enter" || t === "over");
-    if (t === "drop") for (const p of e.payload.paths) void openFile(p);
-  });
+  files.onDrop(
+    dropped => void (async () => { for (const p of dropped) await openFile(p); })(),
+    on => document.body.classList.toggle("drop", on)
+  );
+  if (platform.notice) {
+    const note = $("#notice");
+    note.textContent = platform.notice;
+    note.hidden = false;
+  }
 
-  for (const f of await shell.startupFiles()) await openFile(f);
+  for (const f of await files.startup()) await openFile(f);
 }
 
 main().catch(e => {

@@ -3,7 +3,7 @@ import { parseDocument } from "../core/model/document.ts";
 import type { SpecDocument } from "../core/model/types.ts";
 import type { WebviewMessage } from "../shared/protocol.ts";
 import type { SvgOptions } from "../export/svg.ts";
-import { fs, path, saveDialog, shell, toBase64, ui } from "../../../../sdk/index.ts";
+import { fs, path, saveDialog, saveSeries, shell, toBase64, ui } from "../../../../sdk/index.ts";
 import { documentFonts } from "./fonts.ts";
 
 /**
@@ -59,7 +59,7 @@ function parsed(ref: DocRef): SpecDocument | null {
 function done(files: string[], what: string): void {
   ui.toast(`${files.length > 1 ? `${files.length} fichiers ${what} exportés` : `${path.basename(files[0]!)} exporté`}.`, {
     kind: "ok",
-    actions: [{ label: "Ouvrir", run: () => void shell.open(files[0]!) }, { label: "Dossier", run: () => void shell.reveal(files[0]!) }]
+    actions: shell.actions(files[0]!)
   });
 }
 
@@ -116,16 +116,15 @@ export async function exportImage(ref: DocRef, msg: Extract<WebviewMessage, { ty
     t.close();
     if (!jobs.length) { ui.toast("Rien à exporter.", { kind: "warn" }); return; }
     const ext = png ? "png" : "svg";
-    const first = await saveDialog({ defaultPath: path.join(ref.dir, `${stem(ref.path)}${jobs[0]!.suffix}.${ext}`), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
-    if (!first) return;
+    // Plusieurs pages : un fichier par page, même base de nom, suffixe de page.
+    const targets = await saveSeries({ dir: ref.dir, stem: stem(ref.path), suffixes: jobs.map(j => j.suffix), ext, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+    if (!targets) return;
     const progress = ui.toast(`Export ${ext.toUpperCase()}…`, { sticky: true });
     try {
       if (png) await withPng(x);
-      // Plusieurs pages : même dossier, même nom de base que le fichier choisi, suffixe de page.
-      const base = first.replace(new RegExp(`(${jobs[0]!.suffix.replace(/-/g, "\\-")})?\\.${ext}$`, "i"), "");
       const written: string[] = [];
-      for (const j of jobs) {
-        const target = jobs.length === 1 ? first : `${base}${j.suffix}.${ext}`;
+      for (const [i, j] of jobs.entries()) {
+        const target = targets[i]!;
         const bytes = png ? (await x.svgToPng(j.svg, msg.dpi ?? 150, msg.transparent ? null : "#FFFFFF")).png : new TextEncoder().encode(j.svg);
         await fs.writeBytes(target, bytes);
         written.push(target);

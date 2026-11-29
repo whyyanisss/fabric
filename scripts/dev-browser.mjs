@@ -4,6 +4,8 @@
 //                                         boîtes de dialogue de Windows. Fermer toutes les fenêtres arrête le serveur.
 //   node scripts/dev-browser.mjs [port]   banc d'essai : http://localhost:5179 ; les boîtes de dialogue sont une saisie
 //                                         de chemin (prompt), pilotable par un test.
+//   node scripts/dev-browser.mjs --web    (npm run web) la version web comme sur GitHub Pages : fichiers statiques
+//                                         sous /fabric/, sans aucune commande native. http://localhost:5181/fabric/
 // Le serveur lit et écrit les fichiers de la machine : il n'écoute que sur 127.0.0.1 et refuse toute requête qui ne
 // vient pas de ses propres pages (voir `allowed`).
 import { createServer } from "node:http";
@@ -16,7 +18,10 @@ import { homedir } from "node:os";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 const app = process.argv.includes("--app");
-const port = Number(process.argv.slice(2).find(a => /^\d+$/.test(a)) ?? (app ? 5180 : 5179));
+const web = process.argv.includes("--web");
+/** Préfixe des adresses : GitHub Pages sert un projet sous /<dépôt>/. */
+const base = web ? "/fabric/" : "/";
+const port = Number(process.argv.slice(2).find(a => /^\d+$/.test(a)) ?? (app ? 5180 : web ? 5181 : 5179));
 const url = `http://localhost:${port}`;
 const { readFaceInfo, fontFiles, systemFontDirs } = await import("../tools/spec/src/export/fontScan.ts");
 
@@ -162,7 +167,8 @@ const server = createServer(async (req, res) => {
   try {
     const target = new URL(req.url, url);
     const invoke = target.pathname.startsWith("/__invoke/");
-    if (!allowed(req, invoke)) { res.writeHead(403).end("refusé"); return; }
+    if (!allowed(req, invoke) || (web && invoke)) { res.writeHead(403).end("refusé"); return; }
+    if (web && !target.pathname.startsWith(base)) { res.writeHead(302, { location: base }).end(); return; }
     if (invoke) {
       const cmd = target.pathname.slice(10);
       const chunks = [];
@@ -184,13 +190,13 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(out ?? null));
       return;
     }
-    if (target.pathname === "/__mock.js") { res.writeHead(200, { "content-type": "text/javascript" }).end(MOCK); return; }
-    let file = join(dist, decodeURIComponent(target.pathname));
+    if (!web && target.pathname === "/__mock.js") { res.writeHead(200, { "content-type": "text/javascript" }).end(MOCK); return; }
+    let file = join(dist, decodeURIComponent(target.pathname.slice(base.length - 1)));
     if (file !== dist && !file.startsWith(dist + sep)) { res.writeHead(403).end(); return; }
     if (existsSync(file) && statSync(file).isDirectory()) file = join(file, "index.html");
     if (!existsSync(file)) { res.writeHead(404).end("introuvable"); return; }
     let data = readFileSync(file);
-    if (file.endsWith(".html")) data = Buffer.from(data.toString("utf8").replace("<head>", `<head>\n<script src="/__mock.js"></script>`));
+    if (!web && file.endsWith(".html")) data = Buffer.from(data.toString("utf8").replace("<head>", `<head>\n<script src="/__mock.js"></script>`));
     res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream", "cache-control": "no-store" }).end(data);
   } catch (e) {
     res.writeHead(500).end(String(e?.message ?? e));
@@ -213,6 +219,7 @@ server.on("error", e => {
 });
 
 server.listen(port, "127.0.0.1", () => {
+  if (web) { console.log(`Fabric (version web, comme sur GitHub Pages) : ${url}${base}`); return; }
   if (!app) { console.log(`Fabric (banc d'essai navigateur) : ${url}`); return; }
   console.log(`Fabric est ouvert (${url}). Ferme ses fenêtres, ou fais Ctrl+C ici, pour arrêter.`);
   openWindow()?.on("exit", () => process.exit(0));

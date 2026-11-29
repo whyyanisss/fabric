@@ -1,7 +1,5 @@
-import { appDataDir } from "@tauri-apps/api/path";
-import { emit, listen } from "@tauri-apps/api/event";
 import { validateComponent, withComponent, type ComponentDef, type Library, type LibraryEntry } from "../core/library/library.ts";
-import { fs, path, ui } from "../../../../sdk/index.ts";
+import { bus, files, fs, path, ui } from "../../../../sdk/index.ts";
 
 /**
  * Bibliothèques de composants (fichiers `*.speclib.json`) :
@@ -9,7 +7,7 @@ import { fs, path, ui } from "../../../../sdk/index.ts";
  * - personnelle : `<données de l'application>/spec/library/personnelle.speclib.json` ;
  * - dossier : `.spec/library/*.speclib.json` dans le dossier du document (partagée par git, comme l'espace de
  *   travail de VS Code).
- * Un enregistrement est annoncé aux autres fenêtres (événement Tauri) : tous les documents ouverts suivent.
+ * Un enregistrement est annoncé aux autres fenêtres : tous les documents ouverts suivent.
  */
 
 const CHANGED = "spec://library-changed";
@@ -22,11 +20,11 @@ export class LibraryService {
 
   constructor(docDir: string) {
     this.docDir = docDir;
-    void listen(CHANGED, () => this.invalidate());
+    void bus.listen(CHANGED, () => this.invalidate());
   }
 
   async personalPath(): Promise<string> {
-    return path.join(await appDataDir(), "spec", "library", "personnelle.speclib.json");
+    return path.join(await files.appDir(), "spec", "library", "personnelle.speclib.json");
   }
 
   private get folderLibDir(): string {
@@ -65,9 +63,10 @@ export class LibraryService {
     const errs = validateComponent(def, def.id);
     if (errs.length) { ui.toast(`Composant invalide — ${errs[0]}`, { kind: "error" }); return null; }
     const file = scope === "personal" ? await this.personalPath() : path.join(this.folderLibDir, "espace.speclib.json");
+    if (!(await files.ensureFolder(file))) { ui.toast("Composant non enregistré : l'accès au dossier du document est nécessaire.", { kind: "warn" }); return null; }
     const lib = withComponent(await this.read(file), scope === "personal" ? "Personnelle" : "Dossier du document", def);
     await fs.writeText(file, JSON.stringify(lib, null, 2) + "\n");
-    await emit(CHANGED); // les autres fenêtres (et celle-ci) relisent
+    await bus.emit(CHANGED); // les autres fenêtres (et celle-ci) relisent
     return file;
   }
 

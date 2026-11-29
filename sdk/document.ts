@@ -1,9 +1,8 @@
 import { addRecent, listTools, openTool } from "./tools.ts";
-import { fs, watchFiles } from "./native.ts";
+import { fs, openDialog, saveDialog, watchFiles } from "./native.ts";
 import * as path from "./path.ts";
 import * as ui from "./ui.ts";
 import { win } from "./window.ts";
-import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 
 /**
  * Document d'un outil : tout ce qu'un éditeur de fichier attend de la plateforme, en un seul objet.
@@ -132,15 +131,9 @@ export class DocumentSession {
   }
 }
 
-async function askPath(o: DocumentOptions, defaultPath: string): Promise<string | null> {
+function askPath(o: DocumentOptions, defaultPath: string): Promise<string | null> {
   const ext = o.suffix.split(".").pop()!;
-  let target = await saveDialog({ title: o.label, defaultPath, filters: [{ name: `${o.label} (*${o.suffix})`, extensions: [ext] }] });
-  if (!target) return null;
-  if (!target.toLowerCase().endsWith(o.suffix)) {
-    const stem = o.suffix.replace(/\.[^.]+$/, ""); // `.cell.json` → `.cell`
-    target = target.replace(new RegExp(`(${stem.replace(/\./g, "\\.")})?(\\.${ext})?$`, "i"), o.suffix);
-  }
-  return target;
+  return saveDialog({ title: o.label, defaultPath, filters: [{ name: `${o.label} (*${o.suffix})`, extensions: [ext] }], suffix: o.suffix, document: true });
 }
 
 /**
@@ -182,7 +175,7 @@ export async function openDocument(o: DocumentOptions): Promise<DocumentSession 
     else if (k === "n" && !e.shiftKey) run(() => openSame({ action: "new" }));
     else if (k === "o") run(async () => {
       const f = await openDialog({ defaultPath: session.dir, filters: [{ name: o.label, extensions: [o.suffix.split(".").pop()!] }] });
-      if (typeof f === "string") await openSame({ file: f });
+      if (f) await openSame({ file: f });
     });
   }, true);
   await win.guardClose(() => session.confirmClose());

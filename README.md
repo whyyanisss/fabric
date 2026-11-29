@@ -43,6 +43,25 @@ serveur Node local (`scripts/dev-browser.mjs`), qui n'écoute que sur `127.0.0.1
 La coque native Tauri (`npm run dev`, `npm run app`) demande Rust. Elle n'a **pas encore été compilée** : sous
 Windows, Smart App Control bloque les exécutables compilés localement.
 
+## Version web (GitHub Pages)
+
+La même construction (`dist/`) tourne dans un navigateur, sans rien installer : le SDK détecte qu'il n'y a pas de
+coque native et utilise les API du navigateur (`sdk/platform/web/`). Rien n'est envoyé sur le réseau.
+
+- **Chrome et Edge** : les documents sont lus et écrits directement sur le disque. Pour les images et les sources
+  Verilog rangées à côté d'un document SPEC, le navigateur demande l'accès à son dossier. Les polices de la machine
+  sont proposées après autorisation.
+- **Firefox et Safari** : pas d'écriture sur le disque. Les documents sont gardés dans le navigateur et se
+  téléchargent ; les exports se téléchargent.
+- Ctrl+N et Ctrl+W sont réservés par le navigateur.
+
+```
+npm run web            # essai local, comme sur Pages : http://localhost:5181/fabric/
+```
+
+Publication : `.github/workflows/pages.yml` construit et publie à chaque mise à jour de `main`. À activer une fois :
+Settings ▸ Pages ▸ Source : **GitHub Actions**.
+
 ## Compilation sur GitHub
 
 `.github/workflows/build.yml` lance à chaque push, sous Windows : types et tests, puis `cargo test` et la
@@ -54,7 +73,7 @@ construction de l'installeur NSIS (artefact `fabric-installeur-windows` de l'ex�
 npm run build          # construit dist/
 npm run watch          # reconstruction continue (F5 dans la fenêtre pour recharger)
 npm run dev:browser    # banc d'essai : http://localhost:5179 (dialogues remplacés par une saisie de chemin)
-npm test               # tests de SPEC et des cellules CMOS
+npm test               # tests du SDK, de SPEC et des cellules CMOS
 npm run typecheck
 ```
 

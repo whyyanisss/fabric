@@ -4,7 +4,7 @@ import { fonts as nativeFonts, fs, path, toBase64, type FaceFile } from "../../.
 
 /**
  * Polices côté application de bureau (remplace export/fontFiles.ts et export/fontScan.ts, qui lisent le disque
- * avec Node) : IBM Plex embarquée (servie avec l'outil), polices de la machine analysées par la coque Rust.
+ * avec Node) : IBM Plex embarquée (servie avec l'outil), polices de la machine fournies par la plateforme.
  */
 
 export interface FamilyInfo { name: string; faces: FaceFile[]; mono: boolean }
@@ -69,6 +69,8 @@ export async function fontIndex(docDir: string): Promise<Map<string, FamilyInfo>
     systemIndex = { at: Date.now(), fams: nativeFonts.systemDirs().then(d => nativeFonts.scan(d)).then(group) };
   }
   const [sys, local] = await Promise.all([systemIndex.fams, nativeFonts.scan([path.join(docDir, "fonts")]).then(group)]);
+  // Rien trouvé (navigateur sans autorisation) : ne pas retenir ce résultat.
+  if (!sys.size) systemIndex = null;
   if (!local.size) return sys;
   const all = new Map(sys);
   for (const [k, v] of local) all.set(k, v);
