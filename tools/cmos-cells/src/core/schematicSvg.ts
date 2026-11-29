@@ -1,17 +1,33 @@
 import { terminals, type Device, type Pin, type Point, type Schematic } from "./schematic.ts";
 
 /**
- * Dessin SVG d'un schéma (unités : pas de grille). Le même code sert à l'écran et à l'export.
+ * Dessin SVG d'un schéma (unités : pas de grille). Le même code sert à l'écran et à l'export ; seules les teintes
+ * changent : en couleur à l'écran, noir sur blanc à l'export (document à imprimer ou à insérer dans un rapport).
  */
 
-const INK = "#1F2937", MUTE = "#6B7280", SEL = "#E8590C", WIRE = "#1D4ED8", BAD = "#DC2626";
+export interface Theme {
+  ink: string;
+  /** Textes secondaires (W/L). */
+  mute: string;
+  wire: string;
+  /** Remplissage des ports d'entrée et de sortie. */
+  input: string;
+  output: string;
+  /** Repère des bornes en l'air (aide à la saisie) ; null : aucun. */
+  open: string | null;
+}
+
+export const SCREEN: Theme = { ink: "#1F2937", mute: "#6B7280", wire: "#1D4ED8", input: "#E6F4F1", output: "#FDE2CF", open: "#DC2626" };
+export const PRINT: Theme = { ink: "#000000", mute: "#000000", wire: "#000000", input: "none", output: "none", open: null };
+
+const SEL = "#E8590C";
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 const stroke = (color: string, width = 0.14) => `fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"`;
 const text = (x: number, y: number, content: string, o: { anchor?: "start" | "middle" | "end"; size?: number; color?: string; bold?: boolean } = {}) =>
-  `<text x="${x}" y="${y}" text-anchor="${o.anchor ?? "start"}" dominant-baseline="central" font-size="${o.size ?? 0.95}" fill="${o.color ?? INK}"${o.bold ? ' font-weight="700"' : ""}>${esc(content)}</text>`;
+  `<text x="${x}" y="${y}" text-anchor="${o.anchor ?? "start"}" dominant-baseline="central" font-size="${o.size ?? 0.95}" fill="${o.color ?? SCREEN.ink}"${o.bold ? ' font-weight="700"' : ""}>${esc(content)}</text>`;
 
-export function deviceSvg(d: Device, color = INK): string {
+export function deviceSvg(d: Device, color = SCREEN.ink, mute = SCREEN.mute): string {
   const p = d.kind === "pmos";
   // Grille à gauche, canal vertical, bornes en haut et en bas à x = 1.
   const body = [
@@ -27,16 +43,16 @@ export function deviceSvg(d: Device, color = INK): string {
   const ty = horizontal ? (d.rot === 90 ? d.y + 2.3 : d.y - 3.1) : d.y - 0.45;
   return `<g transform="translate(${d.x} ${d.y}) rotate(${d.rot})${d.flip ? " scale(-1 1)" : ""}"><path d="${body}" ${stroke(color)}/>${bubble}</g>`
     + text(tx, ty, d.name, { anchor, bold: true, color })
-    + text(tx, ty + 1.05, `${d.w}/${d.l}`, { anchor, size: 0.8, color: MUTE });
+    + text(tx, ty + 1.05, `${d.w}/${d.l}`, { anchor, size: 0.8, color: mute });
 }
 
-export function pinSvg(p: Pin, color = INK): string {
+export function pinSvg(p: Pin, color = SCREEN.ink, theme: Theme = SCREEN): string {
   const at = (d: string, fill = "none") => `<path transform="translate(${p.x} ${p.y})" d="${d}" ${stroke(color).replace('fill="none"', `fill="${fill}"`)}/>`;
   switch (p.kind) {
     case "vdd": return at("M0 0V-0.8 M-0.9 -0.8H0.9") + text(p.x, p.y - 1.55, "VDD", { anchor: "middle", bold: true, color });
     case "gnd": return at("M0 0V0.5 M-0.8 0.5H0.8 M-0.5 0.85H0.5 M-0.2 1.2H0.2") + text(p.x + 1.2, p.y + 0.8, "GND", { bold: true, color });
-    case "input": return at("M0 0L-0.55 -0.55H-1.7V0.55H-0.55Z", "#E6F4F1") + text(p.x - 2.1, p.y, p.name, { anchor: "end", bold: true, color });
-    case "output": return at("M0 0L0.55 -0.55H1.7V0.55H0.55Z", "#FDE2CF") + text(p.x + 2.1, p.y, p.name, { bold: true, color });
+    case "input": return at("M0 0L-0.55 -0.55H-1.7V0.55H-0.55Z", theme.input) + text(p.x - 2.1, p.y, p.name, { anchor: "end", bold: true, color });
+    case "output": return at("M0 0L0.55 -0.55H1.7V0.55H0.55Z", theme.output) + text(p.x + 2.1, p.y, p.name, { bold: true, color });
     case "label": return `<circle cx="${p.x}" cy="${p.y}" r="0.22" fill="${color}"/>` + text(p.x, p.y - 0.85, p.name, { anchor: "middle", color });
   }
 }
@@ -82,26 +98,26 @@ export function schematicBounds(s: Schematic): { x: number; y: number; w: number
 }
 
 /** Corps du dessin ; `selected` : éléments surlignés. */
-export function schematicBody(s: Schematic, selected: Set<string> = new Set()): string {
+export function schematicBody(s: Schematic, selected: Set<string> = new Set(), theme: Theme = SCREEN): string {
   const color = (id: string, base: string) => (selected.has(id) ? SEL : base);
   const out: string[] = [];
-  for (const w of s.wires) out.push(`<polyline points="${w.points.map(p => `${p.x},${p.y}`).join(" ")}" ${stroke(color(w.id, WIRE), selected.has(w.id) ? 0.24 : 0.14)}/>`);
-  for (const d of s.devices) out.push(deviceSvg(d, color(d.id, INK)));
-  for (const p of s.pins) out.push(pinSvg(p, color(p.id, INK)));
+  for (const w of s.wires) out.push(`<polyline points="${w.points.map(p => `${p.x},${p.y}`).join(" ")}" ${stroke(color(w.id, theme.wire), selected.has(w.id) ? 0.24 : 0.14)}/>`);
+  for (const d of s.devices) out.push(deviceSvg(d, color(d.id, theme.ink), theme.mute));
+  for (const p of s.pins) out.push(pinSvg(p, color(p.id, theme.ink), theme));
   const m = marks(s);
-  for (const p of m.junctions) out.push(`<circle cx="${p.x}" cy="${p.y}" r="0.24" fill="${WIRE}"/>`);
-  for (const p of m.open) out.push(`<rect x="${p.x - 0.25}" y="${p.y - 0.25}" width="0.5" height="0.5" ${stroke(BAD, 0.1)}/>`);
+  for (const p of m.junctions) out.push(`<circle cx="${p.x}" cy="${p.y}" r="0.24" fill="${theme.wire}"/>`);
+  if (theme.open) for (const p of m.open) out.push(`<rect x="${p.x - 0.25}" y="${p.y - 0.25}" width="0.5" height="0.5" ${stroke(theme.open, 0.1)}/>`);
   return out.join("");
 }
 
-/** Export SVG du schéma. */
+/** Export SVG du schéma : noir sur fond blanc. */
 export function schematicSvg(s: Schematic, title: string, scale = 14): string {
   const b = schematicBounds(s), pad = 2;
   const w = b.w + 2 * pad, h = b.h + 2 * pad;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w * scale}" height="${h * scale}" viewBox="${b.x - pad} ${b.y - pad} ${w} ${h}" font-family="Consolas,'Cascadia Code',monospace">
 <title>${esc(title)} — schéma</title>
 <rect x="${b.x - pad}" y="${b.y - pad}" width="${w}" height="${h}" fill="#ffffff"/>
-${schematicBody(s)}
+${schematicBody(s, new Set(), PRINT)}
 </svg>
 `;
 }

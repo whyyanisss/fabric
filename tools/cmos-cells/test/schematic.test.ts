@@ -9,6 +9,7 @@ import { place } from "../src/core/place.ts";
 import { circuit, moveItems, templateSchematic, type Schematic } from "../src/core/schematic.ts";
 import type { CellParams, CellType, Layer, Rules, Shape } from "../src/core/types.ts";
 import { AOI21, XOR } from "./circuits.ts";
+import { schematicSvg } from "../src/core/schematicSvg.ts";
 
 const RULES = JSON.parse(readFileSync(new URL("../rules/demo.rules.json", import.meta.url), "utf8")) as Rules;
 const P = (type: CellType, extra: Partial<CellParams> = {}): CellParams => ({ ...defaultParams(RULES, type), ...extra });
@@ -166,6 +167,19 @@ test("fichiers : version 1 convertie (schéma reconstruit), anciennes règles co
   assert.deepEqual(back, cell);
   const blank = analyze(parseCell(serializeCell(blankCell(RULES))));
   assert.match(blank.netlist, /\.subckt CELL VDD GND/);
+});
+
+test("export du schéma : noir sur blanc, sans repère de saisie", () => {
+  // Un schéma avec tous les genres de symboles, une jonction et des bornes en l'air.
+  const s = templateSchematic(generate(P("NAND"), RULES).topology);
+  s.pins.push({ id: "p98", kind: "label", name: "n9", x: 40, y: 3 });
+  s.devices.push({ id: "d99", kind: "nmos", name: "MN9", x: 40, y: 20, rot: 0, flip: false, w: 4, l: 2 });
+  const svg = schematicSvg(s, "essai");
+  const colors = new Set([...svg.matchAll(/(?:fill|stroke)="([^"]+)"/g)].map(m => m[1]));
+  assert.deepEqual([...colors].sort(), ["#000000", "#ffffff", "none"]);
+  assert.doesNotMatch(svg.replace(/#000000|#ffffff/g, ""), /#[0-9a-fA-F]{3,6}|rgb/);
+  assert.doesNotMatch(svg, /width="0.5" height="0.5"/);
+  assert.match(svg, /<circle[^>]+r="0.24" fill="#000000"/, "les jonctions restent dessinées");
 });
 
 test("rectangle privé d'un autre", () => {
