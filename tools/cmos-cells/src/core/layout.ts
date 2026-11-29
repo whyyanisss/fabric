@@ -1,5 +1,5 @@
 import { isInternal } from "./topology.ts";
-import type { CellParams, Label, Layer, Layout, Row, Rules, Shape, Topology } from "./types.ts";
+import { LAYERS, type CellParams, type Label, type Layer, type Layout, type Row, type Rules, type Shape, type Topology } from "./types.ts";
 
 /**
  * F2 : placement. Cellule « standard » à une couche de métal, de haut en bas :
@@ -167,7 +167,7 @@ export function parseLayout(text: string): Layout {
   if (o?.format !== "layout-lambda" || o.version !== 1) throw new Error("format « layout-lambda » version 1 attendu");
   if (!Array.isArray(o.shapes)) throw new Error("liste « shapes » manquante");
   for (const [i, s] of o.shapes.entries()) {
-    if (typeof s.id !== "string" || !["nwell", "pdiff", "ndiff", "poly", "contact", "metal1"].includes(s.layer)
+    if (typeof s.id !== "string" || !LAYERS.includes(s.layer)
       || ![s.x, s.y, s.w, s.h].every(v => typeof v === "number" && Number.isFinite(v)) || s.w <= 0 || s.h <= 0)
       throw new Error(`forme n° ${i + 1} invalide`);
   }

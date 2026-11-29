@@ -20,7 +20,15 @@ export const cellName = (p: CellParams): string =>
 export const minTransistorW = (r: Rules): number =>
   Math.max(r.transistor.minW, r.layers.contact.width + 2 * r.transistor.diffOverContact);
 
-const SPICE_ID = /^[A-Za-z_][A-Za-z0-9_]*$/;
+export const SPICE_ID = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** Couches ajoutées après la version 0.1 : un fichier de règles plus ancien reçoit ces valeurs. */
+const ADDED_LAYERS = { via1: { width: 2, spacing: 3 }, metal2: { width: 3, spacing: 4 } };
+
+export function completeRules<T>(r: T): T {
+  const o = r as Partial<Rules> | null;
+  return o?.layers ? ({ ...o, layers: { ...ADDED_LAYERS, ...o.layers } } as T) : r;
+}
 
 /**
  * Erreurs de paramètres, en français, prêtes à afficher (critère T5 : refus avec message explicite).

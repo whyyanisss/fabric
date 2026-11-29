@@ -4,33 +4,40 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fabric</title>
+<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="hub.css">
 </head>
 <body>
-<header>
-  <h1>FABRIC</h1>
-  <span class="ver">__VERSION__</span>
-  <span class="grow"></span>
-  <button id="open">Ouvrir un fichier <kbd>Ctrl O</kbd></button>
-</header>
-<nav id="tools" aria-label="Outils"></nav>
-<main>
-  <div class="search">
-    <input id="filter" type="search" placeholder="Filtrer les fichiers récents" autocomplete="off" spellcheck="false" aria-label="Filtrer les fichiers récents">
-    <kbd>/</kbd>
-  </div>
-  <p id="notice" hidden></p>
-  <div class="cols" aria-hidden="true"><span>Nom</span><span>Dossier</span><span>Outil</span><span>Ouvert</span></div>
-  <ul id="recent" aria-label="Fichiers récents"></ul>
-</main>
-<footer>
-  <span><kbd>↑</kbd><kbd>↓</kbd> choisir</span>
-  <span><kbd>Entrée</kbd> ouvrir</span>
-  <span><kbd>Suppr</kbd> retirer de la liste</span>
-  <span><kbd>1</kbd>–<kbd>9</kbd> créer</span>
-  <span class="grow"></span>
-  <span id="count"></span>
-</footer>
+<div id="app">
+  <header id="top">
+    <span class="logo"><i></i>FABRIC</span>
+    <span class="doc">v__VERSION__</span>
+    <span class="grow"></span>
+    <input id="filter" type="search" placeholder="Filtrer les fichiers  /" autocomplete="off" spellcheck="false" aria-label="Filtrer les fichiers récents">
+    <span class="sep"></span>
+    <button id="open" class="p" title="Ctrl+O">Ouvrir un fichier…</button>
+  </header>
+  <nav id="panel" aria-label="Outils"></nav>
+  <main id="ws">
+    <div class="board">
+      <p id="notice" hidden></p>
+      <div class="plabel" id="count">Fichiers récents</div>
+      <div class="sheet">
+        <div class="cols" aria-hidden="true"><span>Nom</span><span>Dossier</span><span>Outil</span><span>Ouvert</span></div>
+        <ul id="recent" aria-label="Fichiers récents"></ul>
+      </div>
+    </div>
+  </main>
+  <aside id="props" aria-label="Fichier sélectionné"></aside>
+  <footer id="status">
+    <span>Double-clic ou Entrée : ouvrir</span>
+    <span>↑ ↓ : choisir</span>
+    <span>Suppr : retirer de la liste</span>
+    <span>1–9 : créer</span>
+    <span class="grow"></span>
+    <span id="where"></span>
+  </footer>
+</div>
 <script type="module" src="hub.js"></script>
 </body>
 </html>

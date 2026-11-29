@@ -1,8 +1,8 @@
 {
   "id": "cmos-cells",
   "name": "Cellules CMOS",
-  "version": "0.1.0",
-  "description": "Générateur de cellules logiques CMOS (INV, NAND, NOR, TGATE) : layout en λ, netlist SPICE, contrôle DRC, export SVG / JSON.",
+  "version": "0.2.0",
+  "description": "Cellules CMOS : saisie du schéma en transistors ou modèles (INV, NAND, NOR, TGATE), placement, routage M1 / M2, contrôle DRC et comparaison au schéma, netlist SPICE, export SVG / JSON.",
   "color": "#0F766E",
   "icon": "icon.svg",
   "fileTypes": [
@@ -22,5 +22,5 @@
     "height": 820
   },
   "build": "build.mjs",
-  "summary": "Cellules logiques : layout, DRC, netlist SPICE."
+  "summary": "Schéma en transistors, layout, DRC, LVS, netlist SPICE."
 }

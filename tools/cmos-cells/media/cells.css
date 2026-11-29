@@ -1,78 +1,67 @@
-/* Cellules CMOS — mêmes jetons que SPEC et le hub. */
-:root{
-  --ws:#EEF0F3;--chrome:#FBFBFC;--line:#E3E6EA;--line2:#CDD2D9;--fg:#111827;--mut:#6B7280;--acc:#0F766E;--sel:#E8590C;
-  --mono:"Cascadia Code",Consolas,"DejaVu Sans Mono",monospace;--sans:"Segoe UI",system-ui,sans-serif;
-  color-scheme:light;
-}
-*{box-sizing:border-box}
-html,body{height:100%;margin:0}
-body{font:12px/1.4 var(--sans);color:var(--fg);background:var(--chrome);overflow:hidden}
-#app{height:100%;display:grid;grid-template-rows:42px minmax(0,1fr) 26px;grid-template-columns:240px minmax(0,1fr) 300px}
-#top,#status{grid-column:1/-1}
-#boot{padding:14px}
-button{font:inherit;color:var(--fg);background:#fff;border:1px solid var(--line2);border-radius:4px;padding:4px 9px;cursor:pointer;white-space:nowrap}
-button:hover{background:#F3F4F6}
-button:disabled{opacity:.4;cursor:default;background:#fff}
-button.primary{background:var(--fg);border-color:var(--fg);color:#fff;font-weight:600}
-button.on{background:#E6F4F1;border-color:var(--acc);color:var(--acc);font-weight:600}
-:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-[hidden]{display:none!important}
-.grow{flex:1}
-.sep{width:1px;align-self:stretch;background:var(--line);margin:8px 2px}
+/* Cellules CMOS : seulement ce qui est propre à l'outil ; le reste vient du thème commun (sdk/theme.css). */
+:root{--lw:224px;--rw:292px;--logo-a:var(--c-io);--logo-b:#4F7FE0}
 
-#top{display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--line);min-width:0}
-.logo{font:700 12px var(--mono);letter-spacing:.12em;display:flex;align-items:center;gap:8px}
-.logo i{width:12px;height:12px;border-radius:2px;background:var(--acc);box-shadow:4px 4px 0 -1px #4F7FE0}
-.doc{color:var(--mut);font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px}
-#zoom{min-width:52px;text-align:center;font-family:var(--mono);color:var(--mut)}
+#top .doc{max-width:220px}
+#zoom{min-width:44px;text-align:center;color:var(--mut)}
+.group{display:flex;gap:3px}
+.seg{display:flex;border:1px solid var(--line2);border-radius:3px;overflow:hidden}
+.seg button{border:0;border-radius:0;padding:3px 12px}
+.seg button.on{background:#111827;color:#fff;font-weight:600}
 .menu{position:relative}
-.pop{position:absolute;right:0;top:calc(100% + 4px);background:#fff;border:1px solid var(--line2);border-radius:6px;box-shadow:0 8px 28px rgba(0,0,0,.14);
-  display:flex;flex-direction:column;padding:4px;z-index:20;min-width:230px}
-.pop button{border:0;text-align:left;padding:7px 10px}
+.menu .ctxmenu{position:absolute;right:0;top:calc(100% + 4px);min-width:230px}
 
-aside{overflow:auto;background:var(--chrome);min-height:0}
-#left{border-right:1px solid var(--line);padding:4px 12px 16px}
-#right{border-left:1px solid var(--line);display:flex;flex-direction:column}
-h3{font:600 10.5px var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--mut);margin:14px 0 8px}
-label{display:flex;flex-direction:column;gap:3px;margin-bottom:8px;color:#374151;font-size:11.5px}
-label.check{flex-direction:row;align-items:flex-start;gap:6px}
-input[type=number],input[type=text],select{font:12px var(--mono);border:1px solid var(--line2);border-radius:4px;padding:4px 6px;background:#fff;width:100%}
-input:invalid{border-color:#DC2626}
-.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.errors{background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;border-radius:4px;padding:6px 8px;margin-bottom:8px;font-size:11.5px}
+label{display:flex;flex-direction:column;gap:3px;margin-bottom:8px;color:var(--mut);font-size:10px}
+label input,label select{color:var(--fg);font-size:12px;width:100%}
+label.check{flex-direction:row;align-items:center;gap:6px;font-size:11px;color:var(--fg);margin-top:8px}
+label.check input{width:auto}
+label.inline{flex-direction:row;align-items:center;justify-content:space-between;margin-top:8px}
+label.inline input{width:64px}
+input:invalid{border-color:#B91C1C}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px}
+.row2 label{margin-bottom:0}
+.row2:empty{display:none}
+.wide{width:100%;margin-bottom:4px}
+.hint{color:var(--mut);font-size:10.5px;margin:6px 0}
+.errors{background:#FEF2F2;border:1px solid #FECACA;color:#B91C1C;border-radius:3px;padding:6px 8px;margin-bottom:8px;font-size:11px}
 .errors div+div{margin-top:4px}
-#params>button{width:100%}
-.hint{color:var(--mut);font-size:11.5px;margin:6px 0}
-.rules{font-size:11.5px;margin:0 0 8px}
 
-.layer{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:4px;cursor:pointer;border:1px solid transparent}
-.layer:hover{background:#F3F4F6}
-.layer.active{border-color:var(--acc);background:#E6F4F1}
-.layer i{width:16px;height:12px;border:1px solid;border-radius:2px;flex:none}
+#panel section:empty{display:none}
+.parts{display:flex;flex-direction:column;gap:3px}
+.parts button{display:flex;justify-content:space-between;align-items:center;text-align:left}
+
+.layer{display:flex;align-items:center;gap:8px;padding:3px 6px;border-radius:3px;cursor:pointer;border:1px solid transparent}
+.layer:hover{background:#EEF0F3}
+.layer.active{background:#fff;border-color:var(--line2);box-shadow:inset 2px 0 0 var(--sel)}
+.layer i{width:14px;height:11px;border:1px solid;border-radius:2px;flex:none}
 .layer span{flex:1}
-.layer small{color:var(--mut);font-family:var(--mono)}
-.layer .eye{border:0;background:transparent;padding:0 4px;color:var(--mut)}
+.layer small{color:var(--mut)}
+.layer .eye{border:0;background:transparent;padding:0 2px;color:var(--mut)}
 
-.tabs{display:flex;border-bottom:1px solid var(--line);padding:6px 6px 0;gap:2px}
-.tabs button{border:1px solid transparent;border-bottom:0;border-radius:4px 4px 0 0;background:transparent;padding:5px 9px}
-.tabs button.on{background:#fff;border-color:var(--line);margin-bottom:-1px;font-weight:600}
-.body{padding:10px 12px;overflow:auto;flex:1;min-height:0;background:#fff}
-pre{font:11.5px/1.45 var(--mono);white-space:pre;overflow:auto;margin:0}
+#props{display:flex;flex-direction:column;overflow:hidden}
+.tabs{display:flex;border-bottom:1px solid var(--line);padding:6px 6px 0;gap:1px}
+.tabs button{border:0;border-radius:3px 3px 0 0;background:transparent;padding:5px 6px;font-size:11px}
+.tabs button.on{font-weight:600;box-shadow:inset 0 -2px 0 var(--sel)}
+.body{padding:10px 12px;overflow:auto;flex:1;min-height:0}
+.body button{margin-bottom:4px}
+pre{font:11px/1.5 var(--mono);white-space:pre;overflow:auto;margin:0}
 .out-head{display:flex;justify-content:flex-end;margin-bottom:6px}
-.drc{list-style:none;margin:0;padding:0}
-.drc li{padding:6px 8px;border:1px solid #FECACA;background:#FEF2F2;border-radius:4px;margin-bottom:6px;cursor:pointer;font:11px var(--mono)}
-.drc li:hover{border-color:#DC2626}
-.drc li b{font-family:var(--sans);color:#991B1B;margin-right:4px}
-.ok-big{color:#047857;font-weight:600;font-size:14px}
-.keys{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:11.5px;margin:10px 0}
-.keys dt{font:600 11px var(--mono);color:#374151}
+.issues{list-style:none;margin:0;padding:0}
+.issues li{padding:6px 8px;border:1px solid var(--line2);border-left:3px solid #B91C1C;background:#fff;border-radius:3px;margin-bottom:5px;cursor:pointer;font-size:11px}
+.issues li:hover{background:#F3F4F6}
+.issues li b{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#B91C1C}
+.ok-big{color:#047857;font-weight:600}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:11px;margin:10px 0}
+.keys dt{font-weight:600}
 .keys dd{margin:0;color:var(--mut)}
-.net{font:11px var(--mono);color:var(--mut)}
+.net{color:var(--mut)}
 b.ok{color:#047857}
-b.bad{color:#DC2626}
+b.bad{color:#B91C1C}
 
-#ws{background:var(--ws);position:relative;overflow:hidden;min-width:0}
+#ws{overflow:hidden}
 .canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none}
 .canvas.pan{cursor:grab}
 
-#status{display:flex;align-items:center;gap:16px;padding:0 10px;border-top:1px solid var(--line);font:11px var(--mono);color:var(--mut)}
+@media (max-width:1000px){
+  :root{--lw:180px;--rw:220px}
+  #top .doc,#zoom,#top [data-a="zoom+"],#top [data-a="zoom-"]{display:none}
+}

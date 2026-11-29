@@ -1,0 +1,66 @@
+/*
+ * Thème commun de Fabric : le langage visuel de SPEC (mêmes jetons, même barre, mêmes boutons, mêmes panneaux et
+ * barre d'état). Le lanceur et les outils le chargent puis n'ajoutent que ce qui leur est propre. Valeurs reprises de
+ * tools/spec/media/spec.css : les changer ensemble.
+ */
+:root{
+  --ws:#EEF0F3;--page:#fff;--chrome:#FBFBFC;--line:#E3E6EA;--line2:#CDD2D9;--fg:#111827;--mut:#6B7280;--sel:#E8590C;
+  --c-ctrl:#6D28D9;--c-mem:#B45309;--c-io:#0F766E;
+  --logo-a:var(--c-ctrl);--logo-b:var(--c-mem);
+  --lw:196px;--rw:232px;
+  --mono:"IBM Plex Mono","Cascadia Code",Consolas,"DejaVu Sans Mono",monospace;
+  --sans:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:12px/1.4 var(--mono);color:var(--fg);background:var(--chrome);overflow:hidden}
+#app{height:100%;display:grid;grid-template-rows:40px minmax(0,1fr) 26px;grid-template-columns:var(--lw) minmax(0,1fr) var(--rw)}
+#top,#status{grid-column:1/-1}
+#panel{grid-column:1;grid-row:2}
+#ws{grid-column:2;grid-row:2}
+#props{grid-column:3;grid-row:2}
+#boot{padding:14px;max-width:620px}
+
+button{font:inherit;color:var(--fg);background:#fff;border:1px solid var(--line2);border-radius:3px;padding:3px 8px;cursor:pointer;white-space:nowrap}
+button:hover{background:#F3F4F6}
+button:disabled{opacity:.4;cursor:default;background:#fff}
+button.p{background:#111827;border-color:#111827;color:#fff;font-weight:600}
+button.p:hover{background:#1F2937}
+button.p:disabled{background:#111827}
+button.icon{min-width:28px;padding:3px 6px}
+button.tool{min-width:30px;font-weight:600}
+button[aria-pressed="true"]{background:#fff;box-shadow:inset 0 -2px 0 var(--sel)}
+:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
+[hidden]{display:none!important}
+.sep{width:1px;align-self:stretch;background:var(--line);margin:6px 4px}
+.grow{flex:1}
+kbd{font:inherit;font-size:10px;color:var(--mut)}
+
+input[type=text],input[type=number],input[type=search],select{font:inherit;color:var(--fg);border:1px solid var(--line2);border-radius:3px;background:#fff;padding:3px 6px;min-width:0}
+
+/* Barre du haut */
+#top{display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--line);background:var(--chrome);min-width:0}
+#top .logo{font-weight:700;letter-spacing:.12em;margin-right:4px;display:flex;align-items:center;gap:7px;white-space:nowrap}
+#top .logo i{display:inline-block;width:12px;height:12px;background:var(--logo-a);border-radius:2px;box-shadow:4px 4px 0 -1px var(--logo-b)}
+#top .doc{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Panneaux latéraux */
+#panel{border-right:1px solid var(--line);background:var(--chrome);overflow-y:auto;min-height:0}
+#props{border-left:1px solid var(--line);background:var(--chrome);overflow-y:auto;min-height:0}
+#panel section,#props section{padding:10px 12px;border-bottom:1px solid var(--line)}
+#panel h3,#props h3{margin:0 0 8px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+
+/* Plan de travail et « feuille » posée dessus */
+#ws{position:relative;background:var(--ws);overflow:auto;min-height:0}
+.plabel{color:var(--mut);font-size:11px;white-space:nowrap}
+.sheet{background:var(--page);box-shadow:0 1px 2px rgba(15,23,42,.10),0 0 0 1px var(--line)}
+
+/* Barre d'état */
+#status{display:flex;align-items:center;gap:14px;padding:0 10px;border-top:1px solid var(--line);background:var(--chrome);color:var(--mut);font-size:11px;white-space:nowrap;overflow:hidden}
+#status .grow{overflow:hidden;text-overflow:ellipsis}
+
+/* Menus */
+.ctxmenu{position:fixed;z-index:50;min-width:210px;background:#fff;border:1px solid var(--line2);border-radius:4px;padding:4px;box-shadow:0 8px 24px rgba(15,23,42,.14);display:flex;flex-direction:column}
+.ctxmenu button{display:flex;justify-content:space-between;gap:16px;border:0;background:none;text-align:left;padding:5px 8px;border-radius:3px}
+.ctxmenu button:hover,.ctxmenu button:focus-visible{background:#EEF0F3;outline:none}

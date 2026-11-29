@@ -12,6 +12,7 @@ export default async function build({ toolDir, outDir, common }) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cellules CMOS</title>
+<link rel="stylesheet" href="../../theme.css">
 <link rel="stylesheet" href="cells.css">
 </head>
 <body>

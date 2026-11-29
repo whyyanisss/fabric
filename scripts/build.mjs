@@ -7,7 +7,7 @@
 //   build.mjs   (facultatif) export par défaut : ({ esbuild, toolDir, outDir, rootDir, common, manifest }) → options esbuild[]
 // Le hub lit `dist/tools.json` : il ne connaît aucun outil à l'avance.
 import * as esbuild from "esbuild";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -21,8 +21,9 @@ rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 
 /* ---------- Hub ---------- */
+// Thème commun au lanceur et aux outils (ceux-ci le chargent par ../../theme.css).
+copyFileSync(join(rootDir, "sdk/theme.css"), join(dist, "theme.css"));
 copyFileSync(join(rootDir, "hub/hub.css"), join(dist, "hub.css"));
-cpSync(join(rootDir, "hub/fonts"), join(dist, "fonts"), { recursive: true });
 writeFileSync(join(dist, "index.html"), readFileSync(join(rootDir, "hub/index.html"), "utf8").replace("__VERSION__", pkg.version));
 const builds = [{ ...common, entryPoints: [join(rootDir, "hub/hub.ts")], outfile: join(dist, "hub.js"), format: "esm", platform: "browser" }];
 

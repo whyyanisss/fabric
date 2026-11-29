@@ -7,8 +7,8 @@
 export type CellType = "INV" | "NAND" | "NOR" | "TGATE";
 export const CELL_TYPES: CellType[] = ["INV", "NAND", "NOR", "TGATE"];
 
-export type Layer = "nwell" | "pdiff" | "ndiff" | "poly" | "contact" | "metal1";
-export const LAYERS: Layer[] = ["nwell", "pdiff", "ndiff", "poly", "contact", "metal1"];
+export type Layer = "nwell" | "pdiff" | "ndiff" | "poly" | "contact" | "metal1" | "via1" | "metal2";
+export const LAYERS: Layer[] = ["nwell", "pdiff", "ndiff", "poly", "contact", "metal1", "via1", "metal2"];
 
 /** Paramètres d'entrée (cahier des charges § 3). W et L en λ ; la netlist les convertit en µm. */
 export interface CellParams {
@@ -87,6 +87,8 @@ export interface Shape {
   h: number;
   /** Équipotentielle prévue par le générateur (information, non vérifiée après retouche). */
   net?: string;
+  /** Formes qui se sélectionnent et se déplacent ensemble (un transistor placé, un plot de port). */
+  group?: string;
 }
 
 export interface Label {
@@ -95,6 +97,8 @@ export interface Label {
   y: number;
   /** Port de la cellule (entrée, sortie, alimentation). */
   port: boolean;
+  /** Suit les formes de ce groupe. */
+  group?: string;
 }
 
 /** Format de sortie `layout-lambda` version 1 (cahier des charges § 4). */
@@ -107,6 +111,15 @@ export interface Layout {
   height: number;
   shapes: Shape[];
   labels: Label[];
+  /** Transistors placés depuis le schéma (aide au diagnostic de la comparaison schéma / layout). */
+  devices?: PlacedDevice[];
+}
+
+export interface PlacedDevice {
+  /** Id du transistor dans le schéma ; ses formes portent ce `group`. */
+  id: string;
+  /** Terminal du schéma posé à gauche de la grille. */
+  left: "d" | "s";
 }
 
 export interface DrcError {

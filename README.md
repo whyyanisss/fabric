@@ -7,6 +7,7 @@ outils installés, et chaque document s'ouvre dans sa propre fenêtre.
 fabric/
   src-tauri/        coque native (Rust, minimale) : fichiers, polices de la machine, ouverture dans le système
   sdk/              API commune aux outils : native (fichiers, polices), path, ui (toasts, modales), tools, window
+                    theme.css : style commun (celui de SPEC) du lanceur et des outils
   hub/              lanceur : outils, fichiers récents, ouverture / glisser-déposer
   tools/
     spec/           SPEC : éditeur de documentation technique (migré de l'extension VS Code)
@@ -93,12 +94,20 @@ analysées par la coque Rust (`ttf-parser`).
 
 ## Cellules CMOS dans Fabric
 
-`tools/cmos-cells` génère INV, NAND N, NOR N et TGATE à partir de paramètres (W, L en λ, compensation série,
-bulk), avec les règles de `rules/demo.rules.json` (ou un autre fichier de règles chargé dans l'outil) :
+`tools/cmos-cells` conduit une cellule du schéma au layout :
 
-- `src/core` : topologie, placement, DRC (largeur, espacement), netlist SPICE, rapport — TypeScript pur, testé ;
-- `src/app` : éditeur de layout (sélection, déplacement, redimensionnement, dessin de rectangles par couche,
-  annulation, DRC en direct), exports JSON `layout-lambda`, SVG, `.cir` / `.spice`, rapport ;
-- `tools/render.ts` : rendu de cellules en SVG + netlists hors de l'application.
+1. **Schéma** en transistors (NMOS, PMOS, VDD, GND, entrées, sorties, noms de nœuds, fils), ou un modèle INV, NAND,
+   NOR, TGATE ; contrôle électrique (ERC) ; netlist SPICE tirée du schéma.
+2. **Placement** : les transistors sont posés (diffusions partagées quand c'est possible), avec les rails et les plots.
+3. **Routage à la main** (fils, contacts, vias, métal 1 et 2), guidé par les liaisons manquantes.
+4. **Vérification** : DRC (largeur, espacement) et LVS (le layout correspond-il au schéma ?).
+
+- `src/core` : schéma, placement, extraction, LVS, DRC, modèles, netlist, rapport — TypeScript pur, testé ;
+- `src/app` : éditeurs de schéma et de layout ;
+- `tools/render.ts` : rendu des modèles en SVG + netlists hors de l'application.
+
+Règles : `rules/demo.rules.json` (ou un autre fichier chargé dans l'outil). Exports : netlist `.cir` / `.spice`,
+schéma SVG, layout JSON `layout-lambda` et SVG, rapport. Limite : les prises de substrat ne sont ni dessinées ni
+vérifiées.
 
 Un fichier `*.cell.json` contient les paramètres, les règles utilisées et le layout (retouché ou non).

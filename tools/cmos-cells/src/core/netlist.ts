@@ -8,7 +8,7 @@ export const um = (lambda: number, rules: Rules): string => `${+(lambda * rules.
  * Ports dans l'ordre : entrées, sortie, VDD, GND (puis bulks qui ne sont pas des nœuds de la cellule).
  * Une ligne M par transistor : drain grille source bulk modèle W L.
  */
-export function netlist(t: Topology, rules: Rules, generator = "Fabric — Cellules CMOS"): string {
+export function netlist(t: Pick<Topology, "name" | "ports" | "transistors">, rules: Rules, generator = "Fabric — Cellules CMOS"): string {
   const lines = [
     `* ${t.name} — généré par ${generator}`,
     `* Règles : ${rules.name} (λ = ${rules.lambda_um} µm)`,

@@ -3,14 +3,43 @@
   "version": 1,
   "name": "Règles de démonstration (λ, type SCMOS)",
   "lambda_um": 0.1,
-  "models": { "nmos": "nmos", "pmos": "pmos" },
+  "models": {
+    "nmos": "nmos",
+    "pmos": "pmos"
+  },
   "layers": {
-    "nwell":   { "width": 10, "spacing": 9 },
-    "pdiff":   { "width": 3,  "spacing": 3 },
-    "ndiff":   { "width": 3,  "spacing": 3 },
-    "poly":    { "width": 2,  "spacing": 2 },
-    "contact": { "width": 2,  "spacing": 2 },
-    "metal1":  { "width": 3,  "spacing": 3 }
+    "nwell": {
+      "width": 10,
+      "spacing": 9
+    },
+    "pdiff": {
+      "width": 3,
+      "spacing": 3
+    },
+    "ndiff": {
+      "width": 3,
+      "spacing": 3
+    },
+    "poly": {
+      "width": 2,
+      "spacing": 2
+    },
+    "contact": {
+      "width": 2,
+      "spacing": 2
+    },
+    "metal1": {
+      "width": 3,
+      "spacing": 3
+    },
+    "via1": {
+      "width": 2,
+      "spacing": 3
+    },
+    "metal2": {
+      "width": 3,
+      "spacing": 4
+    }
   },
   "transistor": {
     "minW": 3,
