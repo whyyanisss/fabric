@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createDocument, newId, validateDocument, type SpecDocument, type SpecObject } from "../src/core/model/index.ts";
 import { HEAD_KINDS, headPaths, headTrim } from "../src/core/shapes/shapes.ts";
 import { connectorProps, connectorScene, createConnector, labelPoint, nearestT, relayoutConnectors } from "../src/core/connectors/connectors.ts";
@@ -74,6 +74,7 @@ test("sauts : un fil horizontal posé après un fil vertical passe au-dessus ; j
   relayoutConnectors(d);
   await initPng(readFileSync("../../node_modules/@resvg/resvg-wasm/index_bg.wasm"));
   const pg = { ...d.pages[0]!, size: { w: 150, h: 210 } };
+  mkdirSync("dist", { recursive: true }); // dossier absent d’un clone neuf
   writeFileSync("dist/arrows.png", (await svgToPng(pageSvg(d, pg, FONTS, { textMode: "paths", outline: outlinesFromBytes(FONT_BYTES), background: "#FFFFFF" }), 200)).png);
 });
 

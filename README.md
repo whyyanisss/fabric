@@ -43,6 +43,11 @@ serveur Node local (`scripts/dev-browser.mjs`), qui n'écoute que sur `127.0.0.1
 La coque native Tauri (`npm run dev`, `npm run app`) demande Rust. Elle n'a **pas encore été compilée** : sous
 Windows, Smart App Control bloque les exécutables compilés localement.
 
+## Compilation sur GitHub
+
+`.github/workflows/build.yml` lance à chaque push, sous Windows : types et tests, puis `cargo test` et la
+construction de l'installeur NSIS (artefact `fabric-installeur-windows` de l'exécution). L'installeur n'est pas signé.
+
 ## Autres commandes
 
 ```

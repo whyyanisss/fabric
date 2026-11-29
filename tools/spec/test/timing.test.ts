@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createDocument, validateDocument } from "../src/core/model/index.ts";
 import { createTiming, parseWaveDrom, regions, signalsToText, textToSignals, timingScene, timingSize, timingProps } from "../src/core/timing/timing.ts";
 import { pageSvg } from "../src/export/svg.ts";
@@ -51,6 +51,7 @@ test("scène : taille, tracés M/L/C/Z, valeurs et noms en texte, validation ; P
   assert.ok(pdf.length > 1000);
   await initPng(readFileSync("../../node_modules/@resvg/resvg-wasm/index_bg.wasm"));
   const pg = { ...d.pages[0]!, size: { w: 110, h: 75 } };
+  mkdirSync("dist", { recursive: true }); // dossier absent d’un clone neuf
   writeFileSync("dist/timing.png", (await svgToPng(pageSvg(d, pg, FONTS, { textMode: "paths", outline: outlinesFromBytes(FONT_BYTES), background: "#FFFFFF" }), 300)).png);
 });
 
