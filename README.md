@@ -13,6 +13,7 @@ fabric/
     spec/           SPEC : éditeur de documentation technique (migré de l'extension VS Code)
     cmos-cells/     générateur de cellules CMOS + éditeur de layout (cahier des charges dans docs/)
     mips/           atelier MIPS32 : assembleur, simulateur, pipeline (réécriture d'un outil Python)
+    caches/         caches, TLB et pagination, accès par accès
   scripts/
     build.mjs       construit le hub et chaque outil dans dist/
     dev-browser.mjs lance Fabric sans Tauri (npm start) ou sert de banc d'essai (commandes natives par Node)
@@ -75,7 +76,7 @@ construction de l'installeur NSIS (artefact `fabric-installeur-windows` de l'ex�
 npm run build          # construit dist/
 npm run watch          # reconstruction continue (F5 dans la fenêtre pour recharger)
 npm run dev:browser    # banc d'essai : http://localhost:5179 (dialogues remplacés par une saisie de chemin)
-npm test               # tests du SDK, de SPEC, des cellules CMOS et de l'atelier MIPS32
+npm test               # tests du SDK et de chaque outil
 npm run typecheck
 ```
 
@@ -133,3 +134,16 @@ l'alignement du `.word` ou `.half` qui vient après.
 
 - `src/core` : assembleur, désassembleur, simulateur, pipeline, lecture des fichiers — TypeScript pur, testé ;
 - `src/app` : interface.
+
+## Caches et mémoire dans Fabric
+
+`tools/caches` rejoue des accès mémoire un par un, en avant ou en arrière :
+
+- **Accès** : ceux d'un programme MIPS (assemblé et exécuté par le cœur de l'atelier) ou une liste d'adresses.
+- **Caches** de données et d'instructions : ensembles, voies, taille de ligne, remplacement LRU / FIFO / aléatoire,
+  écriture immédiate ou différée, allocation ; défauts classés (obligatoire, capacité, conflit).
+- **Mémoire virtuelle** : TLB, table des pages à un ou deux niveaux, remplacement LRU, FIFO ou horloge.
+- **Comparaison** : toute la trace rejouée en faisant varier un paramètre.
+
+Un fichier `*.cache.json` contient la machine étudiée et la source des accès. Hypothèses du décompte des cycles : en
+tête de `src/core/system.ts`.

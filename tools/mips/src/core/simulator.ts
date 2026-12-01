@@ -24,9 +24,23 @@ export interface Executed {
   taken: boolean;
   /** Valeur de r2 avant l'instruction (numéro de l'appel système). */
   v0: number;
+  /** Accès à la mémoire des données (chargement ou rangement). */
+  access: { addr: number; size: 1 | 2 | 4; write: boolean } | null;
 }
 
 const PAGE = 4096;
+
+/** Taille et sens de l'accès des instructions mémoire (code opération). */
+const ACCESS: ReadonlyMap<number, [1 | 2 | 4, boolean]> = new Map([
+  [0x20, [1, false]], [0x21, [2, false]], [0x23, [4, false]], [0x24, [1, false]], [0x25, [2, false]],
+  [0x28, [1, true]], [0x29, [2, true]], [0x2b, [4, true]]
+]);
+
+/** Calculé avant l'exécution : le chargement peut écraser son registre de base. */
+function dataAccess(w: number, reg: Uint32Array): Executed["access"] {
+  const kind = ACCESS.get(w >>> 26);
+  return kind ? { addr: (reg[(w >>> 21) & 31]! + ((w << 16) >> 16)) >>> 0, size: kind[0], write: kind[1] } : null;
+}
 
 export class Simulator {
   readonly program: Program;
@@ -49,7 +63,7 @@ export class Simulator {
   onExecute: ((e: Executed) => void) | null = null;
   private pages = new Map<number, Uint8Array>();
   private out: string[] = [];
-  private current: Executed = { pc: 0, word: 0, taken: false, v0: 0 };
+  private current: Executed = { pc: 0, word: 0, taken: false, v0: 0, access: null };
 
   constructor(program: Program, options: { delaySlot?: boolean } = {}) {
     this.program = program;
@@ -139,7 +153,7 @@ export class Simulator {
       }
       if (pc % 4 || pc < TEXT_BASE || pc >= this.program.textEnd) throw new SimError(`PC invalide : 0x${hex8(pc)} (en dehors du code)`);
       const word = this.read(pc, 4);
-      this.current = { pc, word, taken: false, v0: this.reg[2]! };
+      this.current = { pc, word, taken: false, v0: this.reg[2]!, access: dataAccess(word, this.reg) };
       const jump = this.execute(word, pc);
       if (!this.pending) this.retire(jump);
     });
