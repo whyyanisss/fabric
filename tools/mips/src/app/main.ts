@@ -134,7 +134,10 @@ async function main(): Promise<void> {
   terminal.onAnswer = text => runner.answer(text);
   const inspector = new Inspector($(".inspector"), runner, store, kind => void exportHex(kind, runner, doc));
   new Reference($("#panel"), mnemonic => table.setMnemonic(mnemonic));
-  const drawer = new Drawer($(".drawer"), store, runner);
+  const drawer = new Drawer($(".drawer"), store, runner, {
+    value: prefs.get("depth") === "7" ? 7 : 5,
+    changed: depth => prefs.set("depth", String(depth))
+  });
 
   function chrome(): void {
     $("#doc").textContent = doc!.name;

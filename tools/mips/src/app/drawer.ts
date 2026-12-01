@@ -1,6 +1,6 @@
 /** Tiroir sous le tableau : aperçu du fichier tel qu'il sera enregistré, ou chronogramme du pipeline. */
 
-import { cellAt, type Slot } from "../core/pipeline.ts";
+import { cellAt, DEPTHS, stageNames, type Depth, type Slot } from "../core/pipeline.ts";
 import { formatLines, type Line } from "../core/source.ts";
 import { esc } from "./panels.ts";
 import type { Runner } from "./runner.ts";
@@ -13,8 +13,6 @@ const SHOWN = 60;
 /** Intervalle minimal entre deux dessins pendant une exécution continue. */
 const REFRESH_MS = 200;
 
-const STAGE: Record<string, string> = { IF: "IF", ID: "ID", EX: "EX", MEM: "MEM", WB: "WB", if: "IF", id: "ID", X: "✕" };
-
 function note(s: Slot): { text: string; title: string } {
   if (s.flushed) return { text: "annulée", title: "Chargée après un branchement pris, puis annulée" };
   const parts: string[] = [], titles: string[] = [];
@@ -23,16 +21,18 @@ function note(s: Slot): { text: string; title: string } {
     titles.push(`${s.stalls} cycle(s) de suspension : r${s.cause.reg} est produit par l'instruction ${s.cause.producer}`);
   }
   for (const f of s.forwards) {
-    parts.push(`r${f.reg} ← ${f.from}`);
-    titles.push(`r${f.reg} envoyé de ${f.from} vers ${f.to} (instruction ${f.producer})`);
+    parts.push(`r${f.reg} : ${f.from} → ${f.to}`);
+    titles.push(`r${f.reg} : bypass ${f.from} → ${f.to} (instruction ${f.producer})`);
   }
   return { text: parts.join(" · "), title: titles.join("\n") };
 }
 
 export class Drawer {
   tab: DrawerTab = "preview";
-  /** Chronogramme avec envois (sinon : sans). */
+  /** Chronogramme avec bypass (sinon : sans). */
   forwarding = true;
+  /** Nombre d'étages du pipeline montré. */
+  depth: Depth;
   private preview: HTMLElement;
   private pipeline: HTMLElement;
   private grid: HTMLElement;
@@ -42,12 +42,14 @@ export class Drawer {
   private readonly store: Store;
   private readonly runner: Runner;
 
-  constructor(host: HTMLElement, store: Store, runner: Runner) {
+  constructor(host: HTMLElement, store: Store, runner: Runner, depth: { value: Depth; changed: (depth: Depth) => void }) {
+    this.depth = depth.value;
     this.host = host;
     this.store = store;
     this.runner = runner;
     host.innerHTML = `<div class="tabs" role="tablist"><button role="tab" data-drawer="preview">Aperçu assembleur</button><button role="tab" data-drawer="pipeline">Pipeline</button>
-        <label class="check"><input type="checkbox" checked> Envois (forwarding)</label></div>
+        <span class="pipe-tools"><select aria-label="Nombre d'étages du pipeline">${DEPTHS.map(d => `<option value="${d}"${d === this.depth ? " selected" : ""}>${d} étages</option>`).join("")}</select>
+        <label class="check"><input type="checkbox" checked> Bypass</label></span></div>
       <pre class="preview"></pre><div class="pipeline"><div class="stats"></div><div class="grid"></div></div>`;
     this.preview = host.querySelector(".preview")!;
     this.pipeline = host.querySelector(".pipeline")!;
@@ -55,6 +57,11 @@ export class Drawer {
     this.stats = host.querySelector(".stats")!;
     host.querySelector("input")!.addEventListener("change", e => {
       this.forwarding = (e.target as HTMLInputElement).checked;
+      this.drawPipeline();
+    });
+    host.querySelector("select")!.addEventListener("change", e => {
+      this.depth = Number((e.target as HTMLSelectElement).value) as Depth;
+      depth.changed(this.depth);
       this.drawPipeline();
     });
     host.addEventListener("click", e => {
@@ -71,7 +78,7 @@ export class Drawer {
     }
     this.preview.hidden = tab !== "preview";
     this.pipeline.hidden = tab !== "pipeline";
-    this.host.querySelector<HTMLElement>(".tabs .check")!.hidden = tab !== "pipeline";
+    this.host.querySelector<HTMLElement>(".pipe-tools")!.hidden = tab !== "pipeline";
     if (tab === "preview") this.drawPreview(); else this.drawPipeline();
   }
 
@@ -97,28 +104,33 @@ export class Drawer {
     if (this.tab !== "pipeline") return;
     if (running && performance.now() - this.drawnAt < REFRESH_MS) return;
     this.drawnAt = performance.now();
-    const pipes = this.runner.pipes;
-    if (!pipes || !pipes.forwarded.slots.length) {
+    const all = this.runner.pipes, pipes = all?.[this.depth];
+    if (!all || !pipes || !pipes.forwarded.slots.length) {
       this.stats.textContent = "";
       this.grid.innerHTML = `<p class="hint">Exécute le programme (F7 : une instruction à la fois) pour remplir le chronogramme.</p>`;
       return;
     }
-    const model = this.forwarding ? pipes.forwarded : pipes.plain, other = this.forwarding ? pipes.plain : pipes.forwarded;
+    const kind = this.forwarding ? "forwarded" : "plain";
+    const model = pipes[kind], without = pipes[this.forwarding ? "plain" : "forwarded"];
     const s = model.stats;
-    this.stats.innerHTML = `<b>${s.cycles}</b> cycles · ${s.instructions} instructions · CPI <b>${(s.cycles / s.instructions).toFixed(2)}</b> · ${s.stalls} suspension(s) · ${s.flushes} annulation(s) · ${this.forwarding ? "sans" : "avec"} envois : ${other.stats.cycles} cycles`;
+    // Le même programme sur l'autre pipeline, dans les mêmes conditions.
+    const others = DEPTHS.filter(d => d !== this.depth).map(d => ` · à ${d} étages : ${all[d][kind].stats.cycles} cycles`).join("");
+    this.stats.innerHTML = `<b>${s.cycles}</b> cycles · ${s.instructions} instructions · CPI <b>${(s.cycles / s.instructions).toFixed(2)}</b> · ${s.stalls} suspension(s) · ${s.flushes} cycle(s) perdu(s) aux branchements · ${this.forwarding ? "sans" : "avec"} bypass : ${without.stats.cycles} cycles${others}`;
 
-    const slots = model.slots.slice(-SHOWN);
-    const first = slots[0]!.f, last = s.cycles;
+    const slots = model.slots.slice(-SHOWN), names = stageNames(this.depth);
+    const first = slots[0]!.enter[0]!, last = s.cycles;
     const cycles = Array.from({ length: last - first + 1 }, (_, i) => first + i);
     const body = slots.map(slot => {
       const n = note(slot);
       const cells = cycles.map(c => {
-        const cell = cellAt(slot, c);
+        const cell = cellAt(slot, c, names);
         if (!cell) return "<td></td>";
-        const wait = cell === "if" || cell === "id";
-        const forwards = slot.forwards.filter(f => (f.to === "EX" ? cell === "EX" : c === slot.x - 1));
-        const title = forwards.map(f => `r${f.reg} envoyé de ${f.from}`).join("\n");
-        return `<td class="s-${cell.toLowerCase()}${wait ? " wait" : ""}${forwards.length ? " fwd" : ""}"${title ? ` title="${title}"` : ""}>${STAGE[cell]}</td>`;
+        // Un bypass est reçu au début d'EXE, ou dans le dernier cycle de DEC.
+        const forwards = slot.forwards.filter(f => c === (f.to === "EXE" ? slot.x : slot.x - 1));
+        const title = forwards.map(f => `r${f.reg} : bypass ${f.from} → ${f.to}`).join("\n");
+        // IFC1 et IFC2 partagent la couleur d'IFC, MEM1 et MEM2 celle de MEM.
+        const tone = cell.stage.replace(/[0-9]/, "").toLowerCase();
+        return `<td class="s-${tone}${cell.wait ? " wait" : ""}${forwards.length ? " fwd" : ""}"${title ? ` title="${title}"` : ""}>${cell.stage === "X" ? "✕" : cell.stage}</td>`;
       });
       return `<tr class="${slot.flushed ? "flushed" : ""}"><th class="n">${slot.n || ""}</th><th class="asm">${esc(slot.text)}</th><th class="why" title="${esc(n.title)}">${esc(n.text)}</th>${cells.join("")}</tr>`;
     });

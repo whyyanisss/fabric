@@ -123,9 +123,10 @@ Un fichier `*.cell.json` contient les paramètres, les règles utilisées et le 
   instructions, aperçu du fichier et annulation.
 - **Exécution** continue ou pas à pas, points d'arrêt, delay slot au choix ; registres r0..r31, mémoire, code
   machine, console avec saisies ; export `.hex` du code et des données (`$readmemh`).
-- **Pipeline** IF, ID, EX, MEM, WB : chronogramme des instructions exécutées, suspensions, envois (forwarding),
-  annulations, nombre de cycles avec et sans envois. Hypothèses du modèle (branchements décidés dans ID, mémoire et
-  multiplication sans attente) : en tête de `src/core/pipeline.ts`.
+- **Pipeline** à 5 étages (IFC, DEC, EXE, MEM, WBK) ou 7 (IFC1, IFC2, DEC, EXE, MEM1, MEM2, WBK) : chronogramme des
+  instructions exécutées, suspensions, bypass, annulations, nombre de cycles avec et sans bypass et d'un pipeline à
+  l'autre. Hypothèses du modèle (branchements décidés dans DEC, un seul delay slot, mémoire et multiplication sans
+  attente) : en tête de `src/core/pipeline.ts`.
 
 Différences avec l'outil d'origine : un `;` entre guillemets reste dans la chaîne, et un label seul sur sa ligne suit
 l'alignement du `.word` ou `.half` qui vient après.

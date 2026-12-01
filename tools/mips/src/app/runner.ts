@@ -4,6 +4,7 @@ import { assemble, rowAt, type Program } from "../core/assembler.ts";
 import { AsmError } from "../core/expr.ts";
 import { hex8 } from "../core/isa.ts";
 import { Simulator, type InputKind } from "../core/simulator.ts";
+import type { Depth } from "../core/pipeline.ts";
 import { tracePipelines, type Pipelines } from "../core/trace.ts";
 import type { Store } from "./store.ts";
 
@@ -30,7 +31,7 @@ const MAX_OUTPUT_LINES = 5000, MAX_OUTPUT_CHARS = 100_000;
 export class Runner {
   program: Program | null = null;
   sim: Simulator | null = null;
-  pipes: Pipelines | null = null;
+  pipes: Record<Depth, Pipelines> | null = null;
   /** Registres avant la dernière commande, pour montrer ce qui a changé. */
   previous: Uint32Array | null = null;
   running = false;

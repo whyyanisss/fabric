@@ -3,7 +3,7 @@
 import { hex8, HILO, IMM_OPS, MEM_OPS, MULDIV, R3, REGIMM, SHIFT_IMM, SHIFT_VAR } from "./isa.ts";
 
 /** Étage au début duquel la valeur lue doit être disponible. */
-export type UseStage = "ID" | "EX";
+export type UseStage = "DEC" | "EXE";
 
 export interface Decoded {
   /** Écriture assembleur, registres en r0..r31. */
@@ -11,7 +11,7 @@ export interface Decoded {
   reads: { reg: number; stage: UseStage }[];
   /** Registre écrit (jamais r0). */
   write: number | null;
-  /** La valeur écrite n'est connue qu'après l'étage MEM. */
+  /** La valeur écrite n'est connue qu'après le (dernier) étage MEM. */
   load: boolean;
 }
 
@@ -27,7 +27,7 @@ export function decode(w: number, pc: number, options: { v0?: number; label?: (a
   const sa = (w >>> 6) & 31, fn = w & 63, imm = w & 0xffff, simm = (w << 16) >> 16;
   const r = (n: number) => `r${n}`;
   const target = (addr: number) => options.label?.(addr) ?? `0x${hex8(addr)}`;
-  const make = (text: string, reads: number[] = [], write: number | null = null, stage: UseStage = "EX", load = false): Decoded =>
+  const make = (text: string, reads: number[] = [], write: number | null = null, stage: UseStage = "EXE", load = false): Decoded =>
     ({ text, reads: [...new Set(reads)].filter(n => n).map(reg => ({ reg, stage })), write: write || null, load });
   const unknown = () => make(`.word 0x${hex8(w)}`);
   let mn: string | undefined;
@@ -39,8 +39,8 @@ export function decode(w: number, pc: number, options: { v0?: number; label?: (a
     if ((mn = SHIFT_VAR_BY.get(fn))) return make(`${mn} ${r(rd)}, ${r(rt)}, ${r(rs)}`, [rt, rs], rd);
     if ((mn = MULDIV_BY.get(fn))) return make(`${mn} ${r(rs)}, ${r(rt)}`, [rs, rt]);
     if ((mn = HILO_BY.get(fn))) return mn.startsWith("mf") ? make(`${mn} ${r(rd)}`, [], rd) : make(`${mn} ${r(rs)}`, [rs]);
-    if (fn === 0x08) return make(`jr ${r(rs)}`, [rs], null, "ID");
-    if (fn === 0x09) return make(rd === 31 ? `jalr ${r(rs)}` : `jalr ${r(rd)}, ${r(rs)}`, [rs], rd, "ID");
+    if (fn === 0x08) return make(`jr ${r(rs)}`, [rs], null, "DEC");
+    if (fn === 0x09) return make(rd === 31 ? `jalr ${r(rs)}` : `jalr ${r(rd)}, ${r(rs)}`, [rs], rd, "DEC");
     if (fn === 0x0c) {
       const v0 = options.v0 ?? 0;
       return make("syscall", [2, ...(SYSCALL_ARGS[v0] ?? [])], v0 === 5 || v0 === 12 ? 2 : null);
@@ -51,7 +51,7 @@ export function decode(w: number, pc: number, options: { v0?: number; label?: (a
   if (op === 0x1c && fn === 0x02) return make(`mul ${r(rd)}, ${r(rs)}, ${r(rt)}`, [rs, rt], rd);
   if (op === 1) {
     if (!(mn = REGIMM_BY.get(rt))) return unknown();
-    return make(`${mn} ${r(rs)}, ${target((pc + 4 + simm * 4) >>> 0)}`, [rs], rt >= 16 ? 31 : null, "ID");
+    return make(`${mn} ${r(rs)}, ${target((pc + 4 + simm * 4) >>> 0)}`, [rs], rt >= 16 ? 31 : null, "DEC");
   }
   if (op === 2 || op === 3) {
     const addr = ((((pc + 4) & 0xf0000000) >>> 0) + (w & 0x3ffffff) * 4) >>> 0;
@@ -59,8 +59,8 @@ export function decode(w: number, pc: number, options: { v0?: number; label?: (a
   }
   if (op >= 4 && op <= 7) {
     const to = target((pc + 4 + simm * 4) >>> 0);
-    if (op <= 5) return make(`${op === 4 ? "beq" : "bne"} ${r(rs)}, ${r(rt)}, ${to}`, [rs, rt], null, "ID");
-    return make(`${op === 6 ? "blez" : "bgtz"} ${r(rs)}, ${to}`, [rs], null, "ID");
+    if (op <= 5) return make(`${op === 4 ? "beq" : "bne"} ${r(rs)}, ${r(rt)}, ${to}`, [rs, rt], null, "DEC");
+    return make(`${op === 6 ? "blez" : "bgtz"} ${r(rs)}, ${to}`, [rs], null, "DEC");
   }
   if (op === 0xf) return make(`lui ${r(rt)}, 0x${imm.toString(16).padStart(4, "0")}`, [], rt);
   if ((mn = IMM_BY.get(op))) {
@@ -69,7 +69,7 @@ export function decode(w: number, pc: number, options: { v0?: number; label?: (a
   }
   if ((mn = MEM_BY.get(op))) {
     const text = `${mn} ${r(rt)}, ${simm}(${r(rs)})`;
-    return mn.startsWith("s") ? make(text, [rs, rt]) : make(text, [rs], rt, "EX", true);
+    return mn.startsWith("s") ? make(text, [rs, rt]) : make(text, [rs], rt, "EXE", true);
   }
   return unknown();
 }
