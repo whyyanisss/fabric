@@ -46,7 +46,15 @@
 .trow:hover .plus,.trow.cur .plus{border-color:var(--line2);background:#fff}
 .trow input{font:inherit;min-width:0;width:100%;height:22px;padding:1px 5px;border:1px solid var(--line);border-radius:2px;background:#fff}
 .trow input:focus{outline:none;border-color:var(--sel);box-shadow:0 0 0 1px var(--sel)}
+.trow .num{cursor:grab;touch-action:none;outline:none}
+.trow.sel{background:#E8EEFB}
+.trow.sel .num{background:#1D4ED8;color:#fff}
+.trow.sel input{background:#F3F6FD;border-color:#BFD0F5}
+.tbody.dragging,.tbody.dragging .num{cursor:grabbing;user-select:none}
+.trow.drop-before{box-shadow:0 -2px 0 var(--sel)}
+.trow.drop-end{box-shadow:0 2px 0 var(--sel)}
 .trow.cur .num{background:#E5E7EB;color:var(--fg)}
+.trow.sel.cur .num{background:#1D4ED8;color:#fff}
 .trow.bp .num{background:#B91C1C;color:#fff}
 .trow.exec .num{background:#15803D;color:#fff}
 .trow.exec input{background:#ECFDF3;border-color:#A7E0BC}

@@ -1,7 +1,7 @@
 /** Le tableau Label / Opcode / Paramètres / Commentaires et sa navigation au clavier. */
 
 import type { Line } from "../core/source.ts";
-import { parseLine, splitLines } from "../core/source.ts";
+import { parseLine, splitLines, writeSource } from "../core/source.ts";
 import type { Store } from "./store.ts";
 
 export const COLUMNS: readonly [keyof Line, string][] = [["label", "Label"], ["op", "Opcode"], ["params", "Paramètres"], ["comment", "Commentaires"]];
@@ -16,6 +16,8 @@ export class TableView {
   private views = new Map<number, RowView>();
   private execId: number | null = null;
   private menu: HTMLElement | null = null;
+  /** Glisser des lignes par leur numéro : lignes prises, point de départ, destination. */
+  private drag: { rows: number[]; x: number; y: number; active: boolean; target: number; collapse: number | null } | null = null;
 
   constructor(host: HTMLElement, store: Store) {
     this.store = store;
@@ -27,10 +29,16 @@ export class TableView {
     });
     this.body.addEventListener("focusin", e => {
       const at = this.locate(e.target);
-      if (at && at.col >= 0) this.store.setCursor(at.row, at.col);
+      if (at && at.col >= 0) { this.store.clearSelection(); this.store.setCursor(at.row, at.col); }
     });
     this.body.addEventListener("keydown", e => this.key(e));
     this.body.addEventListener("paste", e => this.paste(e));
+    this.body.addEventListener("copy", e => this.copy(e, false));
+    this.body.addEventListener("cut", e => this.copy(e, true));
+    this.body.addEventListener("pointerdown", e => this.press(e));
+    this.body.addEventListener("pointermove", e => this.dragMove(e));
+    this.body.addEventListener("pointerup", () => this.release(true));
+    this.body.addEventListener("pointercancel", () => this.release(false));
     this.body.addEventListener("click", e => {
       const at = this.locate(e.target);
       if (at && (e.target as HTMLElement).classList.contains("plus")) this.insert(at.row + 1);
@@ -43,6 +51,7 @@ export class TableView {
       const at = this.locate(e.target);
       if (!at) return;
       e.preventDefault();
+      if (!this.store.selection.has(this.store.rows[at.row]!.id)) this.store.selectOnly(at.row);
       this.openMenu(at.row, e.clientX, e.clientY);
     });
     addEventListener("pointerdown", e => { if (this.menu && !this.menu.contains(e.target as Node)) this.closeMenu(); }, true);
@@ -63,7 +72,8 @@ export class TableView {
     el.dataset.id = String(id);
     const num = document.createElement("span");
     num.className = "num";
-    num.title = "Double-clic : point d'arrêt (F9)";
+    num.title = "Clic : sélectionner (Maj : plage, Ctrl : ajouter) · glisser : déplacer · double-clic : point d'arrêt (F9)";
+    num.tabIndex = -1;
     const plus = document.createElement("button");
     plus.className = "plus";
     plus.textContent = "+";
@@ -109,6 +119,7 @@ export class TableView {
       v.num.textContent = `${bp ? "● " : ""}${i + 1}`;
       v.el.classList.toggle("bp", bp);
       v.el.classList.toggle("cur", i === this.store.cursor.row);
+      v.el.classList.toggle("sel", this.store.selection.has(row.id));
       v.el.classList.toggle("exec", row.id === this.execId);
     });
   }
@@ -139,20 +150,110 @@ export class TableView {
     this.focus(this.store.insert(at), col);
   }
 
-  remove(index: number, then?: [number, number]): void {
-    const col = this.store.cursor.col;
+  /** Supprime une ligne vide (Retour arrière) et place le curseur. */
+  private removeAt(index: number, then: [number, number]): void {
     this.store.remove(index);
-    this.focus(...(then ?? [index, col]));
+    this.focus(...then);
   }
 
-  duplicate(index: number): void {
-    const col = this.store.cursor.col, at = this.store.duplicate(index);
-    if (at !== null) this.focus(at, col);
+  /** Focus sur le numéro d'une ligne : les touches agissent alors sur les lignes, pas sur le texte d'une case. */
+  focusNum(row: number): void {
+    const i = Math.max(0, Math.min(row, this.store.rows.length - 1));
+    const v = this.views.get(this.store.rows[i]!.id);
+    if (!v) return;
+    v.num.focus({ preventScroll: true });
+    v.el.scrollIntoView({ block: "nearest" });
+    this.store.setCursor(i, this.store.cursor.col);
   }
 
-  move(index: number, delta: number): void {
-    const col = this.store.cursor.col;
-    if (this.store.move(index, delta)) this.focus(index + delta, col);
+  /** Les trois opérations suivantes visent la sélection, ou la ligne du curseur s'il n'y en a pas. */
+  removeRows(): void {
+    const rows = this.store.targets(), col = this.store.cursor.col, selected = this.store.selection.size > 0;
+    this.store.removeMany(rows);
+    const next = Math.min(rows[0]!, this.store.rows.length - 1);
+    if (selected) this.focusNum(next); else this.focus(next, col);
+  }
+
+  duplicateRows(): void {
+    const rows = this.store.targets(), col = this.store.cursor.col, selected = this.store.selection.size > 0;
+    const copies = rows.map(i => { const r = this.store.rows[i]!; return { label: r.label, op: r.op, params: r.params, comment: r.comment }; });
+    const at = this.store.insert(rows[rows.length - 1]! + 1, copies);
+    if (selected) { this.store.selectRows(copies.map((_, k) => at + k)); this.focusNum(at); } else this.focus(at, col);
+  }
+
+  moveRows(delta: -1 | 1): void {
+    const rows = this.store.targets(), col = this.store.cursor.col, selected = this.store.selection.size > 0;
+    const id = this.store.rows[this.store.cursor.row]?.id;
+    if (!this.store.moveBy(rows, delta)) return;
+    const at = this.store.rows.findIndex(r => r.id === id);
+    if (selected) this.focusNum(at); else this.focus(at, col);
+  }
+
+  /* ---------- Sélection et déplacement à la souris ---------- */
+
+  private press(e: PointerEvent): void {
+    const el = e.target as HTMLElement;
+    if (e.button !== 0 || !el.classList.contains("num")) return;
+    const at = this.locate(el);
+    if (!at) return;
+    e.preventDefault();
+    this.focusNum(at.row);
+    if (e.shiftKey) { this.store.selectRange(at.row); return; }
+    if (e.ctrlKey || e.metaKey) { this.store.toggleSelect(at.row); return; }
+    const inGroup = this.store.selection.has(this.store.rows[at.row]!.id) && this.store.selection.size > 1;
+    if (!inGroup) this.store.selectOnly(at.row);
+    this.drag = { rows: this.store.selectedIndices(), x: e.clientX, y: e.clientY, active: false, target: -1, collapse: inGroup ? at.row : null };
+    el.setPointerCapture(e.pointerId);
+  }
+
+  private dropIndex(y: number): number {
+    const rows = this.store.rows;
+    for (let i = 0; i < rows.length; i++) {
+      const box = this.views.get(rows[i]!.id)!.el.getBoundingClientRect();
+      if (y < box.top + box.height / 2) return i;
+    }
+    return rows.length;
+  }
+
+  private showDrop(target: number): void {
+    this.body.querySelectorAll(".drop-before,.drop-end").forEach(el => el.classList.remove("drop-before", "drop-end"));
+    const rows = this.store.rows;
+    if (target < 0) return;
+    const at = target < rows.length ? rows[target] : rows[rows.length - 1];
+    this.views.get(at!.id)?.el.classList.add(target < rows.length ? "drop-before" : "drop-end");
+  }
+
+  private dragMove(e: PointerEvent): void {
+    const d = this.drag;
+    if (!d || (!d.active && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5)) return;
+    d.active = true;
+    this.body.classList.add("dragging");
+    const box = this.body.getBoundingClientRect();
+    if (e.clientY < box.top + 24) this.body.scrollTop -= 14;
+    else if (e.clientY > box.bottom - 24) this.body.scrollTop += 14;
+    d.target = this.dropIndex(e.clientY);
+    this.showDrop(d.target);
+  }
+
+  private release(drop: boolean): void {
+    const d = this.drag;
+    this.drag = null;
+    this.body.classList.remove("dragging");
+    this.showDrop(-1);
+    if (!d) return;
+    if (!d.active) { if (d.collapse !== null && drop) this.store.selectOnly(d.collapse); return; }
+    if (!drop || d.target < 0) return;
+    const at = this.store.moveTo(d.rows, d.target);
+    if (at !== null) this.focusNum(at);
+  }
+
+  private copy(e: ClipboardEvent, cut: boolean): void {
+    const at = this.locate(e.target);
+    if (!at || at.col >= 0) return; // dans une case : copier-coller ordinaire
+    const lines = this.store.targets().map(i => { const r = this.store.rows[i]!; return { label: r.label, op: r.op, params: r.params, comment: r.comment }; });
+    e.clipboardData?.setData("text/plain", writeSource(lines, this.store.aligned));
+    e.preventDefault();
+    if (cut) this.removeRows();
   }
 
   /** Remplace l'opcode de la ligne courante et passe aux paramètres. */
@@ -165,7 +266,8 @@ export class TableView {
 
   private key(e: KeyboardEvent): void {
     const at = this.locate(e.target);
-    if (!at || at.col < 0 || e.isComposing) return;
+    if (!at || e.isComposing) return;
+    if (at.col < 0) { this.numKey(e, at.row); return; }
     const { row, col } = at, input = e.target as HTMLInputElement;
     const ctrl = e.ctrlKey || e.metaKey, plain = !ctrl && !e.altKey;
     const collapsed = input.selectionStart === input.selectionEnd;
@@ -186,27 +288,52 @@ export class TableView {
       else if (row > 0) this.focus(row - 1, 3, "all");
     } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !ctrl) {
       const delta = e.key === "ArrowUp" ? -1 : 1;
-      if (e.altKey) this.move(row, delta);
-      else if (row + delta >= 0 && row + delta < rows) this.focus(row + delta, col);
+      if (e.altKey) this.moveRows(delta);
+      else if (e.shiftKey) {
+        // Maj+↑/↓ : on passe à la sélection de lignes
+        const to = Math.max(0, Math.min(rows - 1, row + delta));
+        this.store.anchor = row;
+        this.store.selectRange(to);
+        this.focusNum(to);
+      } else if (row + delta >= 0 && row + delta < rows) this.focus(row + delta, col);
     } else if (e.key === "ArrowLeft" && plain && !e.shiftKey && collapsed && input.selectionStart === 0) {
       if (col > 0) this.focus(row, col - 1, "end"); else if (row > 0) this.focus(row - 1, 3, "end");
     } else if (e.key === "ArrowRight" && plain && !e.shiftKey && collapsed && input.selectionStart === input.value.length) {
       if (col < 3) this.focus(row, col + 1, "start"); else if (row < rows - 1) this.focus(row + 1, 0, "start");
     } else if (e.key === "Delete" && ctrl) {
-      this.remove(row);
+      this.removeRows();
     } else if ((e.key === "Backspace" || e.key === "Delete") && plain && blank && rows > 1) {
-      this.remove(row, e.key === "Backspace" ? [Math.max(0, row - 1), 3] : [row, col]);
+      this.removeAt(row, e.key === "Backspace" ? [Math.max(0, row - 1), 3] : [row, col]);
     } else if (ctrl && !e.altKey && e.key.toLowerCase() === "d") {
-      this.duplicate(row);
+      this.duplicateRows();
     } else handled = false;
 
+    if (handled) e.preventDefault();
+  }
+
+  /** Touches quand le focus est sur un numéro de ligne : elles agissent sur les lignes sélectionnées. */
+  private numKey(e: KeyboardEvent, row: number): void {
+    const ctrl = e.ctrlKey || e.metaKey, rows = this.store.rows.length;
+    let handled = true;
+    if (e.key === "Escape" && this.drag) this.release(false);
+    else if (e.key === "Escape") this.store.clearSelection();
+    else if (e.key === "Delete" || e.key === "Backspace") this.removeRows();
+    else if (e.key === "Enter" || e.key === "F2") this.focus(row, this.store.cursor.col, "end");
+    else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      const delta = e.key === "ArrowUp" ? -1 : 1, to = Math.max(0, Math.min(rows - 1, row + delta));
+      if (e.altKey) this.moveRows(delta);
+      else if (e.shiftKey) { this.store.selectRange(to); this.focusNum(to); }
+      else { this.store.selectOnly(to); this.focusNum(to); }
+    } else if (ctrl && e.key.toLowerCase() === "a") this.store.selectAll();
+    else if (ctrl && !e.altKey && e.key.toLowerCase() === "d") this.duplicateRows();
+    else handled = false; // Ctrl+C / X / V : événements copy, cut et paste
     if (handled) e.preventDefault();
   }
 
   private paste(e: ClipboardEvent): void {
     const at = this.locate(e.target);
     const lines = splitLines(e.clipboardData?.getData("text/plain") ?? "");
-    if (!at || lines.length < 2) return; // collage ordinaire dans la case
+    if (!at || (at.col >= 0 && lines.length < 2) || (at.col < 0 && !lines.some(l => l.trim()))) return; // collage ordinaire dans la case
     e.preventDefault();
     this.focus(this.store.paste(at.row, lines.map(parseLine)), 0);
   }
@@ -215,16 +342,17 @@ export class TableView {
     this.closeMenu();
     const menu = document.createElement("div");
     menu.className = "ctxmenu";
+    const n = this.store.selection.size, many = n > 1 ? ` (${n} lignes)` : "";
     const entries: ([string, string, () => void] | null)[] = [
       ["Insérer une ligne au-dessus", "Maj+Entrée", () => this.insert(row)],
       ["Insérer une ligne en dessous", "Ctrl+Entrée", () => this.insert(row + 1)],
-      ["Dupliquer", "Ctrl+D", () => this.duplicate(row)],
+      [`Dupliquer${many}`, "Ctrl+D", () => this.duplicateRows()],
       ["Point d'arrêt", "F9", () => this.store.toggleBreakpoint(row)],
       null,
-      ["Monter", "Alt+↑", () => this.move(row, -1)],
-      ["Descendre", "Alt+↓", () => this.move(row, 1)],
+      [`Monter${many}`, "Alt+↑", () => this.moveRows(-1)],
+      [`Descendre${many}`, "Alt+↓", () => this.moveRows(1)],
       null,
-      ["Supprimer", "Ctrl+Suppr", () => this.remove(row)]
+      [`Supprimer${many}`, "Ctrl+Suppr", () => this.removeRows()]
     ];
     for (const entry of entries) {
       if (!entry) { menu.append(document.createElement("hr")); continue; }

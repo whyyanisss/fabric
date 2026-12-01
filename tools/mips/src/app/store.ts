@@ -13,6 +13,10 @@ export class Store {
   rows: Row[] = [];
   /** Identifiants des lignes portant un point d'arrêt (conservés quand les lignes bougent). */
   readonly breakpoints = new Set<number>();
+  /** Lignes sélectionnées (par identifiant) ; vide : seule la ligne du curseur est visée. */
+  readonly selection = new Set<number>();
+  /** Ligne d'où part une sélection étendue avec Maj. */
+  anchor = 0;
   cursor = { row: 0, col: 0 };
   /** Colonnes alignées dans le fichier et l'aperçu. */
   aligned = true;
@@ -46,6 +50,8 @@ export class Store {
     this.cancelTyping();
     this.rows = (lines.length ? lines : [emptyLine()]).map(l => this.make(l));
     this.breakpoints.clear();
+    this.selection.clear();
+    this.anchor = 0;
     this.cursor = { row: 0, col: 0 };
     this.history = [this.snapshot()];
     this.position = 0;
@@ -94,8 +100,97 @@ export class Store {
   private change(fn: () => void): void {
     this.flush();
     fn();
+    this.prune();
     this.record();
     this.emit("rows");
+  }
+
+  /** Oublie les lignes sélectionnées qui n'existent plus. */
+  private prune(): void {
+    const ids = new Set(this.rows.map(r => r.id));
+    for (const id of this.selection) if (!ids.has(id)) this.selection.delete(id);
+  }
+
+  /* ---------- Sélection de lignes ---------- */
+
+  selectedIndices(): number[] {
+    const out: number[] = [];
+    this.rows.forEach((r, i) => { if (this.selection.has(r.id)) out.push(i); });
+    return out;
+  }
+
+  /** Les lignes visées par une opération : la sélection, sinon la ligne du curseur. */
+  targets(): number[] {
+    const picked = this.selectedIndices();
+    return picked.length ? picked : [Math.max(0, Math.min(this.cursor.row, this.rows.length - 1))];
+  }
+
+  selectRows(indices: readonly number[], anchor = indices[0] ?? 0): void {
+    this.selection.clear();
+    for (const i of indices) { const row = this.rows[i]; if (row) this.selection.add(row.id); }
+    this.anchor = anchor;
+    this.emit("marks");
+  }
+
+  selectOnly(row: number): void { this.selectRows([row], row); }
+
+  /** De l'ancre à `row` (Maj+clic, Maj+flèche). */
+  selectRange(row: number): void {
+    const from = Math.min(this.anchor, row), to = Math.max(this.anchor, row);
+    this.selectRows(Array.from({ length: to - from + 1 }, (_, k) => from + k), this.anchor);
+  }
+
+  toggleSelect(row: number): void {
+    const r = this.rows[row];
+    if (!r) return;
+    if (!this.selection.delete(r.id)) this.selection.add(r.id);
+    this.anchor = row;
+    this.emit("marks");
+  }
+
+  selectAll(): void { this.selectRows(this.rows.map((_, i) => i), 0); }
+
+  clearSelection(): void {
+    if (!this.selection.size) return;
+    this.selection.clear();
+    this.emit("marks");
+  }
+
+  /** Supprime plusieurs lignes ; si tout est supprimé, il reste une ligne vide. */
+  removeMany(indices: readonly number[]): void {
+    const gone = new Set(indices);
+    if (!gone.size) return;
+    this.change(() => {
+      for (const i of gone) { const r = this.rows[i]; if (r) this.breakpoints.delete(r.id); }
+      const keep = this.rows.filter((_, i) => !gone.has(i));
+      this.rows = keep.length ? keep : [this.make(emptyLine())];
+    });
+  }
+
+  /** Décale les lignes d'un cran ; celles qui butent sur le bord ou sur un autre bloc restent en place. */
+  moveBy(indices: readonly number[], delta: -1 | 1): boolean {
+    const picked = new Set(indices.map(i => this.rows[i]?.id));
+    const next = [...this.rows], n = next.length;
+    if (delta < 0) {
+      for (let i = 1; i < n; i++) if (picked.has(next[i]!.id) && !picked.has(next[i - 1]!.id)) [next[i - 1], next[i]] = [next[i]!, next[i - 1]!];
+    } else {
+      for (let i = n - 2; i >= 0; i--) if (picked.has(next[i]!.id) && !picked.has(next[i + 1]!.id)) [next[i + 1], next[i]] = [next[i]!, next[i + 1]!];
+    }
+    if (next.every((r, i) => r === this.rows[i])) return false;
+    this.change(() => { this.rows = next; });
+    return true;
+  }
+
+  /** Déplace les lignes devant la ligne `target` (rows.length : à la fin) ; renvoie l'index de la première, null si rien ne change. */
+  moveTo(indices: readonly number[], target: number): number | null {
+    const picked = new Set(indices);
+    const moving = this.rows.filter((_, i) => picked.has(i));
+    const rest = this.rows.filter((_, i) => !picked.has(i));
+    const at = this.rows.slice(0, target).filter((_, i) => !picked.has(i)).length;
+    const next = [...rest.slice(0, at), ...moving, ...rest.slice(at)];
+    if (!moving.length || next.every((r, i) => r === this.rows[i])) return null;
+    this.change(() => { this.rows = next; });
+    return at;
   }
 
   /** Insère des lignes avant la position `at` ; renvoie l'index de la première. */
@@ -158,6 +253,7 @@ export class Store {
     if (!next) return;
     this.position += delta;
     this.rows = next.map(r => ({ ...r }));
+    this.prune();
     this.emit("rows");
   }
 

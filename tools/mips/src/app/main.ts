@@ -52,7 +52,7 @@ function buildShell(): void {
         <button data-a="below" title="Ctrl+Entrée">+ En dessous</button>
         <button data-a="append">+ À la fin</button>
         <span class="sep"></span>
-        <button data-a="duplicate" title="Ctrl+D">Dupliquer</button>
+        <button data-a="duplicate" title="Ctrl+D (les lignes sélectionnées)">Dupliquer</button>
         <button class="icon" data-a="up" title="Monter (Alt+↑)">↑</button>
         <button class="icon" data-a="down" title="Descendre (Alt+↓)">↓</button>
         <button data-a="remove" title="Ctrl+Suppr">Supprimer</button>
@@ -207,10 +207,10 @@ async function main(): Promise<void> {
     above: () => table.insert(store.cursor.row),
     below: () => table.insert(store.cursor.row + 1),
     append: () => table.insert(store.rows.length),
-    duplicate: () => table.duplicate(store.cursor.row),
-    up: () => table.move(store.cursor.row, -1),
-    down: () => table.move(store.cursor.row, 1),
-    remove: () => table.remove(store.cursor.row),
+    duplicate: () => table.duplicateRows(),
+    up: () => table.moveRows(-1),
+    down: () => table.moveRows(1),
+    remove: () => table.removeRows(),
     breakpoint: () => store.toggleBreakpoint(store.cursor.row)
   };
   document.addEventListener("click", e => {
