@@ -17,7 +17,11 @@ export class TableView {
   private execId: number | null = null;
   private menu: HTMLElement | null = null;
   /** Glisser des lignes par leur numéro : lignes prises, point de départ, destination. */
-  private drag: { rows: number[]; x: number; y: number; active: boolean; target: number; collapse: number | null } | null = null;
+  private drag: {
+    /** move : déplacer des lignes ; select : étendre la sélection ; cell : parti d'une case, pas encore sorti de sa ligne. */
+    mode: "move" | "select" | "cell"; from: number;
+    rows: number[]; x: number; y: number; active: boolean; target: number; collapse: number | null;
+  } | null = null;
 
   constructor(host: HTMLElement, store: Store) {
     this.store = store;
@@ -36,9 +40,9 @@ export class TableView {
     this.body.addEventListener("copy", e => this.copy(e, false));
     this.body.addEventListener("cut", e => this.copy(e, true));
     this.body.addEventListener("pointerdown", e => this.press(e));
-    this.body.addEventListener("pointermove", e => this.dragMove(e));
-    this.body.addEventListener("pointerup", () => this.release(true));
-    this.body.addEventListener("pointercancel", () => this.release(false));
+    addEventListener("pointermove", e => this.dragMove(e));
+    addEventListener("pointerup", () => this.release(true));
+    addEventListener("pointercancel", () => this.release(false));
     this.body.addEventListener("click", e => {
       const at = this.locate(e.target);
       if (at && (e.target as HTMLElement).classList.contains("plus")) this.insert(at.row + 1);
@@ -72,7 +76,7 @@ export class TableView {
     el.dataset.id = String(id);
     const num = document.createElement("span");
     num.className = "num";
-    num.title = "Clic : sélectionner (Maj : plage, Ctrl : ajouter) · glisser : déplacer · double-clic : point d'arrêt (F9)";
+    num.title = "Clic ou glisser : sélectionner (Maj : plage, Ctrl : ajouter) · glisser une ligne sélectionnée : déplacer · double-clic : point d'arrêt (F9)";
     num.tabIndex = -1;
     const plus = document.createElement("button");
     plus.className = "plus";
@@ -193,17 +197,36 @@ export class TableView {
 
   private press(e: PointerEvent): void {
     const el = e.target as HTMLElement;
-    if (e.button !== 0 || !el.classList.contains("num")) return;
+    if (e.button !== 0) return;
     const at = this.locate(el);
+    if (!el.classList.contains("num")) {
+      if (el.closest("button")) return;
+      // Clic dans la zone vide ou au bord d'une ligne : on quitte la sélection.
+      if (!at || !el.closest("input")) { this.store.clearSelection(); return; }
+      // Depuis une case : tirer vers une autre ligne sélectionne les lignes traversées.
+      this.drag = { mode: "cell", from: at.row, rows: [], x: e.clientX, y: e.clientY, active: false, target: -1, collapse: null };
+      return;
+    }
     if (!at) return;
     e.preventDefault();
     this.focusNum(at.row);
     if (e.shiftKey) { this.store.selectRange(at.row); return; }
     if (e.ctrlKey || e.metaKey) { this.store.toggleSelect(at.row); return; }
-    const inGroup = this.store.selection.has(this.store.rows[at.row]!.id) && this.store.selection.size > 1;
-    if (!inGroup) this.store.selectOnly(at.row);
-    this.drag = { rows: this.store.selectedIndices(), x: e.clientX, y: e.clientY, active: false, target: -1, collapse: inGroup ? at.row : null };
+    const picked = this.store.selection.has(this.store.rows[at.row]!.id);
+    // Sur une ligne déjà sélectionnée : on déplace le bloc ; sinon tirer sélectionne une plage.
+    if (!picked) this.store.selectOnly(at.row);
+    this.drag = {
+      mode: picked ? "move" : "select", from: at.row, rows: this.store.selectedIndices(), x: e.clientX, y: e.clientY,
+      active: false, target: -1, collapse: picked && this.store.selection.size > 1 ? at.row : null
+    };
     el.setPointerCapture(e.pointerId);
+  }
+
+  /** Ligne sous la hauteur `y` (la première ou la dernière au-delà des bords). */
+  private rowAt(y: number): number {
+    const rows = this.store.rows;
+    for (let i = 0; i < rows.length; i++) if (y < this.views.get(rows[i]!.id)!.el.getBoundingClientRect().bottom) return i;
+    return rows.length - 1;
   }
 
   private dropIndex(y: number): number {
@@ -225,12 +248,22 @@ export class TableView {
 
   private dragMove(e: PointerEvent): void {
     const d = this.drag;
-    if (!d || (!d.active && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5)) return;
-    d.active = true;
-    this.body.classList.add("dragging");
+    if (!d) return;
+    if (!d.active) {
+      if (d.mode === "cell") {
+        if (this.rowAt(e.clientY) === d.from) return;
+        d.mode = "select";
+        getSelection()?.removeAllRanges();
+        this.focusNum(d.from);
+        this.store.selectOnly(d.from);
+      } else if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return;
+      d.active = true;
+      this.body.classList.add("dragging");
+    }
     const box = this.body.getBoundingClientRect();
     if (e.clientY < box.top + 24) this.body.scrollTop -= 14;
     else if (e.clientY > box.bottom - 24) this.body.scrollTop += 14;
+    if (d.mode === "select") { this.store.selectRange(this.rowAt(e.clientY)); return; }
     d.target = this.dropIndex(e.clientY);
     this.showDrop(d.target);
   }
@@ -242,7 +275,7 @@ export class TableView {
     this.showDrop(-1);
     if (!d) return;
     if (!d.active) { if (d.collapse !== null && drop) this.store.selectOnly(d.collapse); return; }
-    if (!drop || d.target < 0) return;
+    if (d.mode !== "move" || !drop || d.target < 0) return;
     const at = this.store.moveTo(d.rows, d.target);
     if (at !== null) this.focusNum(at);
   }
