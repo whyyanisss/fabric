@@ -1,7 +1,7 @@
 {
   "id": "spec",
   "name": "SPEC",
-  "version": "0.20.0",
+  "version": "1.0.1",
   "description": "Éditeur graphique de documentation technique : pages, blocs, machines à états, connexions, tableaux, chronogrammes, import Verilog, export PDF / SVG / PNG.",
   "color": "#6D28D9",
   "icon": "icon.svg",

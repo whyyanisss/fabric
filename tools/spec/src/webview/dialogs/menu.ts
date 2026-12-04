@@ -13,16 +13,64 @@ export interface MenuItem {
   keywords?: string;
   danger?: boolean;
   disabled?: boolean;
+  /** Sous-menu : ouvert au survol ou au clic (run est alors ignoré). */
+  items?: (MenuItem | "-")[];
   run(): void;
 }
 
 let open: HTMLElement | null = null;
+let child: HTMLElement | null = null;
+
+function closeChild(): void {
+  child?.remove();
+  child = null;
+}
 
 export function closeMenu(): boolean {
   if (!open) return false;
+  closeChild();
   open.remove();
   open = null;
   return true;
+}
+
+/** Remplit un menu (principal ou sous-menu) avec ses entrées. */
+function fill(m: HTMLElement, items: (MenuItem | "-")[], sub: boolean): void {
+  for (const it of items) {
+    if (it === "-") { m.append(document.createElement("hr")); continue; }
+    const b = document.createElement("button");
+    b.setAttribute("role", "menuitem");
+    b.disabled = !!it.disabled || (!!it.items && !it.items.some(x => x !== "-" && !x.disabled));
+    if (it.danger) b.classList.add("danger");
+    if (it.checked) b.classList.add("checked");
+    b.innerHTML = `${it.icon ? `<i class="mi">${it.icon}</i>` : ""}<span></span>${it.items ? `<kbd>▸</kbd>` : it.hint ? `<kbd></kbd>` : ""}`;
+    b.querySelector("span")!.textContent = it.label;
+    if (it.hint && !it.items) b.querySelector("kbd")!.textContent = it.hint;
+    if (it.items) {
+      const show = () => {
+        if (child?.dataset.of === it.label) return;
+        closeChild();
+        const c = document.createElement("div");
+        c.className = "ctxmenu sub";
+        c.dataset.of = it.label;
+        c.setAttribute("role", "menu");
+        fill(c, it.items!, true);
+        document.body.append(c);
+        const r = b.getBoundingClientRect(), cr = c.getBoundingClientRect();
+        const left = r.right + cr.width + 4 <= innerWidth ? r.right - 2 : r.left - cr.width + 2;
+        c.style.left = `${Math.max(4, left)}px`;
+        c.style.top = `${Math.max(4, Math.min(r.top - 4, innerHeight - cr.height - 4))}px`;
+        child = c;
+      };
+      b.addEventListener("pointerenter", show);
+      b.addEventListener("click", () => { show(); (child?.querySelector("button:not(:disabled)") as HTMLElement | null)?.focus(); });
+    } else {
+      if (!sub) b.addEventListener("pointerenter", closeChild);
+      b.addEventListener("click", () => { closeMenu(); it.run(); });
+    }
+    b.dataset.find = fold(`${it.label} ${it.keywords ?? ""} ${it.hint ?? ""}`);
+    m.append(b);
+  }
 }
 
 /** Sans accents ni casse : « memoire » trouve « Mémoire ». */
@@ -39,20 +87,7 @@ export function showMenu(x: number, y: number, items: (MenuItem | "-")[], opts: 
     input = Object.assign(document.createElement("input"), { type: "search", placeholder: opts.search, className: "msearch", spellcheck: false });
     m.append(input);
   }
-  for (const it of items) {
-    if (it === "-") { m.append(Object.assign(document.createElement("hr"), {})); continue; }
-    const b = document.createElement("button");
-    b.setAttribute("role", "menuitem");
-    b.disabled = !!it.disabled;
-    if (it.danger) b.classList.add("danger");
-    if (it.checked) b.classList.add("checked");
-    b.innerHTML = `${it.icon ? `<i class="mi">${it.icon}</i>` : ""}<span></span>${it.hint ? `<kbd></kbd>` : ""}`;
-    b.querySelector("span")!.textContent = it.label;
-    if (it.hint) b.querySelector("kbd")!.textContent = it.hint;
-    b.addEventListener("click", () => { closeMenu(); it.run(); });
-    b.dataset.find = fold(`${it.label} ${it.keywords ?? ""} ${it.hint ?? ""}`);
-    m.append(b);
-  }
+  fill(m, items, false);
   input?.addEventListener("input", () => {
     const words = fold(input!.value).split(/\s+/).filter(Boolean);
     for (const el of m.children) {
@@ -73,12 +108,13 @@ export function showMenu(x: number, y: number, items: (MenuItem | "-")[], opts: 
   ((input ?? m.querySelector("button:not(:disabled)")) as HTMLElement | null)?.focus();
 }
 
-addEventListener("pointerdown", e => { if (open && !open.contains(e.target as Node)) closeMenu(); }, true);
+addEventListener("pointerdown", e => { if (open && !open.contains(e.target as Node) && !child?.contains(e.target as Node)) closeMenu(); }, true);
 addEventListener("keydown", e => {
   if (!open) return;
   if (e.key === "Escape") { closeMenu(); e.stopPropagation(); e.preventDefault(); return; }
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    const btns = [...open.querySelectorAll<HTMLButtonElement>("button:not(:disabled):not([hidden])")];
+    const host = child?.contains(document.activeElement) ? child : open;
+    const btns = [...host.querySelectorAll<HTMLButtonElement>("button:not(:disabled):not([hidden])")];
     const i = btns.indexOf(document.activeElement as HTMLButtonElement);
     btns[(i + (e.key === "ArrowDown" ? 1 : btns.length - 1)) % btns.length]?.focus();
     e.preventDefault();

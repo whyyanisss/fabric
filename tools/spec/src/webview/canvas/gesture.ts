@@ -20,6 +20,14 @@ export interface InteractContext {
   math(): Promise<(o: SpecObject) => void>;
   /** Modifie un chronogramme (J16) : plage de cycles choisie, signaux, cycles. */
   timingEdit(id: Id, e: TimingEdit): void;
+  /** « + » d'un côté d'un bloc sélectionné : un port de plus, à nommer aussitôt. */
+  addPort(id: Id, side: "left" | "right" | "top" | "bottom"): void;
+  /** Après un déplacement d'objets (même étape d'annulation) : leurs ports reliés s'alignent sur leurs fils. */
+  afterMove(d: SpecDocument, ids: Id[]): void;
+  /** Style par défaut de son genre appliqué à un objet qu'on crée (renvoie l'objet). */
+  withDefaults(o: SpecObject): SpecObject;
+  /** Champs de bits : nommer sur place les bits a..b (petit champ de saisie posé sur la case). */
+  editBitfield(id: Id, a: number, b: number, seed?: string): void;
   doc(): SpecDocument | null;
   fonts(): FontSet | null;
   editable(): boolean;
@@ -41,11 +49,15 @@ export const HANDLE_PX = 8;
 export const ROT_OFFSET_PX = 22;
 export const SVG_NS = "http://www.w3.org/2000/svg";
 
-export type HandleId = Handle | "rot" | "p1" | "p2" | "cfrom" | "cto" | "bend" | "lab" | "c1" | "c2" | `wp:${number}` | `mid:${number}` | "addrow" | "addcol" | "taddcyc" | "taddsig" | `seg:${number}` | `col:${number}`;
+export type HandleId = Handle | "rot" | "p1" | "p2" | "cfrom" | "cto" | "bend" | "lab" | "c1" | "c2" | `wp:${number}` | `mid:${number}` | "addrow" | "addcol" | "taddcyc" | "taddsig" | "bfadd" | `bfe:${number}` | `addport:${string}` | `seg:${number}` | `col:${number}`;
 export type Pt = { x: number; y: number };
 
 export type Gesture =
   | { kind: "tsel"; pageId: Id; id: Id }
+  /** Glisser sur les bits de champs de bits sélectionnés : plage de bits. */
+  | { kind: "bsel"; pageId: Id; id: Id; moved: boolean }
+  /** Frontière entre deux champs (bits k et k-1) déplacée vers n. */
+  | { kind: "bfedge"; pageId: Id; id: Id; k: number; n: number }
   /** Glisser dans un tableau sélectionné : plage de cases. */
   | { kind: "csel"; pageId: Id; id: Id }
   | { kind: "label"; pageId: Id; id: Id }
@@ -62,6 +74,8 @@ export type Gesture =
   | { kind: "create"; pageId: Id; tool: Tool; x0: number; y0: number; x1: number; y1: number; moved: boolean; shift: boolean }
   /** Tracé d'un fil depuis un port, un bord ou un point libre. */
   | { kind: "wire"; pageId: Id; from: Attach; to: Attach | null; cx0: number; cy0: number; moved: boolean }
+  /** Alt+glisser un port : il coulisse le long de son côté (v : position choisie, null tant qu'il n'a pas bougé). */
+  | { kind: "portmove"; pageId: Id; id: Id; port: string; v: number | null; side: "left" | "right" | "top" | "bottom" | null }
   /** Ré-accrochage d'une extrémité d'une connexion. */
   | { kind: "rewire"; pageId: Id; id: Id; which: "from" | "to"; to: Attach | null }
   /** Déplacement d'un segment intérieur d'un fil orthogonal. */

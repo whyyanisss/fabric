@@ -5,6 +5,7 @@ import { PT_MM } from "../text/styles.ts";
 import { HEAD_KINDS, dashPattern, headLength, headPaths, headTrim, type Dash, type Head, type ScenePath } from "../shapes/shapes.ts";
 import { blockProps, portPlaces, type Side } from "../blocks/blocks.ts";
 import { arcPoints, circleOf, loopPoints, onCircle } from "../fsm/fsm.ts";
+import { bitfieldProps, cellEdges } from "../bitfield/bitfield.ts";
 import { relayoutStateOutputs } from "../fsm/outputs.ts";
 
 /**
@@ -60,6 +61,11 @@ export interface ConnectorProps {
   ctrl?: [[number, number], [number, number]];
   /** Angles d'un tracé brisé (comme draw.io) : vifs (défaut), arrondis, ou lissés (courbe passant par les coudes). */
   corners?: "round" | "smooth";
+  /**
+   * Décalages (calculés, mm) de la largeur de bus et de l'étiquette, pour qu'elles ne chevauchent ni un nom de port,
+   * ni un autre texte, ni un objet (voir declutter.ts). Absents : position normale.
+   */
+  nudge?: { bus?: [number, number]; label?: [number, number] };
 }
 
 export interface ConnectorStyle {
@@ -130,7 +136,9 @@ export function resolveEnd(get: (id: Id) => SpecObject | undefined, e: End): End
     if (!pl) return null;
     return { ...local(o, pl.x, pl.y), ...turn(o, pl.nx, pl.ny) };
   }
-  const { u, v } = anchorLocal(o, e.anchor.side, e.anchor.t);
+  let { u, v } = anchorLocal(o, e.anchor.side, e.anchor.t);
+  // Champs de bits : en haut et en bas, le fil touche les cases (les indices sont dans la boîte).
+  if (o.type === "bitfield" && (e.anchor.side === "top" || e.anchor.side === "bottom")) v = cellEdges(bitfieldProps(o))[e.anchor.side];
   const [nx, ny] = NORMAL[e.anchor.side] ?? [0, 0];
   return { ...local(o, u, v), ...turn(o, nx, ny) };
 }
@@ -485,6 +493,8 @@ export function shiftConnector(o: SpecObject, dx: number, dy: number): void {
 const f = (n: number) => +n.toFixed(3);
 const LABEL_FONT: FontKey = "mono-regular";
 const LABEL_SIZE = 7 * PT_MM;
+/** Demi-longueur de la barre de condition d'une transition (mm). */
+const TICK = 1.6;
 
 /** Point et direction à la fraction t de la longueur d'une polyligne. */
 /** Tracé d'une connexion dans le repère de la page (courbe échantillonnée). */
@@ -570,20 +580,28 @@ export function connectorScene(o: SpecObject, fonts: FontSet): { paths: ScenePat
   const line = curved ? bezier(pts) : pts;
   const m = fonts[LABEL_FONT], adv = (t: string, size: number) => (m.advance(t) / m.unitsPerEm) * size;
   const ascent = (m.ascent / m.unitsPerEm) * LABEL_SIZE, descent = (m.descent / m.unitsPerEm) * LABEL_SIZE;
-  // Notation de bus : petite barre oblique et largeur, au milieu du plus long segment (lisible, et deux fils qui
-  // partent du même port ne superposent pas leurs marques).
+  // Notation de bus : petite barre oblique et largeur, loin des ports (dont les noms sont écrits près du fil) : au
+  // milieu du plus long tronçon INTÉRIEUR (qui ne touche aucun bout), sinon sur le plus long tronçon. Deux fils qui
+  // partent du même port ne superposent pas leurs marques.
   if (c.bus && c.bus > 1) {
-    let i = 1, best = -1;
-    for (let j = 1; j < line.length; j++) { const l = Math.hypot(line[j]!.x - line[j - 1]!.x, line[j]!.y - line[j - 1]!.y); if (l > best) { best = l; i = j; } }
+    const len = (j: number) => Math.hypot(line[j]!.x - line[j - 1]!.x, line[j]!.y - line[j - 1]!.y);
+    let i = 1, best = -1, inner = false;
+    if (!curved) for (let j = 2; j < line.length - 1; j++) if (len(j) >= 4 && len(j) > best) { best = len(j); i = j; inner = true; }
+    if (!inner) for (let j = 1; j < line.length; j++) if (len(j) > best) { best = len(j); i = j; }
     const a = line[i - 1]!, b = line[i]!, l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    const ux = (b.x - a.x) / l, uy = (b.y - a.y) / l, at = l * 0.3; // l’étiquette, elle, est au milieu
+    // Tronçon touchant un port : à 40 % de sa longueur depuis le départ (l'étiquette du fil est au milieu) mais à 5 mm
+    // au moins de chaque bout, là où sont les noms des ports.
+    const ux = (b.x - a.x) / l, uy = (b.y - a.y) / l, at = inner ? l / 2 : Math.min(Math.max(l * 0.4, Math.min(5, l / 2)), Math.max(l / 2, l - 5));
     const cx = a.x + ux * at, cy = a.y + uy * at, k = 1.3;
     // Barre à 60° de l'axe du fil.
     const sx = (ux * 0.5 - uy * 0.866) * k, sy = (uy * 0.5 + ux * 0.866) * k;
     paths.push(base(`M${f(cx - sx)} ${f(cy - sy)}L${f(cx + sx)} ${f(cy + sy)}`, { dash: null }));
-    const t = String(c.bus), size = LABEL_SIZE * 0.8;
+    // Largeur écrite du côté opposé aux noms des ports (ceux-ci sont au-dessus d'un fil horizontal, à droite d'un fil
+    // vertical) : dessous, ou à gauche. Le nombre ne chevauche jamais le nom du port d'où part le fil.
+    const t = String(c.bus), size = LABEL_SIZE * 0.8, cap = (m.ascent / m.unitsPerEm) * size * 0.72;
     const horizontal = Math.abs(ux) >= Math.abs(uy);
-    fragments.push({ text: t, font: LABEL_FONT, size, color: s.textColor, x: horizontal ? cx - adv(t, size) / 2 : cx + 1.2, y: horizontal ? cy - 1.6 : cy + 0.9 });
+    const [bx, bY] = c.nudge?.bus ?? [0, 0];
+    fragments.push({ text: t, font: LABEL_FONT, size, color: s.textColor, x: (horizontal ? cx - adv(t, size) / 2 : cx - 1.2 - adv(t, size)) + bx, y: (horizontal ? cy + 1.3 + cap : cy + cap / 2) + bY, role: "bus" });
   }
   // Arc courbé ou boucle : l'étiquette se place À CÔTÉ de la courbe, du côté extérieur (deux transitions
   // opposées ont ainsi leurs étiquettes de part et d'autre, sans se chevaucher).
@@ -595,18 +613,33 @@ export function connectorScene(o: SpecObject, fonts: FontSet): { paths: ScenePat
     const A = pts[0]!, B = pts[3]!, l = Math.hypot(B.x - A.x, B.y - A.y) || 1, k = Math.sign(c.bend);
     return { x: (-(B.y - A.y) / l) * k, y: ((B.x - A.x) / l) * k };
   })();
-  if (c.label && outward) {
+  // Transition à condition : petite barre en travers de la flèche, condition (et « / action ») écrite au bout de la
+  // barre, du côté extérieur de l'arc (convention de l'utilisateur).
+  const [lx, ly] = c.nudge?.label ?? [0, 0];
+  const cond = c.label && c.route === "arc" && "angle" in c.from && "angle" in c.to && pts.length === 4 ? c.label.split(" / ")[0]!.trim() : "";
+  if (cond) {
+    const at = along(line, c.labelT ?? 0.5), nx = -at.dy, ny = at.dx, tw = adv(c.label!.trim(), LABEL_SIZE);
+    // Côté du texte : l'extérieur de l'arc (ou de la boucle) ; flèche droite : vers le haut, sinon vers la droite.
+    let ox = outward?.x ?? nx, oy = outward?.y ?? ny;
+    if (!outward && (oy > 1e-6 || (Math.abs(oy) <= 1e-6 && ox < 0))) { ox = -ox; oy = -oy; }
+    const proj = ox * nx + oy * ny, sx = proj >= 0 ? nx : -nx, sy = proj >= 0 ? ny : -ny;
+    paths.push(base(`M${f(at.x - sx * TICK)} ${f(at.y - sy * TICK)}L${f(at.x + sx * TICK)} ${f(at.y + sy * TICK)}`, { dash: null }));
+    const px = at.x + sx * (TICK + 0.7), py = at.y + sy * (TICK + 0.7);
+    const x = sx > 0.3 ? px : sx < -0.3 ? px - tw : px - tw / 2;
+    const by = sy > 0.3 ? py + ascent : sy < -0.3 ? py - descent : py + (ascent - descent) / 2;
+    fragments.push({ text: c.label!.trim(), font: LABEL_FONT, size: LABEL_SIZE, color: s.textColor, x: x + lx, y: by + ly, role: "label" });
+  } else if (c.label && outward) {
     const at = along(line, c.labelT ?? 0.5), tw = adv(c.label, LABEL_SIZE), gap = 1.2;
     let x: number, by: number;
     if (Math.abs(outward.x) >= Math.abs(outward.y)) { x = outward.x > 0 ? at.x + gap : at.x - gap - tw; by = at.y + (ascent - descent) / 2; }
     else { x = at.x - tw / 2; by = outward.y > 0 ? at.y + gap + ascent : at.y - gap - descent; }
-    fragments.push({ text: c.label, font: LABEL_FONT, size: LABEL_SIZE, color: s.textColor, x, y: by });
+    fragments.push({ text: c.label, font: LABEL_FONT, size: LABEL_SIZE, color: s.textColor, x: x + lx, y: by + ly, role: "label" });
   } else if (c.label) {
     const at = along(line, c.labelT ?? 0.5), tw = adv(c.label, LABEL_SIZE), pad = 0.6;
-    const x = at.x - tw / 2, by = at.y + (ascent - descent) / 2;
+    const x = at.x - tw / 2 + lx, by = at.y + (ascent - descent) / 2 + ly;
     // Fond blanc qui coupe le trait sous l'étiquette (convention de la conception).
     paths.push({ d: `M${f(x - pad)} ${f(by - ascent - pad / 2)}L${f(x + tw + pad)} ${f(by - ascent - pad / 2)}L${f(x + tw + pad)} ${f(by + descent + pad / 2)}L${f(x - pad)} ${f(by + descent + pad / 2)}Z`, fill: "#FFFFFF", fillOpacity: 1, stroke: null, width: 0, dash: null, cap: "butt", opacity: 1 });
-    fragments.push({ text: c.label, font: LABEL_FONT, size: LABEL_SIZE, color: s.textColor, x, y: by });
+    fragments.push({ text: c.label, font: LABEL_FONT, size: LABEL_SIZE, color: s.textColor, x, y: by, role: "label" });
   }
   return { paths, fragments };
 }
@@ -688,6 +721,8 @@ export function validateConnector(o: { props: Record<string, unknown>; style: Re
   if (p.label !== undefined && typeof p.label !== "string") e.push(`${path}.props.label : texte attendu`);
   if (p.labelT !== undefined && (typeof p.labelT !== "number" || p.labelT < 0 || p.labelT > 1)) e.push(`${path}.props.labelT : nombre entre 0 et 1 attendu`);
   if (p.bus !== undefined && !Number.isInteger(p.bus)) e.push(`${path}.props.bus : entier attendu`);
+  const nd = p.nudge as Record<string, unknown> | undefined, pair = (v: unknown) => Array.isArray(v) && v.length === 2 && v.every(n => typeof n === "number" && Number.isFinite(n));
+  if (nd !== undefined && (typeof nd !== "object" || nd === null || Object.entries(nd).some(([k, v]) => !["bus", "label"].includes(k) || !pair(v)))) e.push(`${path}.props.nudge : { bus?, label? } de couples de nombres attendu`);
   for (const k of ["stroke", "textColor"]) { const v = o.style[k]; if (v !== undefined && !COLOR.test(String(v))) e.push(`${path}.style.${k} : couleur #rrggbb attendue`); }
   const sw = o.style.strokeWidth;
   if (sw !== undefined && (typeof sw !== "number" || sw <= 0 || sw > 20)) e.push(`${path}.style.strokeWidth : nombre attendu`);

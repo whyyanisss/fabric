@@ -1,4 +1,4 @@
-# Machines à états : conventions et outils (0.19 – 0.20)
+# Machines à états : conventions et outils (0.19 – 0.20.1)
 
 ## Conventions de dessin
 
@@ -12,6 +12,10 @@
   transitions qui passent près de la bulle et des états voisins (diagonales d'abord à dégagement égal). Le choix suit
   les déplacements. Il est enregistré dans l'état (`props.outAuto`), donc l'écran et les exports PDF, SVG et PNG
   donnent le même dessin. Un côté choisi à la main (`outAt`) l'emporte toujours.
+- **Transitions** (0.20.1) : une condition est signalée par une **petite barre en travers de la flèche**, à
+  l'endroit de l'étiquette, et la condition est écrite au bout de la barre, du côté extérieur de l'arc. Une action
+  s'écrit après la condition (`go / ack`). Une transition sans condition n'a pas de barre : seule son action
+  éventuelle est notée (`/ ack`). La barre se déplace avec l'étiquette (poignée losange).
 
 ## Section « Machine » du panneau
 

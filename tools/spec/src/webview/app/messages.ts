@@ -7,6 +7,8 @@ import { applyFonts, onFontList } from "../features/docFonts.ts";
 import { onAssetData, onAssetSaved } from "../features/images.ts";
 import { closeEditor, editor } from "../features/text.ts";
 import { onVerilogFile, sourceTexts } from "../features/verilog.ts";
+import { redo, undo } from "../features/objects.ts";
+import { setDefaults } from "../features/defaults.ts";
 
 /** Messages de l'hôte. */
 
@@ -27,6 +29,15 @@ export function install(): void {
       return;
     }
     if (m?.type === "fonts") { void applyFonts(m); return; }
+    if (m?.type === "defaults") { setDefaults(m.defaults); props.render(true); return; }
+    if (m?.type === "undo" || m?.type === "redo") {
+      // Ctrl+Z / Ctrl+Y relayés par VS Code. Dans un champ du panneau : annulation du champ ; dans l'éditeur de
+      // texte riche : déjà traitée par lui (son propre historique) ; sinon : historique du document.
+      const a = document.activeElement;
+      if (a?.matches("input,textarea")) document.execCommand(m.type);
+      else if (!editor && !a?.closest("[contenteditable]")) { if (m.type === "undo") undo(); else redo(); }
+      return;
+    }
     if (m?.type === "verilogFile") { onVerilogFile(m.file, m.text); return; }
     if (m?.type === "mathCode") { onMathCode(m.code); return; }
     if (m?.type === "assetSaved") { void onAssetSaved(m); return; }

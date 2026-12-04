@@ -87,7 +87,7 @@ export function updateToolButtons(): void {
   $("#tool-connector").setAttribute("aria-pressed", String(sel.tool === "connector"));
   $("#tool-state").setAttribute("aria-pressed", String(sel.tool === "state"));
   document.body.classList.toggle("show-ports", sel.tool === "connector");
-  $("#tool-insert").setAttribute("aria-pressed", String(/^(table:|caption:|toc:)/.test(sel.tool) || ["code", "math", "timing"].includes(sel.tool)));
+  $("#tool-insert").setAttribute("aria-pressed", String(/^(table:|caption:|toc:)/.test(sel.tool) || ["code", "math", "timing", "bitfield"].includes(sel.tool)));
   const shape = sel.tool.startsWith("shape:") ? presetById(sel.tool.slice(6)) : undefined;
   if (shape) lastShape = shape;
   const b = $("#tool-shape");

@@ -38,12 +38,13 @@ export function insertMenuItems(c: DocMenuContext): (MenuItem | "-")[] {
     { label: "Tableau…", hint: "G", checked: c.tool.startsWith("table:"), run: () => c.tables() },
     { label: "Image…", hint: "PNG, JPEG, SVG", run: () => c.image() },
     { label: "Chronogramme", hint: "W", checked: c.tool === "timing", run: () => c.timing() },
+    { label: "Champs de bits", hint: "F", checked: c.tool === "bitfield", run: () => c.setTool(c.tool === "bitfield" ? "select" : "bitfield", "Champs de bits : clic sur la page") },
     { label: "Bloc de code", hint: "K", checked: c.tool === "code", run: () => c.setTool(c.tool === "code" ? "select" : "code", "Code : clic sur la page") },
     { label: "Formule TeX", hint: "M", checked: c.tool === "math", run: () => c.setTool(c.tool === "math" ? "select" : "math", "Formule : clic sur la page") },
     "-",
     caption("figure"), caption("table"), caption("equation"), "-",
     toc("headings"), toc("figures"), toc("tables"), "-",
-    ...FIELDS.map(([k, l]): MenuItem => ({ label: `Champ : ${l}`, hint: `{{${k}}}`, disabled: !c.editing, run: () => c.insertField(k) }))
+    { label: "Champ", run: () => {}, items: [...FIELDS, ...Object.keys(c.doc?.meta.fields ?? {}).map((k): [string, string] => [k, `« ${k} »`])].map(([k, l]): MenuItem => ({ label: l, hint: `{{${k}}}`, run: () => c.insertField(k) })) }
   ];
 }
 
@@ -91,7 +92,9 @@ export function tocSection(o: SpecObject | null, dis: string): string {
   if (!o || o.type !== "toc") return "";
   const t = tocProps(o);
   return `<section><h5>Sommaire <span>${t.entries?.length ?? 0} entrée${(t.entries?.length ?? 0) > 1 ? "s" : ""}</span></h5>
-    <label><span class="pp-desc">Contenu</span> <select data-toc="kind"${dis}>${(["headings", "figures", "tables"] as TocKind[]).map(k => `<option value="${k}"${k === t.kind ? " selected" : ""}>${TOC_LABEL[k]}</option>`).join("")}</select></label>
-    <p class="pp-desc">Mis à jour automatiquement.</p>
+    <label class="pp-line"><span>Contenu</span><select data-toc="kind"${dis}>${(["headings", "figures", "tables"] as TocKind[]).map(k => `<option value="${k}"${k === t.kind ? " selected" : ""}>${TOC_LABEL[k]}</option>`).join("")}</select></label>
+    ${t.kind === "headings" ? `<label class="pp-line"><span>Titres</span><select data-toc="depth"${dis}>${[[1, "niveau 1"], [2, "niveaux 1 et 2"], [3, "niveaux 1 à 3"]].map(([v, l]) => `<option value="${v}"${v === (t.depth ?? 2) ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label class="pp-chk2"><input type="checkbox" data-toc="numbered"${t.numbered ? " checked" : ""}${dis}> Numéroter les titres (1, 1.1, 1.1.1)</label>` : ""}
+    <p class="pp-desc">Mis à jour automatiquement, à partir des titres (Titre 1, 2, 3) des zones de texte.</p>
   </section>`;
 }

@@ -1,4 +1,5 @@
 import { deleteObjects, duplicateObjects, groupObjects, moveObjects, newId, setBox, setLocked, type SpecObject } from "../../core/model/index.ts";
+import { editPrimaryInline } from "./primaryEdit.ts";
 import { layoutTextObject } from "../../core/scene/scene.ts";
 import { union } from "../../core/geometry/geometry.ts";
 import { boxOf } from "../../core/model/objectOps.ts";
@@ -80,7 +81,9 @@ export function editableText(): SpecObject | null {
 
 export function editSelection(): void {
   const objs = sel.selectedObjects();
-  if (objs.length === 1 && ["block", "connector", "state", "math", "caption", "timing"].includes(objs[0]!.type)) { props.focusTitle(); return; }
+  // Règle unique : le texte principal s'édite sur place (fil, état, bloc, légende, formule, case de barre de bits).
+  if (objs.length === 1 && editPrimaryInline(objs[0]!)) return;
+  if (objs.length === 1 && objs[0]!.type === "timing") { props.focusTitle(); return; } // chronogramme : texte des signaux
   if (objs.length === 1 && objs[0]!.type === "code") { editCode(objs[0]!.id); return; }
   if (objs.length === 1 && objs[0]!.type === "table") {
     const c = sel.cell?.id === objs[0]!.id ? sel.cell : { r1: 0, c1: 0 };

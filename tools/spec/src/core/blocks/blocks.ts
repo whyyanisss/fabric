@@ -40,7 +40,17 @@ export interface Port {
   side: Side;
   /** Entrée d'horloge : triangle ▷ sur le bord. */
   clock?: boolean;
+  /** Sortie d'un bloc d'extraction de bits : plage [haut, bas] prise dans l'entrée. */
+  bits?: [number, number];
+  /**
+   * Position choisie le long de son côté (mm depuis le haut, ou depuis la gauche pour les côtés haut et bas), au lieu
+   * de la répartition automatique : port déplacé à la main ou aligné sur le port d'en face pour un fil droit.
+   */
+  at?: number;
 }
+
+/** Couleurs des sorties d'un bloc d'extraction (panneau et marqueurs des ports), dans l'ordre des sorties. */
+export const SLICE_COLORS = ["#3B82F6", "#22C55E", "#F59E0B", "#A855F7", "#EC4899", "#14B8A6", "#EF4444", "#84CC16"];
 
 export interface BlockProps {
   title: string;
@@ -193,6 +203,12 @@ function symmetric(n: number, len: number): number[] {
   return Array.from({ length: n }, (_, i) => snapNear(len / 2 + (i - (n - 1) / 2) * s));
 }
 
+/** Longueur requise par deux côtés opposés d'un bloc compact : celle du plus exigeant (un côté pair veut 2 pas). */
+function sideNeed(p: BlockProps, a: Side, b: Side): number {
+  const na = portsOn(p, a).length, nb = portsOn(p, b).length;
+  return Math.max(na ? symmetricLen(na) : 0, nb ? symmetricLen(nb) : 0);
+}
+
 /** Longueur minimale d'un côté compact portant n ports (multiple de 2 pas). */
 function symmetricLen(n: number): number {
   const need = n % 2 === 0 ? n * 2 * PITCH : (n - 1) * PITCH + 2 * PITCH;
@@ -240,6 +256,27 @@ function even(n: number, lo: number, hi: number, nMax = n): number[] {
 }
 
 /**
+ * n ports sur [lo, hi], sur la grille de 5 mm, répartis régulièrement : écart multiple du pas le plus proche de la
+ * répartition idéale ((hi − lo) / (n + 1)), groupe centré (exactement si la grille le permet, sinon à un demi-pas
+ * près), au moins un pas de marge aux deux bouts. null si le côté est trop court.
+ */
+function gridEven(n: number, lo: number, hi: number): number[] | null {
+  const G = (hi - lo) / (n + 1), c = (lo + hi) / 2;
+  const gmax = n > 1 ? Math.floor((hi - lo - 2 * PITCH) / (n - 1) / PITCH + 1e-9) * PITCH : PITCH;
+  let best: number[] | null = null, bestD = Infinity;
+  for (let g = PITCH; g <= Math.max(PITCH, gmax) + 1e-9; g += PITCH) {
+    const start = c - ((n - 1) * g) / 2;
+    for (const s of [Math.floor(start / PITCH + 1e-9) * PITCH, Math.ceil(start / PITCH - 1e-9) * PITCH]) {
+      if (s < lo + PITCH - 1e-6 || s + (n - 1) * g > hi - PITCH + 1e-6) continue;
+      // Écart proche de l'idéal et groupe centré comptent autant.
+      const d = Math.abs(g - G) + Math.abs(s - start);
+      if (d < bestD - 1e-9) { bestD = d; best = Array.from({ length: n }, (_, i) => s + i * g); }
+    }
+  }
+  return best;
+}
+
+/**
  * Positions sur un côté [lo, hi] : celles du pas de 5 mm si elles tiennent (distinctes, dans le côté), sinon
  * réparties régulièrement.
  */
@@ -260,30 +297,57 @@ export function portPlaces(o: { w: number; h: number; props: Record<string, unkn
   // Les côtés opposés choisissent le même mode (grille ou réparti) d'après le plus chargé des deux : une sortie
   // unique reste ainsi en face du milieu de ses entrées.
   const nLR = Math.max(portsOn(p, "left").length, portsOn(p, "right").length), nTB = Math.max(portsOn(p, "top").length, portsOn(p, "bottom").length);
+  const needLR = sideNeed(p, "left", "right"), needTB = sideNeed(p, "top", "bottom");
+  // Bloc détaillé : grille de 5 mm pour les deux côtés opposés seulement si chacun y tient (sinon les deux sont
+  // répartis librement) ; ainsi une sortie unique reste en face du milieu de ses entrées.
+  const bodyLo = fr.top + fr.header, bodyHi = h - fr.bottom;
+  const onGrid = (a: Side, b: Side, lo: number, hi: number) => [a, b].every(s => { const n = portsOn(p, s).length; return !n || gridEven(n, lo, hi) !== null; });
+  const gridLR = onGrid("left", "right", bodyLo, bodyHi), gridTB = onGrid("top", "bottom", 0, w);
   for (const side of SIDES) {
     const list = portsOn(p, side);
     if (!list.length) continue;
     if (isCompact(p)) {
       const vertical = side === "left" || side === "right";
       const len = vertical ? h : w;
-      const pos = len >= symmetricLen(vertical ? nLR : nTB) - 1e-6 ? symmetric(list.length, len) : even(list.length, 0, len, vertical ? nLR : nTB);
+      const pos = len >= (vertical ? needLR : needTB) - 1e-6 ? symmetric(list.length, len) : even(list.length, 0, len, vertical ? nLR : nTB);
       list.forEach((pt, i) => out.set(pt.id, vertical
         ? { port: pt, x: side === "left" ? 0 : w, y: pos[i]!, nx: side === "left" ? -1 : 1, ny: 0 }
         : { port: pt, x: pos[i]!, y: edgeY(p, w, h, pos[i]!, side), nx: 0, ny: side === "top" ? -1 : 1 }));
     } else if (side === "left" || side === "right") {
       // Multiplexeur : ports centrés entre les rangées du haut et du bas (le décalage reste un multiple du pas).
-      const n = list.length, need = fr.top + fr.header + PITCH * (nLR + 1) + fr.bottom;
+      // Bloc détaillé : chaque côté est réparti régulièrement sur la hauteur du corps (sous le bandeau), sur la grille ;
+      // le côté le moins chargé est centré (une sortie unique en face du milieu de ses entrées).
+      const n = list.length;
       const ys = p.form === "mux" ? fitSide(centered(n, h - fr.top - fr.bottom).map(v => v + fr.top), fr.top, h - fr.bottom, h)
-        : h >= need - 1e-6 ? list.map((_, i) => fr.top + fr.header + PITCH * (i + 1))
-        : !slim(p, h) ? even(n, fr.top + fr.header, h - fr.bottom, nLR)
+        : !slim(p, h) ? (gridLR ? gridEven(n, bodyLo, bodyHi)! : even(n, bodyLo, bodyHi, nLR))
         : h - fr.top - fr.bottom >= 1 ? even(n, fr.top, h - fr.bottom, nLR) : even(n, 0, h, nLR);
       list.forEach((pt, i) => out.set(pt.id, { port: pt, x: side === "left" ? 0 : w, y: ys[i]!, nx: side === "left" ? -1 : 1, ny: 0 }));
     } else {
-      const xs = w >= (nTB + 1) * PITCH - 1e-6 ? centered(list.length, w) : even(list.length, 0, w, nTB);
+      const xs = gridTB ? gridEven(list.length, 0, w)! : even(list.length, 0, w, nTB);
       list.forEach((pt, i) => out.set(pt.id, { port: pt, x: xs[i]!, y: edgeY(p, w, h, xs[i]!, side), nx: 0, ny: side === "top" ? -1 : 1 }));
     }
   }
+  // Ports placés à la main (ou alignés sur un fil) : leur position choisie, ramenée sur le côté.
+  for (const pt of p.ports) {
+    const pl = out.get(pt.id);
+    if (!pl || pt.at === undefined) continue;
+    if (pt.side === "left" || pt.side === "right") pl.y = Math.max(0, Math.min(h, pt.at));
+    else { pl.x = Math.max(0, Math.min(w, pt.at)); pl.y = edgeY(p, w, h, pl.x, pt.side); }
+  }
   return p.ports.map(pt => out.get(pt.id)!).filter(Boolean);
+}
+
+/**
+ * Plage où un port peut être placé sur un côté (repère du bloc) : sous le bandeau du titre pour les côtés gauche et
+ * droit d'un bloc détaillé, tout le côté sinon (un demi-millimètre de marge aux bouts).
+ */
+export function portRange(o: { w: number; h: number; props: Record<string, unknown> }, side: Side): [number, number] {
+  const p = blockProps(o), fr = frame(p);
+  if (side === "left" || side === "right") {
+    const lo = isCompact(p) || slim(p, o.h) ? fr.top : fr.top + fr.header;
+    return [lo + 0.5, o.h - fr.bottom - 0.5];
+  }
+  return [0.5, o.w - 0.5];
 }
 
 /* ---------- Mesures et taille minimale ---------- */
@@ -324,7 +388,12 @@ export function blockNaturalSize(o: { props: Record<string, unknown> }, fonts: F
     // Les ports de droite doivent rester sur le côté court (entre les biseaux) : marge proportionnelle.
     h = Math.max(20, (nLR + 1) * PITCH + fr.top + fr.bottom, (portsOn(p, "right").length + 1) * PITCH / 0.6 + fr.top + fr.bottom);
     w = Math.max(w, (nl ? nl + INSET + 1.5 : 0) + (nr ? nr + INSET + 1.5 : 0) + title + 2);
-  } else h = Math.max(15, fr.top + fr.header + PITCH * (nLR + 1) + fr.bottom);
+  } else {
+    // Corps de (nLR + 1) pas ; un pas de plus si le milieu tomberait entre deux points de grille alors qu'un côté a un
+    // nombre impair de ports (une sortie unique doit pouvoir être en face du milieu de ses entrées).
+    const odd = [portsOn(p, "left").length, portsOn(p, "right").length].some(n => n % 2 === 1);
+    h = Math.max(15, fr.top + fr.header + PITCH * (nLR + 1 + (nLR % 2 === 0 && odd ? 1 : 0)) + fr.bottom);
+  }
   return { w: snapUp(w), h: snapUp(h) };
 }
 
@@ -468,6 +537,10 @@ export function validateBlock(o: { props: Record<string, unknown>; style: Record
       if (!Number.isInteger(pt.width) || (pt.width as number) < 1 || (pt.width as number) > 4096) e.push(`${pp}.width : entier de 1 à 4096 attendu`);
       if (!SIDES.includes(pt.side as Side)) e.push(`${pp}.side : côté inconnu`);
       if (pt.clock !== undefined && typeof pt.clock !== "boolean") e.push(`${pp}.clock : booléen attendu`);
+      if (pt.at !== undefined && (typeof pt.at !== "number" || !Number.isFinite(pt.at) || pt.at < 0)) e.push(`${pp}.at : position (mm) attendue`);
+      const bits = pt.bits as unknown;
+      if (bits !== undefined && !(Array.isArray(bits) && bits.length === 2 && bits.every(v => Number.isInteger(v) && v >= 0 && v < 4096) && bits[0] >= bits[1]))
+        e.push(`${pp}.bits : [haut, bas] attendu`);
     });
   }
   const c = o.style.color;
@@ -495,6 +568,8 @@ const TIP = 3.5;
 
 /** Largeur de bus affichée en indice du nom : la plus large des sorties (ou des ports, à défaut). */
 function busWidth(p: BlockProps): number {
+  // Extraction de bits : largeur de l'entrée découpée.
+  if (p.preset === "slice") { const i = p.ports.find(pt => pt.dir === "in"); if (i) return i.width; }
   const outs = p.ports.filter(pt => pt.dir !== "in");
   return Math.max(1, ...(outs.length ? outs : p.ports).map(pt => pt.width));
 }
@@ -507,26 +582,27 @@ function nameWidth(p: BlockProps, fonts: FontSet): number {
 function compactMinSize(p: BlockProps, fonts: FontSet): { w: number; h: number } {
   const nw = nameWidth(p, fonts);
   const side = (s: Side) => portsOn(p, s).length;
-  const lr = Math.max(side("left"), side("right")), tb = Math.max(side("top"), side("bottom"));
+  const tb = Math.max(side("top"), side("bottom"));
+  const needLR = sideNeed(p, "left", "right"), needTB = sideNeed(p, "top", "bottom");
   if (p.form === "input" || p.form === "output") {
-    return { w: snapUp(Math.max(15, nw + TIP + 4)), h: Math.max(2 * PITCH, symmetricLen(lr)) };
+    return { w: snapUp(Math.max(15, nw + TIP + 4)), h: Math.max(2 * PITCH, needLR) };
   }
   if (p.form === "const") {
-    const d = Math.max(2 * PITCH, symmetricLen(lr));
+    const d = Math.max(2 * PITCH, needLR);
     return { w: Math.max(d, snapUp(nw + 3)), h: d };
   }
   if (p.gate) {
     // Porte logique : proportions du symbole normalisé (le nom se resserre pour tenir dedans).
     let w = (p.gate === "not" || p.gate === "buf" ? 3 : 4) * PITCH;
-    if (tb) w = Math.ceil(Math.max(w, symmetricLen(tb)) / (2 * PITCH)) * 2 * PITCH;
-    return { w, h: Math.max(2 * PITCH, symmetricLen(lr)) };
+    if (tb) w = Math.ceil(Math.max(w, needTB) / (2 * PITCH)) * 2 * PITCH;
+    return { w, h: Math.max(2 * PITCH, needLR) };
   }
   const glyph = p.glyph ? width(fonts, GLYPH_FONT, GLYPH_SIZE, p.glyph) : 0;
   let w = snapUp(Math.max(15, nw + 3, glyph + 4));
   // Ports en haut ou en bas : largeur multiple de 2 pas, pour que le port du milieu tombe sur la grille.
-  if (tb) w = Math.max(w, symmetricLen(tb));
+  if (tb) w = Math.max(w, needTB);
   if (tb || p.form === "mux") w = Math.ceil(w / (2 * PITCH)) * 2 * PITCH;
-  return { w, h: Math.max(4 * PITCH, symmetricLen(lr)) };
+  return { w, h: Math.max(4 * PITCH, needLR) };
 }
 
 function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; fragments: TextFragment[] } {
@@ -599,17 +675,21 @@ function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; frag
   }
 
   // Ports (comme Venturi) : disques blancs cerclés, losange pour un port bidirectionnel, triangle d'horloge ; noms affichés au survol.
+  // Sorties d'une extraction de bits : marqueur de la couleur de la sortie, plage [h:l] écrite à côté.
+  const sliceOuts = p.ports.filter(x => x.dir === "out" && x.bits);
   for (const pl of portPlaces(o)) {
     const { port: pt, x, y } = pl;
+    const si = pt.bits ? sliceOuts.indexOf(pt) : -1;
     const marker = pt.dir === "inout"
       ? `M${f(x - PORT_R * 1.2)} ${f(y)}L${f(x)} ${f(y - PORT_R * 1.2)}L${f(x + PORT_R * 1.2)} ${f(y)}L${f(x)} ${f(y + PORT_R * 1.2)}Z`
       : circle(x, y, PORT_R);
-    paths.push(base(marker, "#FFFFFF", "#1F2937", { width: 0.25, role: "port" }));
+    paths.push(base(marker, si >= 0 ? SLICE_COLORS[si % SLICE_COLORS.length]! : "#FFFFFF", "#1F2937", { width: 0.25, role: "port" }));
     // Nom du port, à l'extérieur, au-dessus du fil (sauf entrées / sorties / constantes : leur nom est le signal).
     if (!p.hidePortNames && p.form !== "input" && p.form !== "output" && p.form !== "const") {
-      const s = PORT_SIZE * 0.82, tw = width(fonts, PORT_FONT, s, pt.name);
-      const at = pl.nx < 0 ? { x: x - 1 - tw, y: y - 0.7 } : pl.nx > 0 ? { x: x + 1, y: y - 0.7 } : pl.ny < 0 ? { x: x + 1, y: y - 1 } : { x: x + 1, y: y + 2.4 };
-      fragments.push({ text: pt.name, font: PORT_FONT, size: s, color: "#475569", ...at });
+      const label = pt.bits ? (pt.bits[0] === pt.bits[1] ? `[${pt.bits[0]}]` : `[${pt.bits[0]}:${pt.bits[1]}]`) : pt.name;
+      const s = PORT_SIZE * 0.82, tw = width(fonts, PORT_FONT, s, label);
+      const at = pl.nx < 0 ? { x: x - 1 - tw, y: y - 1.4 } : pl.nx > 0 ? { x: x + 1, y: y - 1.4 } : pl.ny < 0 ? { x: x + 1, y: y - 1 } : { x: x + 1, y: y + 2.4 };
+      fragments.push({ text: label, font: PORT_FONT, size: s, color: "#475569", ...at });
     }
     if (pt.clock) {
       const k = CLOCK, a = 1.15;

@@ -1,4 +1,5 @@
 import { rangeBox, timingProps } from "../../core/timing/timing.ts";
+import { bitBoxes, bitfieldProps, cellEdges, edgeSpots, edges } from "../../core/bitfield/bitfield.ts";
 import type { SpecObject } from "../../core/model/types.ts";
 import { boundsOf } from "../../core/model/objectOps.ts";
 import { rectFrom, union, type Handle } from "../../core/geometry/geometry.ts";
@@ -134,6 +135,13 @@ export function singleOverlay(ix: Interaction, o: SpecObject, px: (v: number) =>
   }
   if (o.type === "table") s += tableOverlay(ix, o, px, g);
   if (o.type === "timing") s += timingOverlay(ix, o, px);
+  if (o.type === "bitfield") s += bitfieldOverlay(ix, o, px, g);
+  if (o.type === "block" && !o.rot && !o.locked && ix.ctx.editable() && !g && ix.ids.length === 1) {
+    // « + » au bout de chaque côté (loin des fils et des noms de ports, qui sont plutôt au milieu), à l'extérieur.
+    const r = px(6), d = px(16), e = Math.min(o.h, o.w) * 0.12 + px(4);
+    const plus = (side: string, x: number, y: number) => `<g><circle class="add-line" data-handle="addport:${side}" cx="${x}" cy="${y}" r="${r}" stroke-width="${px(1)}"><title>Ajouter un port ${side === "left" ? "à gauche (entrée)" : side === "right" ? "à droite (sortie)" : side === "top" ? "en haut" : "en bas"}</title></circle><text class="add-line-t" x="${x}" y="${y + px(4)}" font-size="${px(12)}" text-anchor="middle">+</text></g>`;
+    s += plus("left", o.x - d, o.y + o.h - e) + plus("right", o.x + o.w + d, o.y + o.h - e) + plus("top", o.x + o.w - e, o.y - d) + plus("bottom", o.x + o.w - e, o.y + o.h + d);
+  }
   if (g?.kind === "resize" || g?.kind === "rotate" || g?.kind === "endpoint") {
     const b = boundsOf(o);
     const label = g.kind === "rotate" ? `${String(o.rot).replace(".", ",")}°`
@@ -143,6 +151,29 @@ export function singleOverlay(ix: Interaction, o: SpecObject, px: (v: number) =>
     s += `<g class="sel-dim"><rect x="${b.x + b.w / 2 - lw / 2}" y="${b.y + b.h + px(8)}" width="${lw}" height="${lh}" rx="${px(3)}"/>`
       + `<text x="${b.x + b.w / 2}" y="${b.y + b.h + px(8) + lh * 0.68}" font-size="${px(11)}" text-anchor="middle">${label}</text></g>`;
   }
+  return s;
+}
+
+/** Champs de bits sélectionnés : bits choisis, poignées des frontières entre champs, « + » (un bit de plus). */
+export function bitfieldOverlay(ix: Interaction, o: SpecObject, px: (v: number) => number, g: Gesture | null): string {
+  const fonts = ix.ctx.fonts();
+  if (!fonts) return "";
+  const p = bitfieldProps(o);
+  let s = "";
+  if (ix.bsel?.id === o.id) for (const b of bitBoxes(p, fonts, ix.bsel.a, ix.bsel.b)) s += `<rect class="cell-sel" x="${o.x + b.x}" y="${o.y + b.y}" width="${b.w}" height="${b.h}" stroke-width="${px(2)}"/>`;
+  if (o.locked || g?.kind === "move" || !ix.ctx.editable()) return s;
+  const gw = px(7);
+  for (const k of edges(p)) for (const e of edgeSpots(p, fonts, k)) {
+    s += `<rect class="col-grip" data-handle="bfe:${k}" x="${o.x + e.x - gw / 2}" y="${o.y + e.y}" width="${gw}" height="${e.h}"><title>Glisser : déplacer la frontière</title></rect>`;
+  }
+  if (g?.kind === "bfedge" && g.id === o.id) for (const e of edgeSpots(p, fonts, g.n)) {
+    s += `<line class="create" x1="${o.x + e.x}" y1="${o.y + e.y - px(4)}" x2="${o.x + e.x}" y2="${o.y + e.y + e.h + px(4)}" stroke-width="${px(2)}"/>`;
+    const label = `${g.n} | ${g.n - 1}`, lw = px(label.length * 6.2 + 12), lh = px(18);
+    s += `<g class="sel-dim"><rect x="${o.x + e.x - lw / 2}" y="${o.y + e.y - lh - px(6)}" width="${lw}" height="${lh}" rx="${px(3)}"/><text x="${o.x + e.x}" y="${o.y + e.y - px(6) - lh * 0.32}" font-size="${px(11)}" text-anchor="middle">${label}</text></g>`;
+  }
+  const ce = cellEdges(p), r = px(7), x = o.x - px(14), cy = o.y + ce.top + Math.min(ce.bottom - ce.top, 7 * (p.zoom ?? 1)) / 2;
+  s += `<g><circle class="add-line" data-handle="bfadd" cx="${x}" cy="${cy}" r="${r}" stroke-width="${px(1)}"><title>Ajouter un bit (poids fort)</title></circle>`
+    + `<text class="add-line-t" x="${x}" y="${cy + px(4.5)}" font-size="${px(13)}" text-anchor="middle">+</text></g>`;
   return s;
 }
 

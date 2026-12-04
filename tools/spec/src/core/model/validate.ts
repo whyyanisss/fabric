@@ -1,4 +1,5 @@
 import { validateTiming } from "../timing/timing.ts";
+import { validateBitfield } from "../bitfield/bitfield.ts";
 import { validateImage } from "../images/image.ts";
 import { CURRENT_VERSION, FORMAT, type SpecDocument } from "./types.ts";
 import { validateRichText } from "../text/richtext.ts";
@@ -88,6 +89,9 @@ class Checker {
     if (this.obj(x.meta, "$.meta")) {
       for (const k of ["title", "author", "created", "modified"]) this.str(x.meta, k, "$.meta");
       // Polices du document (facultatif) : noms de familles, les défauts embarqués sinon.
+      const cf = (x.meta as Obj).fields;
+      if (cf !== undefined && (!cf || typeof cf !== "object" || Array.isArray(cf) || Object.entries(cf as Obj).some(([k, v]) => !/^[A-Za-z_][\w-]{0,40}$/.test(k) || typeof v !== "string" || v.length > 500)))
+        this.err("$.meta.fields", "champs { nom: valeur } attendus (nom : lettres, chiffres, _ ou -)");
       const f = x.meta.fonts;
       if (f !== undefined && this.obj(f, "$.meta.fonts")) {
         for (const k of ["sans", "mono"]) {
@@ -206,6 +210,7 @@ class Checker {
       if (o.type === "toc" && props) this.errors.push(...validateToc({ props }, path));
       if (o.type === "code" && props) this.errors.push(...validateCode({ props }, path));
       if (o.type === "timing" && props) this.errors.push(...validateTiming({ props }, path));
+      if (o.type === "bitfield" && props) this.errors.push(...validateBitfield({ props }, path));
       if (o.type === "image" && props) this.errors.push(...validateImage({ props }, path, assets ?? null));
       if (o.type === "math" && props) this.errors.push(...validateMath({ props }, path));
       if (o.type === "instance" && props) this.errors.push(...validateInstance({ props }, path, components ?? {}));

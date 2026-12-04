@@ -1,4 +1,5 @@
 import type { FontPayload } from "../core/text/fonts.ts";
+import type { DefaultStyle, Defaults } from "../core/model/defaults.ts";
 import type { ComponentDef, LibraryEntry } from "../core/library/library.ts";
 
 /**
@@ -26,11 +27,18 @@ export type HostMessage =
   /** Données (URL data:) des images du document ; null : fichier introuvable. */
   | { type: "assetData"; data: Record<string, string | null> }
   /** Code du paquet MathJax (dist/mathjax.js), envoyé à la première formule. */
-  | { type: "mathCode"; code: string };
+  | { type: "mathCode"; code: string }
+  /** Ctrl+Z / Ctrl+Y dans VS Code (raccourcis de l'extension) : historique de la webview. */
+  | { type: "undo" }
+  | { type: "redo" }
+  /** Styles par défaut (tous documents), à l'ouverture et à chaque changement. */
+  | { type: "defaults"; defaults: Defaults };
 
 /** Webview → hôte. */
 export type WebviewMessage =
   | { type: "ready" }
+  /** Enregistre (ou oublie, null) le style par défaut d'un genre d'objet. */
+  | { type: "setDefault"; key: string; value: DefaultStyle | null }
   /** Nouveau contenu complet du fichier, produit par la webview. */
   | { type: "edit"; text: string }
   /** Le fichier est illisible : l'hôte prévient l'utilisateur et propose l'éditeur texte. */

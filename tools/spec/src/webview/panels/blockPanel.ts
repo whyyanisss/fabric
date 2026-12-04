@@ -1,6 +1,8 @@
 import type { SpecObject } from "../../core/model/types.ts";
 import { CATEGORIES, CATEGORY_KEYS, GATES, blockProps, isCompact, type Port, type Side } from "../../core/blocks/blocks.ts";
 import { newPort } from "../../core/blocks/catalog.ts";
+import { isSlice } from "../../core/blocks/slice.ts";
+import { sliceAction, sliceChange, sliceSection } from "./slicePanel.ts";
 
 /**
  * Sections « Bloc » et « Ports » du panneau Propriétés. Le HTML est produit ici, les saisies sont traduites en un
@@ -39,6 +41,8 @@ export function blockSections(objs: SpecObject[], dis: string, swatches: (key: s
       ${swatches("color", CATEGORY_KEYS.map(k => CATEGORIES[k].color), color ?? null, false, dis)}</div>
   </section>`;
   if (!single) return s;
+  // Extraction de bits : ses sorties se règlent par plages (la liste générique des ports reste repliée).
+  if (isSlice(p)) return s + sliceSection(blocks[0]!, dis);
   s += `<section><h5>Ports <span>${p.ports.length}</span></h5><div class="pp-ports">
     <div class="pp-port head"><span>Nom</span><span title="Côté">Côté</span><span>Sens</span><span title="Largeur du bus (bits)">Bits</span><span></span></div>`;
   p.ports.forEach((pt, i) => {
@@ -61,6 +65,7 @@ export function blockSections(objs: SpecObject[], dis: string, swatches: (key: s
 
 /** Saisie dans un champ du bloc : correctif à appliquer, ou null si le champ n'est pas du bloc. */
 export function blockChange(t: HTMLInputElement | HTMLSelectElement, o: SpecObject): Record<string, unknown> | null {
+  if (t.dataset.sl || t.dataset.so) return sliceChange(t as HTMLInputElement, o);
   const p = blockProps(o);
   if (t.dataset.b) {
     const k = t.dataset.b, v = t.value;
@@ -90,6 +95,7 @@ export function blockChange(t: HTMLInputElement | HTMLSelectElement, o: SpecObje
 /** Boutons de la section Ports et de la variante. */
 export function blockAction(b: HTMLButtonElement, o: SpecObject): Record<string, unknown> | null {
   if (b.dataset.bv) return { variant: b.dataset.bv };
+  if (b.dataset.sla) return sliceAction(b, o);
   const a = b.dataset.pa;
   if (!a) return null;
   const ports = blockProps(o).ports.map(x => ({ ...x }));

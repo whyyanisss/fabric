@@ -50,11 +50,30 @@ test("grille : un bloc posé sur la grille a tous ses ports sur la grille (pas d
   }
 });
 
-test("deux blocs alignés : les ports de même rang sont à la même hauteur (fil droit)", () => {
-  const a = createBlock("register", "", 20, 40, FONTS), b = createBlock("alu", "", 100, 40, FONTS);
-  const qa = portPlaces(a).find(p => p.port.side === "right")!;
-  const ab = portPlaces(b).find(p => p.port.side === "left")!;
-  assert.equal(a.y + qa.y, b.y + ab.y);
+test("ports répartis régulièrement sur toute la hauteur, sur la grille ; côté le moins chargé centré", () => {
+  const o = createBlock("custom", "", 0, 0, FONTS);
+  setPorts(o, [0, 1].map(i => newPort({ name: `i${i}`, dir: "in", width: 1, side: "left" })).concat([newPort({ name: "y", dir: "out", width: 1, side: "right" })]));
+  const n = blockNaturalSize(o, FONTS);
+  for (const h of [n.h, n.h + 15, n.h + 40]) {
+    const pl = portPlaces({ ...o, w: n.w, h }), ins = pl.filter(p => p.port.side === "left").map(p => p.y), out = pl.find(p => p.port.side === "right")!.y;
+    assert.ok([...ins, out].every(v => Math.abs(v / 5 - Math.round(v / 5)) < 1e-6), `h=${h} : sur la grille`);
+    const top = ins[0]! - 10, bottom = h - ins[1]!; // marges sous le bandeau et en bas
+    assert.ok(Math.abs(top - bottom) <= 5 + 1e-6, `h=${h} : marges équilibrées (${top} / ${bottom})`);
+    assert.ok(Math.abs(out - (ins[0]! + ins[1]!) / 2) <= 2.5 + 1e-6, `h=${h} : sortie au milieu`);
+  }
+  // Deux blocs identiques alignés : fils droits.
+  const a = createBlock("alu", "", 20, 40, FONTS), b = createBlock("alu", "", 100, 40, FONTS);
+  assert.equal(a.y + portPlaces(a)[0]!.y, b.y + portPlaces(b)[0]!.y);
+});
+
+test("bloc compact : côtés opposés de parités différentes, chacun centré", () => {
+  const o = createBlock("add", "", 0, 0, FONTS);
+  setPorts(o, [0, 1, 2, 3].map(i => newPort({ name: `i${i}`, dir: "in", width: 1, side: "left" })).concat([0, 1, 2, 3, 4].map(i => newPort({ name: `o${i}`, dir: "out", width: 1, side: "right" }))));
+  const n = blockNaturalSize(o, FONTS), pl = portPlaces({ ...o, ...n });
+  for (const side of ["left", "right"]) {
+    const ys = pl.filter(p => p.port.side === side).map(p => p.y);
+    assert.equal(ys[0]!, n.h - ys[ys.length - 1]!, `${side} : centré`);
+  }
 });
 
 test("taille confortable avec les ports et les noms ; fitBlock ne rétrécit jamais", () => {

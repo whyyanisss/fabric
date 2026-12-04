@@ -1,7 +1,9 @@
 import { copyObjects, parseClip, pasteObjects, type Clip } from "../../core/model/index.ts";
 import { type RtDoc } from "../../core/text/index.ts";
 import { isImageMime } from "../../core/images/image.ts";
-import { PASTE_OFFSET, currentPage, edit, flash, sel, sync } from "../app/context.ts";
+import { PASTE_OFFSET, currentPage, edit, flash, pointer, sel, sync } from "../app/context.ts";
+import { boxOf } from "../../core/model/objectOps.ts";
+import { union } from "../../core/geometry/geometry.ts";
 import { sendImageFile } from "./images.ts";
 import { deleteSelection } from "./objects.ts";
 import { addText, editor } from "./text.ts";
@@ -26,8 +28,13 @@ export function copySelection(cut: boolean, data: DataTransfer | null): boolean 
 }
 
 /** Colle un presse-papiers SPEC, ou du texte brut (nouvelle zone de texte). */
-export function pasteFrom(text: string | null): void {
-  const page = (sel.pageId && sync.doc?.pages.find(p => p.id === sel.pageId)) || currentPage();
+/**
+ * Colle le presse-papiers. Si le pointeur est sur une page (ou si `at` est donné : clic droit), la copie y est
+ * centrée ; sinon, sur la page courante, décalée à chaque collage.
+ */
+export function pasteFrom(text: string | null, at?: { pageId: string; x: number; y: number } | null): void {
+  const here = at ?? (pointer.inside && pointer.pageId ? { pageId: pointer.pageId, x: pointer.x, y: pointer.y } : null);
+  const page = (here && sync.doc?.pages.find(p => p.id === here.pageId)) || (sel.pageId && sync.doc?.pages.find(p => p.id === sel.pageId)) || currentPage();
   if (!page || !sync.editable) return;
   const clip = text ? parseClip(text) : null;
   if (clip || (!text && clipboard)) {
@@ -36,9 +43,11 @@ export function pasteFrom(text: string | null): void {
     clipboard.pasted++;
     // Coller sur la page d'origine décale chaque collage ; sur une autre page, à la même position.
     const samePage = c.objects[0]?.page === page.id;
-    const off = samePage ? PASTE_OFFSET * clipboard.pasted : 0;
+    let dx = samePage ? PASTE_OFFSET * clipboard.pasted : 0, dy = dx;
+    const solid = c.objects.filter(o => o.type !== "connector"), box = union((solid.length ? solid : c.objects).map(boxOf));
+    if (here && box) { dx = Math.round(here.x - (box.x + box.w / 2)); dy = Math.round(here.y - (box.y + box.h / 2)); }
     let ids: string[] = [];
-    edit(d => { ids = pasteObjects(d, c, page.id, off, off); });
+    edit(d => { ids = pasteObjects(d, c, page.id, dx, dy); });
     sel.select(ids);
     return;
   }

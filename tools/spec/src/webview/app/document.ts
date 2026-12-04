@@ -1,4 +1,6 @@
 import { fitTiming } from "../../core/timing/timing.ts";
+import { fitBitfield } from "../../core/bitfield/bitfield.ts";
+import { declutterConnectors } from "../../core/connectors/declutter.ts";
 import { layoutTextObject } from "../../core/scene/scene.ts";
 import { fitBlock } from "../../core/blocks/blocks.ts";
 import { relayoutConnectors } from "../../core/connectors/connectors.ts";
@@ -22,6 +24,7 @@ export function normalize(d: SpecDocument): void {
     else if (o.type === "table") fitTable(o, f);
     else if (o.type === "code") fitCode(o, f);
     else if (o.type === "timing") fitTiming(o, f);
+    else if (o.type === "bitfield") fitBitfield(o, f);
     else if (o.type === "math" && !(o.props as { render?: unknown }).render) {
       // Formule écrite à la main (sans tracé) : composée dès que MathJax est là ; chargé pour l'occasion sinon.
       const rt = mathReady();
@@ -30,4 +33,5 @@ export function normalize(d: SpecDocument): void {
   }
   relayoutDocument(d, f); // légendes numérotées, sommaires à jour
   relayoutConnectors(d); // fichier modifié ailleurs : les fils rejoignent leurs ports
+  declutterConnectors(d, f); // et leurs textes ne chevauchent rien
 }

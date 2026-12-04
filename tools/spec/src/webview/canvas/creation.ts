@@ -1,4 +1,5 @@
 import { createTiming } from "../../core/timing/timing.ts";
+import { createBitfield } from "../../core/bitfield/bitfield.ts";
 import type { Id, SpecObject } from "../../core/model/types.ts";
 import { newId } from "../../core/model/ids.ts";
 import { presetById } from "./shapeTools.ts";
@@ -49,6 +50,7 @@ export function createShape(ix: Interaction, g: Extract<Gesture, { kind: "create
   const o = shapeFromGesture(preset, g);
   o.page = g.pageId;
   for (const k of ["x", "y", "w", "h"] as const) o[k] = Math.round(o[k] * 1e4) / 1e4;
+  ix.ctx.withDefaults(o);
   ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === g.pageId)!.order.push(o.id); });
   ix.select([o.id]);
   if (preset.editLabel) ix.ctx.openEditor(o.id, false);
@@ -66,6 +68,7 @@ export function createBlockAt(ix: Interaction, g: Extract<Gesture, { kind: "crea
   const o = blockFromGesture(ix, g);
   ix.setTool("select");
   if (!o) return;
+  ix.ctx.withDefaults(o);
   ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === g.pageId)!.order.push(o.id); });
   ix.select([o.id]);
 }
@@ -82,6 +85,7 @@ export function createTableAt(ix: Interaction, g: Extract<Gesture, { kind: "crea
   ix.setTool("select");
   if (!fonts) return;
   const o = createTable(g.pageId, g.x0, g.y0, tableFromTool(g.tool, pageWidth(ix, g.pageId, g.x0)), fonts);
+  ix.ctx.withDefaults(o);
   ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === g.pageId)!.order.push(o.id); });
   ix.select([o.id]);
   ix.cell = { id: o.id, r1: 0, c1: 0, r2: 0, c2: 0 };
@@ -114,6 +118,7 @@ export function createCodeAt(ix: Interaction, g: Extract<Gesture, { kind: "creat
   const x = g.moved ? Math.min(g.x0, g.x1) : g.x0, w = Math.max(40, g.moved ? Math.abs(g.x1 - g.x0) : pageWidth(ix, g.pageId, g.x0));
   const o: SpecObject = { id: newId("o"), page: g.pageId, type: "code", x, y: g.y0, w, h: 0, rot: 0, locked: false, hidden: false, group: null, props: { language: "verilog", source: SAMPLE_CODE, lineNumbers: true }, style: {} };
   o.h = layoutCode(o, fonts).height;
+  ix.ctx.withDefaults(o);
   ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === g.pageId)!.order.push(o.id); });
   ix.select([o.id]);
   ix.ctx.flash("Bloc de code créé.");
@@ -125,9 +130,22 @@ export function createTimingAt(ix: Interaction, g: Extract<Gesture, { kind: "cre
   ix.setTool("select");
   if (!fonts) return;
   const o = createTiming(g.pageId, g.x0, g.y0, fonts);
+  ix.ctx.withDefaults(o);
   ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === g.pageId)!.order.push(o.id); });
   ix.select([o.id]);
   ix.ctx.flash("Chronogramme créé.");
+}
+
+/** Champs de bits d'exemple posés au clic (champs modifiables dans le panneau). */
+export function createBitfieldAt(ix: Interaction, g: Extract<Gesture, { kind: "create" }>): void {
+  const fonts = ix.ctx.fonts();
+  ix.setTool("select");
+  if (!fonts) return;
+  const o = createBitfield(g.pageId, g.x0, g.y0, fonts);
+  ix.ctx.withDefaults(o);
+  ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === g.pageId)!.order.push(o.id); });
+  ix.select([o.id]);
+  ix.ctx.flash("Champs de bits créés.");
 }
 
 /** Légende (numérotée automatiquement) ou sommaire / liste, sur la largeur choisie (par défaut jusqu'à la marge). */
@@ -139,6 +157,7 @@ export function createDocObjectAt(ix: Interaction, g: Extract<Gesture, { kind: "
   const [kind, sub] = g.tool.split(":") as ["caption" | "toc", string];
   const props = kind === "caption" ? { kind: sub, text: "", label: nextLabel(doc, sub as CaptionKind) } : { kind: sub, entries: [] };
   const o: SpecObject = { id: newId("o"), page: g.pageId, type: kind, x, y: g.y0, w, h: 6, rot: 0, locked: false, hidden: false, group: null, props, style: {} };
+  ix.ctx.withDefaults(o);
   ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === g.pageId)!.order.push(o.id); });
   ix.select([o.id]);
   ix.ctx.flash(kind === "caption" ? "Légende créée." : "Sommaire créé.");
@@ -151,7 +170,8 @@ export function createMathAt(ix: Interaction, g: Extract<Gesture, { kind: "creat
   // MathJax est chargé à la première formule (quelques dixièmes de seconde la première fois).
   void ix.ctx.math().then(retypeset => {
     retypeset(o);
-    ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === g.pageId)!.order.push(o.id); });
+    ix.ctx.withDefaults(o);
+  ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === g.pageId)!.order.push(o.id); });
     ix.select([o.id]);
     ix.ctx.flash("Formule créée.");
   }).catch(err => ix.ctx.flash(String((err as Error).message)));
@@ -162,6 +182,7 @@ export function createStateAt(ix: Interaction, g: Extract<Gesture, { kind: "crea
   const doc = ix.ctx.doc(), fonts = ix.ctx.fonts();
   if (!doc || !fonts) return;
   const o = createState(doc, g.pageId, g.x0, g.y0, fonts, { final });
+  ix.ctx.withDefaults(o);
   ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === g.pageId)!.order.push(o.id); });
   ix.select([o.id]);
   ix.ctx.flash(`État ${String(o.props.name)} créé.`);

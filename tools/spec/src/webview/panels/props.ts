@@ -1,8 +1,11 @@
 import { HEAD_LABELS } from "../../core/shapes/shapes.ts";
+import { icon } from "../app/icons.ts";
 import { reversedConnector } from "./connPanel.ts";
 import { formatCells, rulesOf } from "../../core/tables/tables.ts";
 import type { TimingEdit } from "../canvas/interact.ts";
 import { timingSection } from "./timingPanel.ts";
+import { bitfieldChange, bitfieldSection } from "./bitfieldPanel.ts";
+import type { BitfieldEdit } from "../features/bitfield.ts";
 import { parseWaveDrom, textToSignals } from "../../core/timing/timing.ts";
 import { docFamilies } from "../../core/text/fonts.ts";
 import type { SpecDocument, SpecObject } from "../../core/model/types.ts";
@@ -28,11 +31,14 @@ import { KIND_LABEL, STROKE_WIDTHS, isLinear, labelFrame, shapeProps, shapeStyle
 export interface PropsContext {
   doc(): SpecDocument | null;
   /** Titre et auteur du document (panneau sans sélection). */
-  setMeta(patch: { title?: string; author?: string }): void;
+  setMeta(patch: { title?: string; author?: string; fields?: Record<string, string> }): void;
   flash(msg: string): void;
   /** Chronogramme : cycles choisis, modification, valeur et couleur de bus courantes. */
   tcell(): { id: string; r1: number; c1: number; r2: number; c2: number } | null;
   timingEdit(op: TimingEdit): void;
+  /** Bits choisis dans des champs de bits sélectionnés, et leur modification. */
+  bsel(): { a: number; b: number } | null;
+  bitfieldEdit(op: BitfieldEdit): void;
   bus(label?: string, color?: string): { label: string; color: string };
   /** Police d'une zone de texte (nom de famille ; vide : police du document) ; noms proposés. */
   textFont(name: string): void;
@@ -75,6 +81,11 @@ export interface PropsContext {
   fitBlockMin(): void;
   /** Action sur la machine à états des états sélectionnés (voir features/fsm.ts). */
   fsmAction(kind: string): void;
+  /** Style par défaut du genre de l'objet sélectionné : enregistrer ou oublier ; l'objet a-t-il un style enregistré ? */
+  defaultAction(kind: "save" | "clear"): void;
+  hasDefault(o: SpecObject): boolean;
+  /** Bloc sélectionné → tableau de ses signaux. */
+  signalTable(): void;
   /** Sélectionne ces objets (défaut signalé par la vérification d'une machine). */
   selectIds(ids: string[]): void;
   /** Deux objets sélectionnés : flèche du premier vers le second, entre leurs bords qui se font face. */
@@ -83,7 +94,26 @@ export interface PropsContext {
   remove(): void;
 }
 
-const TYPE_LABEL: Record<string, string> = { text: "Zone de texte", block: "Bloc", connector: "Connexion", state: "État", table: "Tableau", instance: "Composant", code: "Code", math: "Formule", caption: "Légende", toc: "Sommaire", image: "Image", timing: "Chronogramme" };
+/**
+ * Sections repliables : un clic sur le titre replie ou déplie ; l'état est retenu (par titre) d'une sélection à
+ * l'autre et d'une session à l'autre. Par défaut, seule « Position et taille » est repliée.
+ */
+const FOLD_KEY = "spec.folded";
+const folded: Set<string> = (() => { try { return new Set<string>(JSON.parse(localStorage.getItem(FOLD_KEY) ?? "null") ?? ["Position et taille", "Polices"]); } catch { return new Set(["Position et taille", "Polices"]); } })();
+function foldSections(root: HTMLElement): void {
+  for (const h of root.querySelectorAll<HTMLElement>("section > h5")) {
+    const key = (h.firstChild?.textContent ?? h.textContent ?? "").trim();
+    h.parentElement!.classList.toggle("folded", folded.has(key));
+    h.onclick = e => {
+      if ((e.target as Element).closest("button,input,select")) return;
+      if (folded.has(key)) folded.delete(key); else folded.add(key);
+      h.parentElement!.classList.toggle("folded", folded.has(key));
+      try { localStorage.setItem(FOLD_KEY, JSON.stringify([...folded])); } catch { /* sans stockage : le temps de la session */ }
+    };
+  }
+}
+
+const TYPE_LABEL: Record<string, string> = { text: "Zone de texte", block: "Bloc", connector: "Connexion", state: "État", table: "Tableau", instance: "Composant", code: "Code", math: "Formule", caption: "Légende", toc: "Sommaire", image: "Image", timing: "Chronogramme", bitfield: "Champs de bits" };
 const fmt = (v: number) => String(Math.round(v * 100) / 100);
 /** Position et taille : millimètres entiers à l'affichage (une saisie décimale reste possible). */
 const mm = (v: number) => String(Math.round(v));
@@ -141,7 +171,7 @@ export class PropsPanel {
     this.ctx = ctx;
     root.addEventListener("change", e => this.onChange(e));
     root.addEventListener("click", e => {
-      const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-p],button[data-s],button[data-pa],button[data-bv],button[data-cr],button[data-cx],button[data-tal],button[data-to],button[data-cu],button[data-cdis],button[data-capref],button[data-vsync],button[data-vunlink],button[data-tp],button[data-trule],button[data-ccor],[data-fsmsel]");
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-p],button[data-s],button[data-pa],button[data-bv],button[data-cr],button[data-cx],button[data-tal],button[data-to],button[data-cu],button[data-cdis],button[data-capref],button[data-vsync],button[data-vunlink],button[data-tp],button[data-trule],button[data-ccor],button[data-sla],button[data-mfa],[data-fsmsel]");
       if (!b || b.disabled) return;
       if (b.dataset.to) { ctx.tableOp(b.dataset.to); this.sig = ""; return; }
       if (b.dataset.cu) { ctx.componentUpdate(b.dataset.cu); this.sig = ""; return; }
@@ -181,7 +211,15 @@ export class PropsPanel {
         if (patch) { ctx.setProps(patch); this.sig = ""; }
         return;
       }
-      if ((b.dataset.pa || b.dataset.bv) && objs.length) {
+      if (b.dataset.mfa) {
+        const cur = { ...(ctx.doc()?.meta.fields ?? {}) };
+        if (b.dataset.mfa === "add") { let n = 1; while (`champ${n}` in cur) n++; cur[`champ${n}`] = ""; }
+        else delete cur[b.closest<HTMLElement>("[data-mfk]")!.dataset.mfk!];
+        ctx.setMeta({ fields: Object.keys(cur).length ? cur : undefined });
+        this.sig = "";
+        return;
+      }
+      if ((b.dataset.pa || b.dataset.bv || b.dataset.sla) && objs.length) {
         const patch = blockAction(b, objs[0]!);
         if (patch) { ctx.setBlock(patch); this.sig = ""; }
         return;
@@ -196,6 +234,9 @@ export class PropsPanel {
       else if (cmd === "edit") ctx.editText();
       else if (cmd === "fitblock") ctx.fitBlockMin();
       else if (cmd === "fsm") { ctx.fsmAction(arg!); this.sig = ""; }
+      else if (cmd === "sigtable") ctx.signalTable();
+      else if (cmd === "default") { ctx.defaultAction(arg === "clear" ? "clear" : "save"); this.sig = ""; }
+      else if (cmd === "bf") { ctx.bitfieldEdit(arg === "clear" ? { op: "clear" } : arg === "split" ? { op: "split" } : arg === "merge-" ? { op: "merge", dir: 1 } : arg === "merge+" ? { op: "merge", dir: -1 } : { op: "color", color: arg!.slice(1) }); this.sig = ""; }
       else if (cmd === "link") ctx.linkSelection();
       else if (cmd === "dup") ctx.duplicate();
       else if (cmd === "del") ctx.remove();
@@ -221,12 +262,12 @@ export class PropsPanel {
     const objs = this.ctx.selection();
     const ro = !this.ctx.editable();
     let sig = String(ro);
-    sig += `|cell:${JSON.stringify(this.ctx.cell())}|t:${JSON.stringify(this.ctx.tcell())}`;
+    sig += `|cell:${JSON.stringify(this.ctx.cell())}|t:${JSON.stringify(this.ctx.tcell())}|b:${JSON.stringify(this.ctx.bsel())}`;
     for (const o of objs) sig += `|${o.id}:${o.x},${o.y},${o.w},${o.h},${o.rot},${o.locked ? 1 : 0},${o.group ?? ""},${idOf(o.style)},${idOf(o.props)}`;
     // États : la vérification de leur machine dépend des autres états et des transitions.
     const m = selectedMachine(this.ctx.doc(), objs);
     if (m) for (const o of [...m.states, ...m.transitions.map(t => t.o)]) sig += `|m${o.id}:${idOf(o.props)}`;
-    if (!objs.length) { const d = this.ctx.doc(); sig += `|doc:${d?.meta.title}|${d?.meta.author}|${JSON.stringify(d?.meta.fonts ?? null)}`; }
+    if (!objs.length) { const d = this.ctx.doc(); sig += `|doc:${d?.meta.title}|${d?.meta.author}|${JSON.stringify(d?.meta.fonts ?? null)}|${JSON.stringify(d?.meta.fields ?? null)}`; }
     if (sig === this.sig) return; // rien n'a changé : ne pas détruire un champ en cours de saisie
     this.sig = sig;
     if (!objs.length) {
@@ -236,12 +277,28 @@ export class PropsPanel {
           <label class="pp-text"><span>Titre</span><input data-meta="title" value="${esc(d.meta.title)}"${dd}></label>
           <label class="pp-text"><span>Auteur</span><input data-meta="author" value="${esc(d.meta.author)}" placeholder="(aucun)"${dd}></label>
         </section>
+        <section><h5>Champs <span>{{nom}}</span></h5>
+          ${Object.entries(d.meta.fields ?? {}).map(([k, v]) => `<div class="pp-mf" data-mfk="${esc(k)}"><input data-mf="name" value="${esc(k)}" aria-label="Nom" spellcheck="false"${dd}><input data-mf="value" value="${esc(v)}" placeholder="valeur" aria-label="Valeur"${dd}><button data-mfa="del" class="danger" title="Supprimer le champ"${dd}>✕</button></div>`).join("")}
+          <button data-mfa="add" class="pp-add"${dd}>+ Ajouter un champ</button>
+          <p class="pp-desc">Aussi : <code>{{page}}</code> <code>{{pages}}</code> <code>{{title}}</code> <code>{{author}}</code> <code>{{date}}</code> <code>{{section}}</code>. Pour en poser un : clic droit sur la page ▸ Insérer un champ.</p>
+        </section>
         <section><h5>Polices</h5>
           <div class="pp-font"><span>Texte</span><b style="font-family:'${esc(f?.sans ?? "SPEC Sans")}','SPEC Sans'">${esc(f?.sans ?? "IBM Plex Sans")}</b></div>
           <div class="pp-font"><span>Code</span><b style="font-family:'${esc(f?.mono ?? "SPEC Mono")}','SPEC Mono'">${esc(f?.mono ?? "IBM Plex Mono")}</b></div>
           <button data-a="fonts" class="pp-add"${dd}>Changer les polices…</button>
         </section>` : ""}
-        <div class="pp-empty">Aucune sélection.</div>`;
+        <section class="pp-home"><h5>Démarrer</h5>
+          <div class="pp-quick">
+            <button data-a="toolText"${dd}>${icon("text")}<span>Texte</span><kbd>T</kbd></button>
+            <button data-a="blocks"${dd}>${icon("block")}<span>Bloc</span><kbd>B</kbd></button>
+            <button data-a="toolConnector"${dd}>${icon("connector")}<span>Fil</span><kbd>C</kbd></button>
+            <button data-a="toolState"${dd}>${icon("state")}<span>État</span><kbd>S</kbd></button>
+            <button data-a="toc"${dd} title="Sommaire à partir des titres (Titre 1, 2, 3)">${icon("document")}<span>Sommaire</span></button>
+            <button data-a="insertMenu"${dd}>${icon("insert")}<span>Insérer…</span></button>
+            <button data-a="help" title="Aide-mémoire des gestes et raccourcis">${icon("help")}<span>Aide</span><kbd>?</kbd></button>
+          </div>
+          <p class="pp-desc">Clic droit sur un objet : toutes ses actions. Double-clic : éditer son texte.</p>
+        </section>`;
       return;
     }
     const u = union(objs.map(boxOf))!;
@@ -257,7 +314,6 @@ export class PropsPanel {
     const title = single ? (single.type === "shape" ? KIND_LABEL[shapeProps(single).shape] ?? "Forme" : TYPE_LABEL[single.type] ?? single.type) : `${objs.length} objets`;
     const canRotate = objs.every(o => !(o.type === "shape" && shapeProps(o).shape === "line") && !["connector", "state", "table", "instance", "math"].includes(o.type));
     const wire = objs.some(o => o.type === "connector");
-    const labelled = single?.type === "shape" && !!labelFrame(single);
     let styleHtml = "";
     if (first) {
       const st = shapeStyle(first), linear = [...kinds].every(isLinear), d = dis(false);
@@ -301,35 +357,14 @@ export class PropsPanel {
       ${this.ctx.verilogHtml(single, dis(false))}
       ${single?.type === "text" ? this.textSection(single, dis(false)) : ""}
       ${single?.type === "timing" ? timingSection(single, this.ctx.tcell(), this.ctx.bus(), dis(false)) : ""}
+      ${single?.type === "bitfield" ? bitfieldSection(single, this.ctx.bsel(), dis(false)) : ""}
       ${single && ["code", "table", "caption", "toc"].includes(single.type) ? `<section><h5>Police <span>du document</span></h5><div class="pp-font"><span>${single.type === "code" ? "Code" : "Texte"}</span><b>${esc((single.type === "code" ? this.ctx.doc()?.meta.fonts?.mono : this.ctx.doc()?.meta.fonts?.sans) ?? (single.type === "code" ? "IBM Plex Mono" : "IBM Plex Sans"))}</b></div><button data-a="fonts" class="pp-add"${dis(false)}>Changer les polices…</button></section>` : ""}
       ${codeSection(single, dis(false))}
       ${mathSection(single, dis(false))}
       ${captionSection(single, dis(false))}
       ${tocSection(single, dis(false))}
-      ${tableSections(single?.type === "table" ? single : null, this.ctx.cell(), dis(false), swatches)}
-      ${objs.length > 1 ? `<section><h5>Aligner</h5>
-        <div class="pp-row">
-          <button data-p="align:left" title="Aligner à gauche">⊢</button><button data-p="align:hcenter" title="Centrer horizontalement">⊩</button><button data-p="align:right" title="Aligner à droite">⊣</button>
-          <button data-p="align:top" title="Aligner en haut">⊤</button><button data-p="align:vcenter" title="Centrer verticalement">⊝</button><button data-p="align:bottom" title="Aligner en bas">⊥</button>
-        </div>
-        <div class="pp-row"><button data-p="dist:h"${dis(objs.length < 3)} title="Répartir horizontalement (3 objets ou plus)">⇹ Répartir H</button><button data-p="dist:v"${dis(objs.length < 3)} title="Répartir verticalement (3 objets ou plus)">⇳ Répartir V</button></div>
-      </section>` : ""}
-      <section><h5>Ordre</h5>
-        <div class="pp-row">
-          <button data-p="z:front" title="Premier plan (Ctrl+Maj+])">⤒</button><button data-p="z:forward" title="Avancer (Ctrl+])">↑</button>
-          <button data-p="z:backward" title="Reculer (Ctrl+[)">↓</button><button data-p="z:back" title="Arrière-plan (Ctrl+Maj+[)">⤓</button>
-        </div>
-      </section>
-      <section><h5>Actions</h5>
-        <div class="pp-col">
-          ${single?.type === "text" || labelled ? `<button data-p="edit"${dis(locked)}>${labelled ? "Modifier l'étiquette" : "Modifier le texte"} <kbd>Entrée</kbd></button>` : ""}
-          ${objs.length > 1 && !(grouped && new Set(objs.map(o => o.group)).size === 1 && objs.every(o => o.group)) ? `<button data-p="group"${dis(false)}>Grouper <kbd>Ctrl+G</kbd></button>` : ""}
-          ${grouped ? `<button data-p="ungroup"${dis(false)}>Dégrouper <kbd>Ctrl+Maj+G</kbd></button>` : ""}
-          ${objs.length === 2 && objs.every(o => o.type !== "connector") && objs[0]!.page === objs[1]!.page ? `<button data-p="link"${dis(false)}>Relier par une flèche</button>` : ""}
-          <button data-p="dup"${dis(false)}>Dupliquer <kbd>Ctrl+D</kbd></button>
-          <button data-p="del" class="danger"${dis(false)}>Supprimer <kbd>Suppr</kbd></button>
-        </div>
-      </section>`;
+      ${tableSections(single?.type === "table" ? single : null, this.ctx.cell(), dis(false), swatches)}`;
+    foldSections(this.root);
     this.root.querySelectorAll<HTMLButtonElement>("[data-p]").forEach(b => { if (ro) b.disabled = true; });
   }
 
@@ -339,7 +374,7 @@ export class PropsPanel {
     if (document.body.classList.contains("noprops")) document.querySelector<HTMLElement>("#propsbtn")?.click();
     this.sig = "";
     this.render();
-    const i = this.root.querySelector<HTMLInputElement>('[data-b="title"],[data-cl],[data-tc],[data-st="name"],[data-mk="tex"],[data-cap="text"],[data-tv="label"],[data-tm="signals"]');
+    const i = this.root.querySelector<HTMLInputElement>('[data-b="title"],[data-cl],[data-tc],[data-st="name"],[data-mk="tex"],[data-cap="text"],[data-tv="label"],[data-tm="signals"],[data-bfr="name"]');
     i?.focus();
     i?.select();
   }
@@ -379,6 +414,15 @@ export class PropsPanel {
   private onChange(e: Event): void {
     const t = e.target as HTMLInputElement;
     if (t.dataset.meta) { this.ctx.setMeta({ [t.dataset.meta]: t.value }); this.sig = ""; return; }
+    if (t.dataset.mf) {
+      // Champ personnalisé : renommé (nom nettoyé, ordre gardé) ou valeur changée.
+      const old = t.closest<HTMLElement>("[data-mfk]")!.dataset.mfk!, cur = this.ctx.doc()?.meta.fields ?? {};
+      const name = t.dataset.mf === "name" ? (t.value.trim().replace(/[^\w-]+/g, "_").replace(/^([^A-Za-z_])/, "_$1").slice(0, 40) || old) : old;
+      const next = Object.fromEntries(Object.entries(cur).map(([k, v]) => (k === old ? [name, t.dataset.mf === "value" ? t.value : v] : [k, v])));
+      this.ctx.setMeta({ fields: next });
+      this.sig = "";
+      return;
+    }
     if (t.hasAttribute("data-tf")) { this.ctx.textFont(t.value); this.sig = ""; return; }
     if (t.dataset.tv !== undefined) {
       // Valeur de bus : appliquée aux cycles choisis (avec la couleur choisie).
@@ -390,6 +434,23 @@ export class PropsPanel {
     if (t.hasAttribute("data-tbw")) {
       const v = Math.max(0.05, Math.min(2, Math.round((t.valueAsNumber || 0.2) * 100) / 100));
       this.ctx.setStyle({ borderWidth: v === 0.2 ? null : v });
+      this.sig = "";
+      return;
+    }
+    if (t.dataset.bfr) {
+      this.ctx.bitfieldEdit(t.dataset.bfr === "name" ? { op: "name", name: t.value.trim() } : { op: "value", value: t.value.trim() });
+      this.sig = "";
+      return;
+    }
+    if (t.dataset.bf === "size") {
+      if (Number.isFinite(t.valueAsNumber)) this.ctx.bitfieldEdit({ op: "size", bits: t.valueAsNumber });
+      this.sig = "";
+      return;
+    }
+    if (t.dataset.bf) {
+      const r = bitfieldChange(t);
+      if (r.patch) this.ctx.setProps(r.patch);
+      if (r.error) this.ctx.flash(r.error);
       this.sig = "";
       return;
     }
@@ -417,6 +478,8 @@ export class PropsPanel {
       const k = t.dataset.cap ?? t.dataset.toc!;
       let v = t.value;
       if (k === "label") v = v.trim().replace(/[^\w.-]+/g, "-") || "fig";
+      if (k === "numbered") { this.ctx.setProps({ numbered: (t as HTMLInputElement).checked || undefined }); this.sig = ""; return; }
+      if (k === "depth") { this.ctx.setProps({ depth: Number(v) === 2 ? undefined : Number(v) }); this.sig = ""; return; }
       this.ctx.setProps({ [k]: v });
       this.sig = "";
       return;
@@ -467,7 +530,7 @@ export class PropsPanel {
       this.sig = "";
       return;
     }
-    if (t.dataset.b || t.dataset.pf) {
+    if (t.dataset.b || t.dataset.pf || t.dataset.sl || t.dataset.so) {
       const o = this.ctx.selection()[0];
       const patch = o ? blockChange(t, o) : null;
       if (patch) this.ctx.setBlock(patch);

@@ -1,4 +1,7 @@
 import { cycleAt, cyclesOf, timingProps } from "../../core/timing/timing.ts";
+import { bitfieldDown, bitfieldHandle, bitfieldMove, bitfieldUp } from "./bitfieldGestures.ts";
+import { portMoveDown, portMoveMove, portMoveUp } from "./portGestures.ts";
+import { bitfieldProps, layoutBitfield, sizeBitfield } from "../../core/bitfield/bitfield.ts";
 import type { Id, SpecDocument, SpecObject } from "../../core/model/types.ts";
 import {
   boundsOf, boxOf, containedObjects, deleteObjects, duplicateObjects, expandGroups, moveObjects, moveToPage, setBox, setProps,
@@ -21,7 +24,7 @@ import { attachAt, bendFor, fixedAngle, moveSegment, pagePoints, rerouted, sameA
 
 import { DRAG_THRESHOLD, SNAP_PX, SVG_NS, type Gesture, type HandleId, type InteractContext, type Tool } from "./gesture.ts";
 import {
-  createText, createShape, createBlockAt, createTableAt, createComponentAt, createCodeAt, createTimingAt, createDocObjectAt, createMathAt, createStateAt
+  createText, createShape, createBlockAt, createTableAt, createComponentAt, createCodeAt, createTimingAt, createBitfieldAt, createDocObjectAt, createMathAt, createStateAt
 } from "./creation.ts";
 import { drawOverlay } from "./overlay.ts";
 export type { Tool, TimingEdit, InteractContext } from "./gesture.ts";
@@ -58,6 +61,8 @@ export class Interaction {
   cell: { id: Id; r1: number; c1: number; r2: number; c2: number } | null = null;
   /** Cycles choisis dans un chronogramme sélectionné (J16) : signaux r1..r2, cycles c1..c2. */
   tcell: { id: Id; r1: number; c1: number; r2: number; c2: number } | null = null;
+  /** Bits choisis dans des champs de bits sélectionnés : de a (ancre) à b. */
+  bsel: { id: Id; a: number; b: number } | null = null;
   /** @internal Utilisé par creation.ts / overlay.ts. */
   readonly ctx: InteractContext;
 
@@ -77,6 +82,7 @@ export class Interaction {
     const all = expandGroups(doc, ids);
     if (!(all.length === 1 && this.cell?.id === all[0])) this.cell = null;
     if (!(all.length === 1 && this.tcell?.id === all[0])) this.tcell = null;
+    if (!(all.length === 1 && this.bsel?.id === all[0])) this.bsel = null;
     this.ids = all;
     this.pageId = all.length ? doc.objects[all[0]!]!.page : pageId ?? null;
     this.ctx.changed();
@@ -163,6 +169,8 @@ export class Interaction {
           return true;
         }
       }
+      if (o.type === "bitfield" && bitfieldHandle(this, o, handle)) return true;
+      if (o.type === "block" && handle.startsWith("addport:")) { this.ctx.addPort(o.id, handle.slice(8) as "left"); return true; }
       if (o.type === "timing" && (handle === "taddcyc" || handle === "taddsig")) {
         this.ctx.timingEdit(o.id, handle === "taddcyc" ? { op: "cycles", k: 1 } : { op: "addSignal" });
         return true;
@@ -206,6 +214,7 @@ export class Interaction {
     // Glisser depuis un port (sans outil) : un fil part de ce port, comme dans Venturi.
     if (hit && this.ctx.editable()) {
       const port = attachAt(doc, hit.pageId, hit.x, hit.y, this.portTol(), { portsOnly: true });
+      if (port && e.altKey && port.kind === "port" && portMoveDown(this, port, hit.pageId)) return true;
       if (port) {
         this.g = { kind: "wire", pageId: hit.pageId, from: port, to: null, cx0: e.clientX, cy0: e.clientY, moved: false };
         return true;
@@ -240,6 +249,11 @@ export class Interaction {
         }
       }
     }
+    // Champs de bits déjà sélectionnés : clic sur un champ = le champ entier, glisser = plage de bits (Maj : étendre).
+    // La ligne des indices et le nom du bus servent à le déplacer.
+    // Champs de bits : un clic choisit la case et le glisser déplace l'objet ; Alt : couper ; Maj : plage de bits.
+    const bobj = id && hit ? doc.objects[id] : undefined;
+    if (bobj?.type === "bitfield" && this.ctx.editable() && bitfieldDown(this, bobj, hit!.x, hit!.y, { shift: e.shiftKey, alt: e.altKey, selected: tobj === bobj })) return true;
     if (tobj?.type === "timing" && !tobj.locked && this.ctx.editable()) {
       const c = cycleAt(timingProps(tobj), this.ctx.fonts()!, hit!.x - tobj.x, hit!.y - tobj.y);
       if (c && c.c >= 0) {
@@ -276,6 +290,7 @@ export class Interaction {
     const g = this.g;
     if (!g) { this.hoverAt(e); return; }
     const W = this.ctx.workspace, k = W.scale;
+    if (g.kind === "portmove") { portMoveMove(this, g, e.clientX, e.clientY, e.shiftKey); return; }
     if (g.kind === "wire" || g.kind === "rewire") {
       const pt = W.toPage(g.pageId, e.clientX, e.clientY);
       const doc = this.ctx.doc()!;
@@ -392,6 +407,7 @@ export class Interaction {
       if (c && (c.r !== this.cell.r2 || c.c !== this.cell.c2)) { this.cell = { ...this.cell, r2: c.r, c2: c.c }; this.ctx.changed(); this.draw(); }
       return;
     }
+    if (g.kind === "bsel" || g.kind === "bfedge") { bitfieldMove(this, g, e.clientX, e.clientY); return; }
     if (g.kind === "tsel") {
       const o = this.ctx.doc()!.objects[g.id], pt = W.toPage(g.pageId, e.clientX, e.clientY);
       if (!o || !this.tcell) return;
@@ -449,6 +465,14 @@ export class Interaction {
         const l = layoutTable(tmp, this.ctx.fonts()!);
         tmp.y = o.y; tmp.w = l.width; tmp.h = l.height;
       }
+      if (o.type === "bitfield") {
+        const p = sizeBitfield(bitfieldProps(o), this.ctx.fonts()!, box0.w, box0.h), l = layoutBitfield(p, this.ctx.fonts()!);
+        tmp.props = p as unknown as Record<string, unknown>;
+        // Le côté opposé à la poignée reste en place.
+        if (g.handle.includes("w")) tmp.x = g.start.x + g.start.w - l.w;
+        if (g.handle.includes("n")) tmp.y = g.start.y + g.start.h - l.h;
+        tmp.w = l.w; tmp.h = l.h;
+      }
       g.box = { x: tmp.x, y: tmp.y, w: tmp.w, h: tmp.h };
       W.preview(tmp);
       this.previewWires(new Map([[g.id, tmp]]));
@@ -497,6 +521,7 @@ export class Interaction {
     if (!g) return;
     const W = this.ctx.workspace;
     if (g.kind === "wire") { this.finishWire(g); return; }
+    if (g.kind === "portmove") { portMoveUp(this, g); return; }
     if (g.kind === "rewire") {
       if (g.to) {
         const to = g.to;
@@ -523,6 +548,7 @@ export class Interaction {
       return;
     }
     if (g.kind === "tsel" || g.kind === "csel") { this.ctx.changed(); this.draw(); return; }
+    if (g.kind === "bsel" || g.kind === "bfedge") { bitfieldUp(this, g); return; }
     if (g.kind === "label") { this.draw(); return; }
     if (g.kind === "wp") { const w = g.wps; if (w) this.ctx.edit(d => setProps(d, [g.id], { waypoints: w })); this.draw(); return; }
     if (g.kind === "ctrl") { const c = g.ctrl; if (c) this.ctx.edit(d => setProps(d, [g.id], { ctrl: c })); this.draw(); return; }
@@ -563,7 +589,7 @@ export class Interaction {
         this.ctx.edit(d => { copies = duplicateObjects(d, ids, dx, dy); });
         this.select(copies);
       } else if (dx !== 0 || dy !== 0) {
-        this.ctx.edit(d => moveObjects(d, ids, dx, dy));
+        this.ctx.edit(d => { moveObjects(d, ids, dx, dy); this.ctx.afterMove(d, ids); });
       }
       this.draw();
       return;
@@ -571,6 +597,11 @@ export class Interaction {
     if (g.kind === "resize") {
       const b = g.box;
       const isTable = this.ctx.doc()!.objects[g.id]?.type === "table";
+      if (this.ctx.doc()!.objects[g.id]?.type === "bitfield") {
+        if (b.w !== g.start.w || b.h !== g.start.h) this.ctx.edit(d => { const t = d.objects[g.id]!; t.props = sizeBitfield(bitfieldProps(t), this.ctx.fonts()!, b.w, b.h) as unknown as Record<string, unknown>; t.x = b.x; t.y = b.y; });
+        this.draw();
+        return;
+      }
       if (isTable && (b.x !== g.start.x || b.w !== g.start.w)) {
         const k0 = b.w / g.start.w;
         this.ctx.edit(d => { const t = d.objects[g.id]!; t.x = Math.round(b.x * 1e4) / 1e4; t.props = scaleCols(tableProps(t), k0) as unknown as Record<string, unknown>; });
@@ -606,6 +637,7 @@ export class Interaction {
       else if (g.tool.startsWith("comp:")) createComponentAt(this, g);
       else if (g.tool === "code") createCodeAt(this, g);
       else if (g.tool === "timing") createTimingAt(this, g);
+      else if (g.tool === "bitfield") createBitfieldAt(this, g);
       else if (g.tool.startsWith("caption:") || g.tool.startsWith("toc:")) createDocObjectAt(this, g);
       else if (g.tool === "math") createMathAt(this, g);
       else createShape(this, g);
@@ -651,7 +683,7 @@ export class Interaction {
     const id = newId("o");
     this.ctx.edit(d => {
       const c = from.kind === "state" && to.kind === "state" ? createTransition(d, id, g.pageId, from.obj!, to.obj!) : createConnectorFor(d, id, g.pageId, from, to);
-      d.objects[id] = c;
+      d.objects[id] = this.ctx.withDefaults(c);
       d.pages.find(p => p.id === g.pageId)!.order.push(id);
     });
     this.select([id]);
@@ -660,7 +692,8 @@ export class Interaction {
   }
 
   /** Aperçu des fils reliés à des objets modifiés (déplacement, redimensionnement, rotation en cours). */
-  private previewWires(overrides: Map<Id, SpecObject>): void {
+  /** @internal Aussi utilisé par portGestures.ts. */
+  previewWires(overrides: Map<Id, SpecObject>): void {
     const doc = this.ctx.doc();
     if (!doc) return;
     for (const c of this.wires) this.ctx.workspace.preview(rerouted(doc, c, overrides));
@@ -818,6 +851,8 @@ export function handlesFor(o: SpecObject): HandleId[] {
   if (o.type === "instance") return [];
   // Chronogramme : taille donnée par ses signaux et la largeur d'un cycle (panneau).
   if (o.type === "timing") return [];
+  // Champs de bits : la largeur règle celle d'un bit, la hauteur l'échelle (textes compris).
+  if (o.type === "bitfield") return ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
   // Code : largeur seulement (hauteur = lignes) ; formule : taille réglée par son corps (panneau).
   if (o.type === "code" || o.type === "caption" || o.type === "toc") return ["w", "e"];
   if (o.type === "math") return [];

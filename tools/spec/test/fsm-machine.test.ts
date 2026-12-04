@@ -101,3 +101,16 @@ test("machine : le Verilog généré se relit (états, reset, transitions)", () 
   assert.equal(vIdent("1st"), "S_1st");
   assert.equal(vIdent("case"), "case_st");
 });
+
+test("transition à condition : barre en travers de la flèche, condition à côté ; action seule : pas de barre", async () => {
+  const { connectorScene } = await import("../src/core/connectors/connectors.ts");
+  const { d, state, trans } = setup();
+  const a = state(40, 40), b = state(90, 40);
+  const withCond = trans(a, b, "go / ack"), actionOnly = trans(b, a, " / ack");
+  relayoutConnectors(d);
+  const sc = connectorScene(d.objects[withCond.id]!, FONTS), so = connectorScene(d.objects[actionOnly.id]!, FONTS);
+  const ticks = (x: ReturnType<typeof connectorScene>) => x.paths.filter(p => /^M[-\d.]+ [-\d.]+L[-\d.]+ [-\d.]+$/.test(p.d) && p.fill === null).length;
+  assert.equal(ticks(sc), 1);
+  assert.equal(sc.fragments[0]!.text, "go / ack");
+  assert.equal(ticks(so), 0);
+});

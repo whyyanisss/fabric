@@ -75,7 +75,7 @@ export function setMaster(doc: SpecDocument, pageIds: Id[], masterId: Id | null)
 
 /* ---------- Titres, légendes, champs ---------- */
 
-interface Heading { page: number; level: number; text: string; y: number; x: number }
+interface Heading { page: number; level: number; text: string; y: number; x: number; obj: string }
 
 type RtNode = { type: string; attrs?: { level?: number }; content?: RtNode[]; text?: string };
 const plain = (n: RtNode): string => n.text ?? (n.content ?? []).map(plain).join("");
@@ -103,9 +103,9 @@ export function headings(doc: SpecDocument): Heading[] {
       if (o.type !== "text" || tocs.some(t => isTocTitle(o, t))) continue;
       let dy = 0;
       for (const b of ((o.props.content as RtDoc | undefined)?.content ?? []) as RtNode[]) {
-        if (b.type === "heading" && (b.attrs?.level ?? 1) <= 2) {
+        if (b.type === "heading" && (b.attrs?.level ?? 1) <= 3) {
           const t = plain(b).trim();
-          if (t && !t.includes("{{")) out.push({ page: i + 1, level: b.attrs?.level ?? 1, text: t, y: o.y + dy, x: o.x });
+          if (t && !t.includes("{{")) out.push({ page: i + 1, level: b.attrs?.level ?? 1, text: t, y: o.y + dy, x: o.x, obj: o.id });
         }
         dy += 6;
       }
@@ -132,6 +132,7 @@ export type Values = Record<string, string>;
 export function fieldValues(doc: SpecDocument): Map<Id, Values> {
   const content = contentPages(doc), hs = headings(doc).filter(h => h.level === 1);
   const base: Values = {
+    ...(doc.meta.fields ?? {}),
     pages: String(content.length), title: doc.meta.title, author: doc.meta.author, date: (doc.meta.modified || doc.meta.created).slice(0, 10)
   };
   for (const { o } of captions(doc)) {
@@ -198,8 +199,27 @@ export function captionScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[
 /* ---------- Sommaire : rendu ---------- */
 
 export type TocKind = "headings" | "figures" | "tables";
-export interface TocEntry { level: number; text: string; page: number }
-export interface TocProps { kind: TocKind; entries: TocEntry[] }
+export interface TocEntry { level: number; text: string; page: number; num?: string }
+export interface TocProps {
+  kind: TocKind;
+  entries: TocEntry[];
+  /** Sommaire : niveaux de titres repris (1, 2 ou 3 ; 2 par défaut). */
+  depth?: number;
+  /** Sommaire : titres numérotés (1, 1.1, 1.1.1). */
+  numbered?: boolean;
+}
+
+/** Titres repris par un sommaire, avec leur numéro de section (compté sur tous les titres du document). */
+export function tocHeadings(doc: SpecDocument, t: Pick<TocProps, "depth">): (Heading & { num: string })[] {
+  const n = [0, 0, 0], depth = t.depth ?? 2, out: (Heading & { num: string })[] = [];
+  for (const h of headings(doc)) {
+    const l = Math.max(1, Math.min(3, h.level));
+    n[l - 1]!++;
+    for (let k = l; k < 3; k++) n[k] = 0;
+    if (l <= depth) out.push({ ...h, num: n.slice(0, l).join(".") });
+  }
+  return out;
+}
 export const tocProps = (o: { props: Record<string, unknown> }) => o.props as unknown as TocProps;
 export const TOC_LABEL: Record<TocKind, string> = { headings: "Sommaire", figures: "Liste des figures", tables: "Liste des tableaux" };
 export const TOC_LINE = 6;
@@ -212,10 +232,10 @@ export function tocScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; f
   entries.forEach((e, i) => {
     const bold = e.level === 1 && t.kind === "headings";
     const font: FontKey = bold ? "sans-semibold" : "sans-regular", size = (bold ? 10.5 : 10) * PT_MM;
-    const y = i * TOC_LINE + TOC_LINE * 0.72, x = e.level === 2 ? TOC_INDENT : 0;
+    const y = i * TOC_LINE + TOC_LINE * 0.72, x = (Math.max(1, e.level) - 1) * TOC_INDENT;
     const num = e.page ? String(e.page) : "", nw = adv(font, size, num);
     // Texte coupé avec « … » s'il est trop long pour laisser la place des points et du numéro.
-    let label = e.text;
+    let label = t.numbered && e.num ? `${e.num}  ${e.text}` : e.text;
     const room = o.w - x - nw - 8;
     while (label.length > 1 && adv(font, size, label) > room) label = label.slice(0, -2) + "…";
     fragments.push({ text: label, font, size, color: "#111827", x, y });
@@ -245,14 +265,13 @@ export function relayoutDocument(doc: SpecDocument, fonts: FontSet): void {
     const c = captionProps(o), n = (count[c.kind] = (count[c.kind] ?? 0) + 1);
     if (c.number !== n) o.props = { ...o.props, number: n };
   }
-  const hs = headings(doc);
   for (const o of Object.values(doc.objects)) {
     if (o.type === "caption") {
       const h = Math.round(captionScene(o, fonts).height * 1e4) / 1e4;
       if (o.h !== h) o.h = h;
     } else if (o.type === "toc") {
       const t = tocProps(o);
-      const entries: TocEntry[] = t.kind === "headings" ? hs.map(h => ({ level: h.level, text: h.text, page: h.page }))
+      const entries: TocEntry[] = t.kind === "headings" ? tocHeadings(doc, t).map(h => ({ level: h.level, text: h.text, page: h.page, ...(t.numbered ? { num: h.num } : {}) }))
         : caps.filter(c => captionProps(c.o).kind === (t.kind === "figures" ? "figure" : "table"))
           .map(c => ({ level: 1, text: `${CAPTION_LABEL[captionProps(c.o).kind]} ${captionProps(c.o).number ?? "?"} — ${captionProps(c.o).text}`, page: c.page }));
       if (JSON.stringify(entries) !== JSON.stringify(t.entries)) o.props = { ...o.props, entries };
@@ -268,7 +287,7 @@ export function relayoutDocument(doc: SpecDocument, fonts: FontSet): void {
  */
 export function tocTargets(doc: SpecDocument, toc: SpecObject): { page: number; y: number }[] {
   const t = tocProps(toc);
-  if (t.kind === "headings") return headings(doc).map(h => ({ page: h.page, y: h.y }));
+  if (t.kind === "headings") return tocHeadings(doc, t).map(h => ({ page: h.page, y: h.y }));
   return captions(doc).filter(c => captionProps(c.o).kind === (t.kind === "figures" ? "figure" : "table")).map(c => ({ page: c.page, y: c.o.y }));
 }
 
@@ -362,5 +381,7 @@ export function validateToc(o: { props: Record<string, unknown> }, path: string)
   const e: string[] = [], p = o.props;
   if (!["headings", "figures", "tables"].includes(p.kind as string)) e.push(`${path}.props.kind : "headings", "figures" ou "tables" attendu`);
   if (!Array.isArray(p.entries)) e.push(`${path}.props.entries : liste attendue`);
+  if (p.depth !== undefined && ![1, 2, 3].includes(p.depth as number)) e.push(`${path}.props.depth : 1, 2 ou 3 attendu`);
+  if (p.numbered !== undefined && typeof p.numbered !== "boolean") e.push(`${path}.props.numbered : booléen attendu`);
   return e;
 }

@@ -1,4 +1,5 @@
 import { timingScene } from "../timing/timing.ts";
+import { bitfieldScene } from "../bitfield/bitfield.ts";
 import type { Page, SpecDocument, SpecObject } from "../model/types.ts";
 import { layoutRichText, plainDoc, type FontSet, type RtDoc, type TextFragment, type TextLayout } from "../text/index.ts";
 import { scaleLayout } from "../text/layout.ts";
@@ -26,7 +27,7 @@ import { bindFields, captionScene, fieldValues, flowObjects, hasFields, masterOf
  */
 
 export interface SceneItem {
-  kind: "text" | "shape" | "block" | "connector" | "state" | "table" | "instance" | "code" | "math" | "caption" | "toc" | "image" | "timing";
+  kind: "text" | "shape" | "block" | "connector" | "state" | "table" | "instance" | "code" | "math" | "caption" | "toc" | "image" | "timing" | "bitfield";
   id: string;
   x: number;
   y: number;
@@ -105,6 +106,10 @@ export function objectItem(o: SpecObject, fonts: FontSet): SceneItem | null {
   if (o.type === "timing") {
     const t = timingScene(o, fonts);
     return { kind: "timing", id: o.id, x: o.x, y: o.y, w: o.w, h: t.height, rot: o.rot, linear: false, paths: t.paths, fragments: t.fragments };
+  }
+  if (o.type === "bitfield") {
+    const t = bitfieldScene(o, fonts);
+    return { kind: "bitfield", id: o.id, x: o.x, y: o.y, w: o.w, h: t.height, rot: o.rot, linear: false, paths: t.paths, fragments: t.fragments };
   }
   if (o.type === "image") {
     const p = imageProps(o);

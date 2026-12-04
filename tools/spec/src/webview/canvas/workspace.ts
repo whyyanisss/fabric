@@ -119,6 +119,13 @@ export class Workspace {
     return best;
   }
 
+  /** Point écran (px) d'un point d'une page (mm) : inverse de toPage. */
+  toClient(pageId: string, x: number, y: number): { x: number; y: number } {
+    const s = this.slots.get(pageId);
+    const r = s ? s.svg.getBoundingClientRect() : { left: 0, top: 0 };
+    return { x: r.left + x * this.scale, y: r.top + y * this.scale };
+  }
+
   /** Coordonnées locales (mm) d'un point écran dans une page donnée. */
   toPage(pageId: string, clientX: number, clientY: number): { x: number; y: number } {
     const s = this.slots.get(pageId);

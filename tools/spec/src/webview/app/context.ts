@@ -1,5 +1,8 @@
 import "./shell.ts";
 import { fitTiming } from "../../core/timing/timing.ts";
+import { fitBitfield } from "../../core/bitfield/bitfield.ts";
+import { declutterConnectors } from "../../core/connectors/declutter.ts";
+import { autoHelp } from "../features/help.ts";
 import type { TimingEdit } from "../canvas/interact.ts";
 import {
   alignObjects, distributeObjects, movePage, renamePage, reorder, setLocked, setProps, setRotation, setStyle, ungroupObjects, type Page
@@ -32,6 +35,11 @@ import { copyRef, duplicate, insertPageAt, newMaster, removePage, setupCtx } fro
 import { runTableOp, tableEdit } from "../features/tables.ts";
 import { closeEditor, editingId, editor, openEditor, richEdit } from "../features/text.ts";
 import { busState, timingEdit } from "../features/timing.ts";
+import { bitSel, bitfieldEdit, editBitfieldInline } from "../features/bitfield.ts";
+import { defaultAction, hasDefault, withDefaults } from "../features/defaults.ts";
+import { signalTable } from "../features/signals.ts";
+import { snapMovedPorts } from "../features/align.ts";
+import { addPortInline } from "../features/blockInline.ts";
 import { fsmAction, type FsmAction } from "../features/fsm.ts";
 import { sourceStatus, syncVerilog } from "../features/verilog.ts";
 import { zoom } from "../features/zoom.ts";
@@ -47,6 +55,8 @@ export const vscode = acquireVsCodeApi();
 export const post = (m: WebviewMessage) => vscode.postMessage(m);
 
 export const PASTE_OFFSET = 5; // mm
+/** Dernière position du pointeur sur une page (coller à l'endroit de la souris) ; inside : il est sur l'espace de travail. */
+export const pointer: { pageId: string | null; x: number; y: number; inside: boolean } = { pageId: null, x: 0, y: 0, inside: false };
 
 export let fileName = "";
 export const setFileName = (n: string) => { fileName = n; };
@@ -57,10 +67,12 @@ export const sync = new DocSync(m => vscode.postMessage(m), () => render());
 // Après chaque modification : les connexions suivent les objets qu'elles relient (même étape d'annulation).
 // Les tableaux d'abord (leur hauteur suit leur contenu), puis les fils qui peuvent s'y accrocher.
 sync.setAfterEdit(d => {
-  if (fonts) for (const o of Object.values(d.objects)) { if (o.type === "table") fitTable(o, fonts); else if (o.type === "code") fitCode(o, fonts); else if (o.type === "timing") fitTiming(o, fonts); }
+  if (fonts) for (const o of Object.values(d.objects)) { if (o.type === "table") fitTable(o, fonts); else if (o.type === "code") fitCode(o, fonts); else if (o.type === "timing") fitTiming(o, fonts); else if (o.type === "bitfield") fitBitfield(o, fonts); }
   // Numéros des légendes, sommaires, pages modèles en fin de document (J11).
   if (fonts) relayoutDocument(d, fonts);
   relayoutConnectors(d);
+  // Textes des fils (étiquettes, largeurs de bus) décalés s'ils chevauchent un nom de port, un texte ou un objet.
+  if (fonts && autoHelp()) declutterConnectors(d, fonts);
 });
 export const objects = new ObjectCache();
 
@@ -86,6 +98,13 @@ export const panel = new PagePanel($("#panel"), {
   currentPageId: () => workspace.currentPageId,
   objects,
   goTo: id => workspace.scrollToPage(id),
+  reveal: objId => {
+    const o = sync.doc?.objects[objId];
+    if (!o) return;
+    workspace.scrollToPage(o.page);
+    sel.select([objId]);
+    requestAnimationFrame(() => document.querySelector(`svg.page g.obj[data-id="${objId}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
+  },
   insert: index => insertPageAt(index),
   duplicate: id => duplicate(id),
   remove: id => removePage(id),
@@ -105,6 +124,10 @@ export const sel = new Interaction({
   edit: fn => edit(fn),
   math: () => loadMath(m => vscode.postMessage(m)),
   timingEdit: (id, op) => timingEdit(id, op),
+  editBitfield: (id, a, b, seed) => editBitfieldInline(id, a, b, seed),
+  withDefaults: o => withDefaults(o),
+  afterMove: (d, ids) => snapMovedPorts(d, ids),
+  addPort: (id, side) => addPortInline(id, side),
   openEditor: (id, isNew) => openEditor(id, isNew),
   component: key => findDef(sync.doc, key)?.def ?? null,
   flash: msg => flash(msg),
@@ -148,6 +171,11 @@ export const props = new PropsPanel($("#props"), {
   tcell: () => (sel.tcell && sel.ids.length === 1 && sel.ids[0] === sel.tcell.id ? sel.tcell : null),
   timingEdit: (op: TimingEdit) => { if (sel.tcell) timingEdit(sel.tcell.id, op); else if (sel.ids[0]) timingEdit(sel.ids[0], op); },
   bus: (label?: string, color?: string) => busState(label, color),
+  bsel: () => bitSel(),
+  defaultAction: kind => defaultAction(kind),
+  hasDefault: o => hasDefault(o),
+  signalTable: () => signalTable(),
+  bitfieldEdit: op => bitfieldEdit(op),
   verilogHtml: (o, dis) => verilogSection(o, o ? sourceStatus(o) : undefined, dis),
   verilogSync: () => syncVerilog(sel.ids),
   verilogUnlink: () => edit(d => { for (const id of sel.ids) { const o = d.objects[id]; if (o && sourceOf(o)) { const { source: _s, ...rest } = o.props; o.props = rest; } } }),

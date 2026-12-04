@@ -57,7 +57,7 @@ export const BLOCK_PRESETS: BlockPreset[] = [
   op("eq", "Comparateur", "comparateur égal equal == compare", "compare", "c", "==", ab(8, 1)),
   op("lt", "Inférieur", "inférieur less than < compare", "compare", "c", "<", ab(8, 1)),
   op("shl", "Décalage", "décalage shift gauche << barrel", "shift", "sh", "<<1", [P("a", "in", "left", 8), P("y", "out", "right", 8)]),
-  op("slice", "Extraction de bits", "extraction tranche slice bits [:]", "bits", "sl", "[:]", [P("a", "in", "left", 8), P("y", "out", "right", 4)]),
+  op("slice", "Extraction de bits", "extraction tranche slice bits [:] sélecteur découpage bus", "bits", "sl", "[:]", [P("a", "in", "left", 8), { ...P("hi", "out", "right", 4), bits: [7, 4] }, { ...P("lo", "out", "right", 4), bits: [3, 0] }]),
   op("concat", "Concaténation", "concaténation concat bits {,}", "bits", "cc", "{,}", [P("a", "in", "left", 4), P("b", "in", "left", 4), P("y", "out", "right", 8)]),
   op("mux2", "Multiplexeur", "mux multiplexeur sélecteur", "processing", "m", "", [P("d0", "in", "left", 8), P("d1", "in", "left", 8), P("y", "out", "right", 8), P("sel", "in", "bottom")], { form: "mux" }),
   // Blocs fonctionnels

@@ -6,6 +6,7 @@ import { shapeProps } from "../../core/shapes/shapes.ts";
 import { angleTo, circleOf } from "../../core/fsm/fsm.ts";
 import { layoutTable } from "../../core/tables/tables.ts";
 import { ROW_H, timingProps } from "../../core/timing/timing.ts";
+import { bitfieldProps, cellEdges, layoutBitfield, bitWidth } from "../../core/bitfield/bitfield.ts";
 import type { FontSet } from "../../core/text/fonts.ts";
 
 /** Point de contact d'un objet (comme draw.io) : un côté et une position le long de ce côté (0 → 1). */
@@ -29,6 +30,14 @@ export function contactPoints(o: SpecObject, fonts: FontSet | null): ContactPoin
     }
     for (let k = 0; k + 1 < l.xs.length; k++) { const c = (l.xs[k]! + l.xs[k + 1]!) / 2 / o.w; out.push({ side: "top", t: r4(c) }, { side: "bottom", t: r4(c) }); }
     return out;
+  }
+  if (o.type === "bitfield" && fonts && o.w > 0 && o.h > 0) {
+    // Une accroche en haut et en bas de chaque case (première et dernière rangée), et au milieu des côtés.
+    const p = bitfieldProps(o), l = layoutBitfield(p, fonts), bw = bitWidth(p), e = cellEdges(p), out: ContactPoint[] = [];
+    const at = (lane: (typeof l.lanes)[number], side: Side) => { for (const c of lane.pieces) out.push({ side, t: r4((l.busW + (lane.msb - c.msb) * bw + (c.msb - c.lsb + 1) * bw / 2) / o.w) }); };
+    at(l.lanes[0]!, "top"); at(l.lanes[l.lanes.length - 1]!, "bottom");
+    const mid = r4((e.top + l.cellH / 2) / o.h);
+    return [...out, { side: "left", t: mid }, { side: "right", t: mid }];
   }
   if (o.type === "timing" && o.h > 0) {
     const p = timingProps(o), top0 = p.numbers ? 4 : 0, out: ContactPoint[] = [];

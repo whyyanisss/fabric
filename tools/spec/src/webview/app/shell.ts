@@ -1,5 +1,6 @@
 import { editorCss } from "../../core/text/index.ts";
 import { fontClassesCss } from "../canvas/render.ts";
+import { icon } from "./icons.ts";
 
 /** Coque de l'interface : barre d'outils, panneaux, zone de travail, barre d'état. Construite à l'import (avant tout service). */
 
@@ -9,34 +10,40 @@ app.innerHTML = `
   <span class="logo"><i></i>SPEC</span>
   <span id="doc" class="doc"></span>
   <span class="sep"></span>
-  <button data-a="togglePanel" class="icon" title="Afficher / masquer le panneau des pages" aria-pressed="true">☰</button>
-  <button data-a="undo" class="icon" title="Annuler (Ctrl+Z)">↶</button>
-  <button data-a="redo" class="icon" title="Rétablir (Ctrl+Y)">↷</button>
+  <button data-a="togglePanel" class="icon" title="Panneau des pages" aria-label="Afficher ou masquer le panneau des pages" aria-pressed="true">${icon("panel")}</button>
+  <button data-a="undo" class="icon" title="Annuler (Ctrl+Z)" aria-label="Annuler">${icon("undo")}</button>
+  <button data-a="redo" class="icon" title="Rétablir (Ctrl+Y)" aria-label="Rétablir">${icon("redo")}</button>
   <span class="sep"></span>
-  <button data-a="toolSelect" id="tool-select" class="tool" title="Sélection (V)" aria-pressed="true">↖</button>
-  <button data-a="toolText" id="tool-text" class="tool" title="Texte (T)" aria-pressed="false">T</button>
-  <button data-a="shapes" id="tool-shape" class="tool shape" title="Formes" aria-pressed="false" aria-haspopup="menu"><i></i>▾</button>
-  <button data-a="blocks" id="tool-block" class="tool block" title="Blocs (B)" aria-pressed="false" aria-haspopup="menu"><i></i>Blocs ▾</button>
-  <button data-a="toolConnector" id="tool-connector" class="tool" title="Connexion (C)" aria-pressed="false">⤳</button>
-  <button data-a="toolState" id="tool-state" class="tool" title="État (S)" aria-pressed="false">◯</button>
-  <button data-a="insertMenu" id="tool-insert" class="tool" title="Insérer" aria-pressed="false" aria-haspopup="menu">Insérer ▾</button>
+  <span class="tgroup" role="toolbar" aria-label="Créer">
+    <button data-a="toolSelect" id="tool-select" class="tool" title="Sélection (V)" aria-label="Sélection" aria-pressed="true">${icon("select")}</button>
+    <button data-a="toolText" id="tool-text" class="tool" title="Texte (T)" aria-label="Texte" aria-pressed="false">${icon("text")}</button>
+    <button data-a="shapes" id="tool-shape" class="tool shape" title="Formes (R, O, L, A, N)" aria-label="Formes" aria-pressed="false" aria-haspopup="menu"><i></i>${icon("chevron", 12)}</button>
+    <button data-a="blocks" id="tool-block" class="tool block" title="Blocs (B)" aria-pressed="false" aria-haspopup="menu"><i></i>${icon("block")}<span>Blocs</span>${icon("chevron", 12)}</button>
+    <button data-a="toolConnector" id="tool-connector" class="tool" title="Connexion (C)" aria-label="Connexion" aria-pressed="false">${icon("connector")}</button>
+    <button data-a="toolState" id="tool-state" class="tool" title="État de machine (S)" aria-label="État" aria-pressed="false">${icon("state")}</button>
+    <button data-a="insertMenu" id="tool-insert" class="tool" title="Insérer : tableau, image, chronogramme, champs de bits, code, formule, légendes, champs" aria-pressed="false" aria-haspopup="menu">${icon("insert")}<span>Insérer</span>${icon("chevron", 12)}</button>
+  </span>
   <span class="grow"></span>
-  <button data-a="documentMenu" id="docbtn" title="Document" aria-haspopup="menu">Document ▾</button>
-  <button class="p" data-a="exportPdf" title="Exporter" aria-haspopup="dialog">Exporter ▾</button>
-  <button data-a="toggleProps" id="propsbtn" class="icon" title="Afficher / masquer le panneau de droite" aria-pressed="true">◨</button>
+  <span class="tgroup doc-group" role="toolbar" aria-label="Document">
+    <button data-a="help" id="helpbtn" class="icon" title="Aide-mémoire des gestes et raccourcis (?)" aria-label="Aide-mémoire">${icon("help")}</button>
+    <button data-a="documentMenu" id="docbtn" title="Document : mise en page, polices, grille, pages modèles, JSON" aria-haspopup="menu">${icon("document")}<span>Document</span>${icon("chevron", 12)}</button>
+    <button class="p" data-a="exportPdf" title="Exporter : PDF, SVG, PNG, JSON" aria-haspopup="dialog">${icon("export")}<span>Exporter</span></button>
+    <button data-a="toggleProps" id="propsbtn" class="icon" title="Panneau des propriétés" aria-label="Afficher ou masquer le panneau des propriétés" aria-pressed="true">${icon("props")}</button>
+  </span>
 </header>
 <aside id="panel"></aside>
 <main id="ws" tabindex="-1"><div id="upd" hidden></div><div id="pages"></div><div id="lock" hidden></div></main>
 <aside id="props"></aside>
 <footer id="status">
-  <span class="pnav"><button data-a="prevPage" class="icon" title="Page précédente (Page préc.)">‹</button>Page <input id="pgnum" type="number" min="1" aria-label="Aller à la page"> / <span id="pgcount"></span><button data-a="nextPage" class="icon" title="Page suivante (Page suiv.)">›</button></span>
+  <span class="pnav"><button data-a="prevPage" class="icon" title="Page précédente (Page préc.)" aria-label="Page précédente">${icon("prev", 14)}</button>Page <input id="pgnum" type="number" min="1" aria-label="Aller à la page"> / <span id="pgcount"></span><button data-a="nextPage" class="icon" title="Page suivante (Page suiv.)" aria-label="Page suivante">${icon("next", 14)}</button></span>
   <button data-a="pageSetup" id="pagefmt" class="stb" title="Mise en page de la page courante" aria-haspopup="dialog">A4 portrait ▾</button>
   <button data-a="grid" id="gridbtn" class="stb" title="Grille et magnétisme" aria-haspopup="dialog">Grille ▾</button>
+  <button data-a="autoHelp" id="autobtn" class="stb" title="Aide automatique : aligner les ports reliés quand on lâche un bloc, écarter les textes des fils qui chevauchent" aria-pressed="true">${icon("magnet", 13)}<span>Aide auto</span></button>
   <span id="st-cursor"></span>
   <span class="grow" id="st-hint"></span>
   <span id="st-sync"></span>
-  <span class="zoom"><button data-a="zoomOut" class="icon" title="Dézoomer (Ctrl+−, Ctrl+molette)">−</button><button id="zl" data-a="zoomMenu" class="stb" title="Zoom" aria-haspopup="menu">100 %</button><button data-a="zoomIn" class="icon" title="Zoomer (Ctrl++, Ctrl+molette)">+</button><button data-a="fitPage" class="stb" title="Ajuster à la page (Ctrl+1)">Ajuster</button></span>
-  <span class="ver">v${document.body.dataset.version ?? ""}</span>
+  <span class="zoom"><button data-a="zoomOut" class="icon" title="Dézoomer (Ctrl+−, Ctrl+molette)" aria-label="Dézoomer">${icon("minus", 14)}</button><button id="zl" data-a="zoomMenu" class="stb" title="Zoom" aria-haspopup="menu">100 %</button><button data-a="zoomIn" class="icon" title="Zoomer (Ctrl++, Ctrl+molette)" aria-label="Zoomer">${icon("plus", 14)}</button><button data-a="fitPage" class="stb" title="Ajuster à la page (Ctrl+1)">Ajuster</button></span>
+  <span class="ver" title="Version de SPEC">${(document.body.dataset.version ?? "") === "harness" ? "" : "v" + (document.body.dataset.version ?? "")}</span>
 </footer>`;
 
 const style = document.createElement("style");

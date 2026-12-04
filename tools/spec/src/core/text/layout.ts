@@ -25,6 +25,8 @@ export interface TextFragment {
   /** Taille du corps en mm. */
   size: number;
   color: string;
+  /** Rôle (textes des fils : « bus », « label ») : sert au calcul anti-chevauchement, ignoré par les rendus. */
+  role?: string;
 }
 
 export interface TextRect {

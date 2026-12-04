@@ -11,11 +11,16 @@ import { goRelative, gridCtx, setupCtx } from "../features/pages.ts";
 import { closeEditor } from "../features/text.ts";
 import { staleBlocks, syncVerilog } from "../features/verilog.ts";
 import { fit, setZoom, stepZoom } from "../features/zoom.ts";
+import { toggleAutoHelp, toggleHelp } from "../features/help.ts";
+import { insertToc } from "../features/toc.ts";
 
 /** Boutons de l'interface (`data-a`) et champ du numéro de page. */
 
 export const actions: Record<string, (el: HTMLElement) => void> = {
   toggleProps: () => showProps(document.body.classList.contains("noprops")),
+  help: () => toggleHelp(),
+  toc: () => insertToc(null),
+  autoHelp: el => toggleAutoHelp(el),
   togglePanel: el => {
     const hidden = document.body.classList.toggle("nopanel");
     el.setAttribute("aria-pressed", String(!hidden));

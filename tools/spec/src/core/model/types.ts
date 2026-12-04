@@ -54,6 +54,8 @@ export interface Meta {
    * Une famille introuvable sur la machine est remplacée par IBM Plex, sans modifier le document.
    */
   fonts?: { sans?: string; mono?: string; extra?: string[] };
+  /** Champs personnalisés du document (`{{projet}}`, `{{version}}`…) : nom → valeur. */
+  fields?: Record<string, string>;
   /** Dates ISO 8601. */
   created: string;
   modified: string;

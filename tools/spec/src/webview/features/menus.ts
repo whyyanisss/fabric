@@ -1,4 +1,5 @@
 import { SHAPE_PRESETS } from "../canvas/shapeTools.ts";
+import { insertFieldAnywhere } from "./fields.ts";
 import { CATEGORIES } from "../../core/blocks/blocks.ts";
 import { BLOCK_PRESETS } from "../../core/blocks/catalog.ts";
 import { documentMenuItems, insertMenuItems } from "../panels/docPanel.ts";
@@ -59,12 +60,7 @@ export function openInsertMenu(el: HTMLElement = $("#tool-insert")): void {
   showMenu(r.left, r.bottom + 2, insertMenuItems({
     doc: sync.doc, tool: sel.tool, editing: !!editor,
     setTool: (tool, hint) => { sel.setTool(tool); if (tool !== "select") flash(hint); },
-    insertField: f => {
-      if (!editor) return;
-      const v = editor.view;
-      v.focus();
-      v.dispatch(v.state.tr.insertText(`{{${f}}}`));
-    },
+    insertField: f => insertFieldAnywhere(f),
     tables: () => openTables(el),
     image: () => requestImage(null),
     timing: () => { sel.setTool(sel.tool === "timing" ? "select" : "timing"); if (sel.tool === "timing") flash("Chronogramme : clic sur la page"); }

@@ -3,7 +3,7 @@ import type { FontSet } from "../../core/text/fonts.ts";
 import type { ObjectCache } from "../canvas/objectCache.ts";
 import { formatLabel } from "../canvas/workspace.ts";
 import { showMenu, type MenuItem } from "../dialogs/menu.ts";
-import { contentPages, isMaster, masterOf, masterPages } from "../../core/docs/docfields.ts";
+import { contentPages, headings, isMaster, masterOf, masterPages } from "../../core/docs/docfields.ts";
 
 export interface PagePanelContext {
   doc(): SpecDocument | null;
@@ -22,6 +22,8 @@ export interface PagePanelContext {
   setMaster(pageIds: string[], masterId: string | null): void;
   /** Nouvelle page modèle standard, aux dimensions de la page donnée, appliquée aux pages qui n'en ont pas. */
   newMaster(likeId: string): void;
+  /** Plan : montre et sélectionne la zone de texte d'un titre. */
+  reveal(objId: string): void;
 }
 
 const THUMB_W = 150; // px
@@ -42,6 +44,8 @@ interface Card {
 export class PagePanel {
   private readonly cards = new Map<string, Card>();
   private readonly list: HTMLElement;
+  private readonly outline: HTMLElement;
+  private outlineKey = "";
   private readonly io: IntersectionObserver;
   private readonly visible = new Set<string>();
   private drag: { id: string; y0: number; active: boolean; to: number; pointer: number } | null = null;
@@ -50,8 +54,14 @@ export class PagePanel {
 
   constructor(root: HTMLElement, ctx: PagePanelContext) {
     this.ctx = ctx;
-    root.innerHTML = `<div class="ph-title"><span>Pages</span><button data-pp="add" title="Ajouter une page à la fin">+</button></div><div class="plist" role="listbox" aria-label="Pages"></div>`;
+    root.innerHTML = `<div class="ph-title"><span>Pages</span><button data-pp="add" title="Ajouter une page à la fin">+</button></div><div class="plist" role="listbox" aria-label="Pages"></div>
+      <div class="ph-title outline-title"><span>Plan</span></div><nav class="outline" aria-label="Plan du document"></nav>`;
     this.list = root.querySelector(".plist")!;
+    this.outline = root.querySelector(".outline")!;
+    this.outline.addEventListener("click", e => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>("[data-obj]");
+      if (b) this.ctx.reveal(b.dataset.obj!);
+    });
     this.marker = document.createElement("div");
     this.marker.className = "drop-marker";
     this.io = new IntersectionObserver(entries => {
@@ -82,9 +92,21 @@ export class PagePanel {
     this.list.addEventListener("keydown", e => this.key(e));
   }
 
+  /** Plan du document : titres (Titre 1, 2, 3) des zones de texte, par page ; un clic y mène. */
+  private renderOutline(doc: SpecDocument): void {
+    const hs = headings(doc), key = JSON.stringify(hs.map(h => [h.level, h.text, h.page, h.obj]));
+    if (key === this.outlineKey) return;
+    this.outlineKey = key;
+    const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
+    this.outline.innerHTML = hs.length
+      ? hs.map(h => `<button class="ol l${h.level}" data-obj="${h.obj}" title="Page ${h.page}"><span>${esc(h.text)}</span><i>${h.page}</i></button>`).join("")
+      : `<p class="ol-empty">Les titres (Titre 1, 2, 3) des zones de texte apparaîtront ici.</p>`;
+  }
+
   render(): void {
     const doc = this.ctx.doc();
     if (!doc) { this.list.replaceChildren(); this.cards.clear(); return; }
+    this.renderOutline(doc);
     const live = new Set(doc.pages.map(p => p.id));
     for (const [id, c] of this.cards) if (!live.has(id)) { this.io.unobserve(c.el); c.el.remove(); this.cards.delete(id); this.visible.delete(id); }
     const cur = this.ctx.currentPageId();

@@ -16,9 +16,11 @@ import * as messages from "./app/messages.ts";
 import * as debug from "./app/debug.ts";
 import * as clipboard from "./features/clipboard.ts";
 import * as images from "./features/images.ts";
+import * as quickbar from "./features/quickbar.ts";
+import * as help from "./features/help.ts";
 import { loadFonts } from "./services/fontLoader.ts";
 
-for (const m of [actions, input, messages, debug, clipboard, images]) m.install();
+for (const m of [actions, input, messages, debug, clipboard, images, quickbar, help]) m.install();
 
 $("#st-hint").textContent = HINT;
 try { if (localStorage.getItem("spec.props") === "0") showProps(false); } catch { /* stockage indisponible */ }

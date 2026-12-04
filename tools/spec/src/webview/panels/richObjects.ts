@@ -61,7 +61,7 @@ export function codeSection(o: SpecObject | null, dis: string): string {
       <label class="pp-line"><span>Corps</span><input data-ck="size" type="number" min="5" max="20" step="0.5" value="${p.size ?? DEFAULT_CODE_SIZE}"${dis}><i>pt</i></label>
     </div>
     <label class="pp-chk2"><input type="checkbox" data-ck="lineNumbers"${p.lineNumbers ? " checked" : ""}${dis}> Numéros de ligne</label>
-    <button data-p="edit" class="pp-add" style="margin-top:8px"${dis}>Modifier le code <kbd>Entrée</kbd></button>
+    <p class="pp-desc">Modifier le code : double-clic sur le bloc, ou Entrée.</p>
   </section>`;
 }
 

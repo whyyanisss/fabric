@@ -8,6 +8,9 @@ import { fitCode } from "../../core/code/code.ts";
 import { newId } from "../../core/model/ids.ts";
 import { insertPage, setupOf } from "../../core/model/pageOps.ts";
 import { edit, flash, fonts, sel, sync } from "../app/context.ts";
+import { withDefaults } from "./defaults.ts";
+import { placeBelow } from "./place.ts";
+import { fitTable } from "../../core/tables/tables.ts";
 
 /**
  * Actions sur une machine à états entière (celle des états sélectionnés) : la sélectionner, ajuster toutes ses
@@ -38,7 +41,7 @@ export function fsmAction(kind: FsmAction): void {
   // Code Verilog : sur une nouvelle page après celle du diagramme (il est long). Tableaux : sous le diagramme, à la
   // première place libre (sous les objets déjà posés là), sinon en haut de la page.
   const page = doc.pages.find(p => p.id === m.states[0]!.page)!;
-  const [mt, mr, mb, ml] = page.margins;
+  const [mt, mr, , ml] = page.margins;
   const box = union(all.map(id => boxOf(doc.objects[id]!)))!;
   if (kind === "verilog") {
     const init = m.states.find(s => (s.props as { initial?: boolean }).initial);
@@ -57,15 +60,9 @@ export function fsmAction(kind: FsmAction): void {
   }
   const props = kind === "table" ? transitionTable(m) : outputTable(m);
   if (!props) { flash("Aucune sortie de Moore dans cette machine."); return; }
-  const o = createTable(page.id, Math.max(ml, Math.min(box.x, page.size.w - mr - 1)), 0, props, fonts);
-  o.x = Math.max(ml, Math.min(o.x, page.size.w - mr - o.w));
-  const others = page.order.map(id => doc.objects[id]).filter((x): x is SpecObject => !!x && !x.hidden).map(boxOf);
-  let y = box.y + box.h + 8;
-  for (let moved = true; moved;) {
-    moved = false;
-    for (const b of others) if (b.x < o.x + o.w && b.x + b.w > o.x && b.y < y + o.h + 6 && b.y + b.h + 6 > y) { y = b.y + b.h + 6; moved = true; }
-  }
-  o.y = y + o.h <= page.size.h - mb ? y : mt;
+  const o = withDefaults(createTable(page.id, Math.max(ml, Math.min(box.x, page.size.w - mr - 1)), 0, props, fonts));
+  fitTable(o, fonts);
+  placeBelow(doc, page, box, o);
   edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === page.id)!.order.push(o.id); });
   sel.select([o.id]);
   flash(kind === "table" ? "Tableau des transitions ajouté." : "Tableau des sorties ajouté.");

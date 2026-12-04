@@ -7,6 +7,7 @@ import {
 } from "../../../../sdk/index.ts";
 import { documentFonts, fontIndex, packFonts } from "./fonts.ts";
 import { LibraryService } from "./library.ts";
+import { readDefaults, watchDefaults, writeDefault } from "./defaults.ts";
 import { assetDataUrl, exportImage, exportJson, exportPdf, type DocRef } from "./exports.ts";
 
 /**
@@ -38,6 +39,7 @@ export class SpecHost {
     this.text = this.saved = text;
     this.library = new LibraryService(this.dir);
     this.library.subscribe(libraries => this.post({ type: "library", libraries }));
+    watchDefaults(defaults => this.post({ type: "defaults", defaults }));
     watchFiles(() => [this.file, ...this.sources.values()], changed => void this.onDiskChange(changed));
     void this.updateTitle();
   }
@@ -64,7 +66,11 @@ export class SpecHost {
     switch (msg.type) {
       case "ready":
         this.post({ type: "load", text: this.text, fileName: this.name });
+        this.post({ type: "defaults", defaults: await readDefaults() });
         this.post({ type: "library", libraries: await this.library.all() });
+        break;
+      case "setDefault":
+        await writeDefault(msg.key, msg.value);
         break;
       case "edit":
         if (msg.text !== this.text) { this.text = msg.text; void this.updateTitle(); }

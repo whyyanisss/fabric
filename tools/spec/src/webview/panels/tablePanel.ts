@@ -1,5 +1,5 @@
 import type { SpecObject } from "../../core/model/types.ts";
-import { mergeAt, rulesOf, tableProps, tableStyle } from "../../core/tables/tables.ts";
+import { rulesOf, tableProps, tableStyle } from "../../core/tables/tables.ts";
 
 /**
  * Sections « Tableau » et « Cellules » du panneau Propriétés.
@@ -34,19 +34,14 @@ export function tableSections(o: SpecObject | null, cell: CellRange | null, dis:
   if (!cell) return s + `<section><div class="pp-empty" style="padding:0">Cliquer dans une cellule pour la modifier.</div></section>`;
   const r0 = Math.min(cell.r1, cell.r2), r1 = Math.max(cell.r1, cell.r2), c0 = Math.min(cell.c1, cell.c2), c1 = Math.max(cell.c1, cell.c2);
   const first = p.cells[r0]?.[c0];
-  const range = r0 !== r1 || c0 !== c1, merged = !!mergeAt(p, cell.r1, cell.c1);
+  const range = r0 !== r1 || c0 !== c1;
   const al = first?.align ?? "left";
   s += `<section><h5>Cellules <span>${range ? `L${r0 + 1}C${c0 + 1} → L${r1 + 1}C${c1 + 1}` : `ligne ${r0 + 1}, colonne ${c0 + 1}`}</span></h5>
     <div class="pp-seg" role="group" aria-label="Alignement">${[["left", "⯇ Gauche"], ["center", "Centre"], ["right", "Droite ⯈"]].map(([v, l]) => `<button data-tal="${v}" class="${al === v ? "on" : ""}"${dis}>${l}</button>`).join("")}</div>
     <div class="pp-field"><span>Fond</span>${swatches("cellFill", CELL_FILLS, first?.fill ?? null, true, dis)}</div>
     <div class="pp-field"><span>Texte</span><div class="pp-row tb-fmt"><button data-to="bold" title="Gras (Ctrl+B)"${dis}><b>G</b></button><button data-to="italic" title="Italique (Ctrl+I)"${dis}><i>I</i></button><button data-to="plain" title="Effacer la mise en forme"${dis}>Effacer</button></div></div>
     <div class="pp-field"><span>Couleur du texte <button class="pp-auto" data-s="cellText" data-v=""${dis}>Auto</button></span>${swatches("cellText", TEXT_COLORS, null, false, dis)}</div>
-    <div class="pp-btns">
-      <button data-to="rowAbove"${dis}>+ Ligne dessus</button><button data-to="rowBelow"${dis}>+ Ligne dessous</button>
-      <button data-to="colLeft"${dis}>+ Colonne gauche</button><button data-to="colRight"${dis}>+ Colonne droite</button>
-      <button data-to="merge"${range ? dis : " disabled"}>Fusionner</button><button data-to="split"${merged ? dis : " disabled"}>Scinder</button>
-      <button data-to="delRow" class="danger"${p.cells.length > 1 ? dis : " disabled"}>− Ligne</button><button data-to="delCol" class="danger"${p.cols.length > 1 ? dis : " disabled"}>− Colonne</button>
-    </div>
+    <p class="pp-desc">Lignes, colonnes, fusion : clic droit ▸ Tableau, ou la barre au-dessus du tableau.</p>
   </section>`;
   return s;
 }
