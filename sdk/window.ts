@@ -1,4 +1,41 @@
 import { platform } from "./platform/index.ts";
+import { appRoot } from "./root.ts";
 
-/** Fenêtre (ou onglet) courant d'un outil : titre (avec ● si modifié), fermeture et garde à la fermeture. */
-export const win = platform.window;
+/**
+ * Fabric tient dans une seule fenêtre : le lanceur et les outils s'y succèdent. Ce module garde le document ouvert
+ * (confirmation avant de le quitter), redimensionne la fenêtre et ramène au lanceur (logo de l'outil ou Alt+Origine).
+ */
+
+let guard: (() => Promise<boolean>) | null = null;
+
+/** Change de page. Le ● du titre est retiré : la question « enregistrer ? » a déjà été posée. */
+function go(url: URL): void {
+  document.title = document.title.replace(/^● /, "");
+  location.assign(url);
+}
+
+/** Quitte la page courante pour `url`, après accord du document ouvert. La fenêtre prend la taille demandée. */
+export async function navigate(url: URL, size?: { width: number; height: number }): Promise<void> {
+  if (guard && !(await guard())) return;
+  if (size) await platform.window.fit(size.width, size.height);
+  go(url);
+}
+
+export const win = {
+  setTitle: (title: string) => platform.window.setTitle(title),
+  /** Quitte l'outil sans rien demander (création annulée, ou fermeture déjà confirmée) : retour au lanceur. */
+  close: async (): Promise<void> => go(appRoot()),
+  /** `canClose` est appelé avant de quitter le document ou de fermer la fenêtre ; false annule. */
+  async guardClose(canClose: () => Promise<boolean>): Promise<void> {
+    guard = canClose;
+    await platform.window.guardClose(canClose);
+  },
+  fit: (width: number, height: number) => platform.window.fit(width, height)
+};
+
+// Dans une page d'outil seulement : le logo de la barre et Alt+Origine reviennent au lanceur.
+if (typeof document !== "undefined" && location.pathname.includes("/tools/")) {
+  const home = () => void navigate(appRoot());
+  addEventListener("click", e => { if ((e.target as Element).closest?.("#top .logo")) home(); });
+  addEventListener("keydown", e => { if (e.altKey && e.key === "Home") { e.preventDefault(); home(); } }, true);
+}

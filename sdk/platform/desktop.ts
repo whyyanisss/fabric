@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import { appDataDir } from "@tauri-apps/api/path";
+import { appDataDir, documentDir } from "@tauri-apps/api/path";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
-import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { Window, getCurrentWindow } from "@tauri-apps/api/window";
+import { LogicalSize } from "@tauri-apps/api/dpi";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import * as path from "../path.ts";
 import type { FaceFile, Platform, SaveOptions } from "./types.ts";
@@ -50,6 +50,7 @@ export const desktop: Platform = {
   },
   files: {
     appDir: () => appDataDir(),
+    dataDir: async () => path.join(await documentDir(), "Fabric"),
     location: p => path.dirname(p),
     needsFolder: async () => false,
     ensureFolder: async () => true,
@@ -79,25 +80,17 @@ export const desktop: Platform = {
   },
   window: {
     setTitle: title => getCurrentWindow().setTitle(title),
-    close: () => getCurrentWindow().destroy(),
     async guardClose(canClose) {
       await getCurrentWindow().onCloseRequested(async e => {
         if (!(await canClose())) e.preventDefault();
       });
     },
-    async open({ url, label, title, width, height }) {
-      const existing = await Window.getByLabel(label);
-      if (existing) {
-        await existing.unminimize();
-        await existing.setFocus();
-        return;
-      }
-      // dragDropEnabled: false — sinon Tauri intercepte le glisser-déposer HTML (images déposées dans un outil).
-      const w = new WebviewWindow(label, { url: `/${url}`, title, width, height, minWidth: 720, minHeight: 480, center: true, dragDropEnabled: false });
-      await new Promise<void>((res, rej) => {
-        void w.once("tauri://created", () => res());
-        void w.once("tauri://error", (e: { payload: unknown }) => rej(new Error(String(e.payload))));
-      });
+    async fit(width, height) {
+      const w = Math.min(width, screen.availWidth), h = Math.min(height, screen.availHeight);
+      // Tauri ; avec `npm start` (fenêtre Edge), ces appels sont sans effet et `resizeTo` prend le relais.
+      try { const cur = getCurrentWindow(); await cur.setSize(new LogicalSize(w, h)); await cur.center(); } catch { /* refusé */ }
+      resizeTo(w, h);
+      moveTo(Math.max(0, (screen.availWidth - w) / 2), Math.max(0, (screen.availHeight - h) / 2));
     }
   }
 };

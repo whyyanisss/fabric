@@ -48,16 +48,6 @@ export interface FaceFile {
 
 export interface ShellAction { label: string; run: () => void }
 
-export interface WindowRequest {
-  /** Chemin de la page, depuis la racine de l'application (query comprise). */
-  url: string;
-  /** Identifiant stable : rouvrir le même ramène la fenêtre existante. */
-  label: string;
-  title: string;
-  width: number;
-  height: number;
-}
-
 export interface Platform {
   kind: "desktop" | "web";
   /** Limite à signaler à l'utilisateur (hub), ou null. */
@@ -82,6 +72,8 @@ export interface Platform {
   files: {
     /** Dossier des données de l'application. */
     appDir(): Promise<string>;
+    /** Dossier des documents de l'utilisateur dans Fabric (`Documents/Fabric`). */
+    dataDir(): Promise<string>;
     /** Où se trouve un fichier, en clair (liste des récents). */
     location(path: string): string;
     /** Les fichiers voisins de `path` (images, sources) sont-ils hors de portée sans autorisation ? */
@@ -109,9 +101,9 @@ export interface Platform {
   };
   window: {
     setTitle(title: string): Promise<void>;
-    close(): Promise<void>;
     /** `canClose` est appelé à la fermeture ; false l'annule (le navigateur, lui, se contente d'avertir). */
     guardClose(canClose: () => Promise<boolean>): Promise<void>;
-    open(request: WindowRequest): Promise<void>;
+    /** Redimensionne et centre la fenêtre (sans effet dans un onglet de navigateur). */
+    fit(width: number, height: number): Promise<void>;
   };
 }

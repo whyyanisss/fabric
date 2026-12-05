@@ -1,6 +1,7 @@
 import { addRecent, listTools, openTool } from "./tools.ts";
 import { fs, openDialog, saveDialog, watchFiles } from "./native.ts";
 import * as path from "./path.ts";
+import { newPath } from "./data.ts";
 import * as ui from "./ui.ts";
 import { win } from "./window.ts";
 
@@ -27,8 +28,8 @@ export interface DocumentOptions {
   label: string;
   /** Autres suffixes que « Ouvrir » accepte, ex. `.txt`. */
   also?: string[];
-  /** Contenu d'un nouveau document pour une action (`new`…), ou null pour annuler. */
-  create: (action: string) => Promise<{ text: string; name: string } | null>;
+  /** Contenu d'un nouveau document pour un modèle (`""` : vide), ou null pour annuler. */
+  create: (template: string) => Promise<{ text: string; name: string } | null>;
   /** Avant enregistrement : l'outil vide ce qu'il a en attente (champ en cours de saisie…). */
   flush?: () => void;
 }
@@ -163,9 +164,9 @@ export async function openDocument(o: DocumentOptions): Promise<DocumentSession 
   const q = new URLSearchParams(location.search);
   let file = q.get("file");
   if (!file) {
-    const created = await o.create(q.get("action") ?? "new");
-    const target = created && await askPath(o, `${created.name}${o.suffix}`);
-    if (!created || !target) { await win.close(); return null; }
+    const created = await o.create(q.get("template") ?? "");
+    if (!created) { await win.close(); return null; }
+    const target = await newPath(o.tool, q.get("name") ?? created.name, o.suffix);
     await fs.writeText(target, created.text);
     file = target;
     history.replaceState(null, "", `?file=${encodeURIComponent(file)}`);

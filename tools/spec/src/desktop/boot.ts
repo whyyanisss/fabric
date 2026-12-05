@@ -1,7 +1,7 @@
 import { createDocument, serializeDocument } from "../core/model/document.ts";
 import { DOCUMENT_TEMPLATES } from "../core/library/docTemplates.ts";
 import type { WebviewMessage } from "../shared/protocol.ts";
-import { addRecent, fs, listTools, openDialog, openTool, path, saveDialog, ui, win } from "../../../../sdk/index.ts";
+import { addRecent, fs, listTools, newPath, openDialog, openTool, path, ui, win } from "../../../../sdk/index.ts";
 import { packFonts, plexBytes } from "./fonts.ts";
 import { SpecHost } from "./host.ts";
 
@@ -17,16 +17,10 @@ import { SpecHost } from "./host.ts";
 declare const __SPEC_VERSION__: string;
 const SUFFIX = ".spec.json";
 
-/** Crée un document (vide ou depuis un modèle) ; renvoie son chemin, ou null si l'utilisateur annule. */
-async function createNew(action: string): Promise<string | null> {
-  let tpl: (typeof DOCUMENT_TEMPLATES)[number] | undefined;
-  if (action === "template") {
-    const id = await ui.pick({ title: "Nouveau document depuis un modèle", items: DOCUMENT_TEMPLATES.map(t => ({ id: t.id, label: t.label, description: t.description })) });
-    tpl = DOCUMENT_TEMPLATES.find(t => t.id === id);
-    if (!tpl) return null;
-  }
-  const target = await saveDialog({ title: "Nouveau document SPEC", defaultPath: `${tpl?.fileName ?? "document"}${SUFFIX}`, filters: [{ name: "Document SPEC", extensions: ["json"] }], suffix: SUFFIX, document: true });
-  if (!target) return null;
+/** Crée un document (vide, ou depuis le modèle choisi dans le lanceur) dans le dossier de données, sans rien demander. */
+async function createNew(templateId: string, name: string | null): Promise<string> {
+  const tpl = DOCUMENT_TEMPLATES.find(t => t.id === templateId);
+  const target = await newPath("spec", name ?? tpl?.fileName ?? "document", SUFFIX);
   const title = path.basename(target).replace(/(\.spec)?\.json$/i, "");
   const doc = tpl ? tpl.build(title, await (await import("./exports.ts")).plexMetrics()) : createDocument(title);
   await fs.writeText(target, serializeDocument(doc));
@@ -37,8 +31,7 @@ async function boot(): Promise<void> {
   const q = new URLSearchParams(location.search);
   let file = q.get("file");
   if (!file) {
-    file = await createNew(q.get("action") ?? "new");
-    if (!file) { await win.close(); return; }
+    file = await createNew(q.get("template") ?? "", q.get("name"));
     history.replaceState(null, "", `?file=${encodeURIComponent(file)}`);
   }
 

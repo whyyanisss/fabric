@@ -76,19 +76,19 @@ export class SchematicView extends View {
     if (this.drawing) {
       const tail = target ? route(this.store.cell.schematic, this.tip, target.point) : [];
       const points = this.path([...this.legs, tail]);
-      body += `<polyline points="${points.map(q => `${q.x},${q.y}`).join(" ")}" fill="none" stroke="#E8590C" stroke-width="0.18" stroke-dasharray="0.45 0.25"/>`;
-      body += `<circle cx="${this.legs[0]![0]!.x}" cy="${this.legs[0]![0]!.y}" r="0.28" fill="#E8590C"/>`;
+      body += `<polyline points="${points.map(q => `${q.x},${q.y}`).join(" ")}" fill="none" stroke="#F44844" stroke-width="0.18" stroke-dasharray="0.45 0.25"/>`;
+      body += `<circle cx="${this.legs[0]![0]!.x}" cy="${this.legs[0]![0]!.y}" r="0.28" fill="#F44844"/>`;
     }
     // Accroche : disque plein sur une borne, anneau sur un fil, point discret ailleurs.
     if (target && (this.drawing || this.tool === "wire" || (this.tool === "select" && target.kind === "terminal" && !this.drag))) {
       const { x, y } = target.point;
-      body += target.kind === "terminal" ? `<circle cx="${x}" cy="${y}" r="0.55" fill="rgba(232,89,12,.25)" stroke="#E8590C" stroke-width="0.14"/>`
-        : target.kind === "wire" ? `<circle cx="${x}" cy="${y}" r="0.45" fill="none" stroke="#E8590C" stroke-width="0.14"/>`
-        : `<circle cx="${x}" cy="${y}" r="0.18" fill="#E8590C"/>`;
+      body += target.kind === "terminal" ? `<circle cx="${x}" cy="${y}" r="0.55" fill="rgba(244,72,68,.25)" stroke="#F44844" stroke-width="0.14"/>`
+        : target.kind === "wire" ? `<circle cx="${x}" cy="${y}" r="0.45" fill="none" stroke="#F44844" stroke-width="0.14"/>`
+        : `<circle cx="${x}" cy="${y}" r="0.18" fill="#F44844"/>`;
     }
     if (this.drag?.kind === "box") {
       const { from, to } = this.drag;
-      body += `<rect x="${Math.min(from.x, to.x)}" y="${Math.min(from.y, to.y)}" width="${Math.abs(to.x - from.x)}" height="${Math.abs(to.y - from.y)}" fill="rgba(232,89,12,.08)" stroke="#E8590C" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+      body += `<rect x="${Math.min(from.x, to.x)}" y="${Math.min(from.y, to.y)}" width="${Math.abs(to.x - from.x)}" height="${Math.abs(to.y - from.y)}" fill="rgba(244,72,68,.08)" stroke="#F44844" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
     }
     this.paint(`<g font-family="Consolas,'Cascadia Code',monospace">${body}</g>`, { id: "sch", fine: 1, coarse: 5, dots: true });
   }

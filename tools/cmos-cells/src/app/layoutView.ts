@@ -125,16 +125,16 @@ export class LayoutView extends View {
     for (const e of analysis.drc) parts.push(rect({ x: e.x - m, y: e.y - m, w: e.w + 2 * m, h: e.h + 2 * m }, 'class="drc" fill="rgba(239,68,68,.12)" stroke="#DC2626" stroke-width="2" stroke-dasharray="4 2"', `<title>${esc(e.message)}</title>`));
     // Fils guides.
     if (guides && !drag) for (const g of analysis.lvs.flylines) {
-      parts.push(`<g stroke="#E8590C" fill="#E8590C"><line x1="${g.x1}" y1="${g.y1}" x2="${g.x2}" y2="${g.y2}" stroke-width="1.5" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>`
+      parts.push(`<g stroke="#F44844" fill="#F44844"><line x1="${g.x1}" y1="${g.y1}" x2="${g.x2}" y2="${g.y2}" stroke-width="1.5" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>`
         + `<circle cx="${g.x1}" cy="${g.y1}" r="${3 / s}" stroke="none"/><circle cx="${g.x2}" cy="${g.y2}" r="${3 / s}" stroke="none"/>`
         + `<text x="${(g.x1 + g.x2) / 2}" y="${(g.y1 + g.y2) / 2}" font-family="Consolas,monospace" font-size="${Math.max(1, 10 / s)}" text-anchor="middle" stroke="#fff" stroke-width="${2.5 / s}" paint-order="stroke">${esc(g.net)}</text></g>`);
     }
     // Sélection et poignées.
-    for (const r of shapes) if (selection.has(r.id)) parts.push(rect(r, 'fill="none" stroke="#E8590C" stroke-width="2"'));
+    for (const r of shapes) if (selection.has(r.id)) parts.push(rect(r, 'fill="none" stroke="#F44844" stroke-width="2"'));
     const one = this.single(shapes);
     if (one) for (const [, hx, hy] of handles(one)) {
       const h = 7 / s;
-      parts.push(rect({ x: hx - h / 2, y: hy - h / 2, w: h, h }, 'fill="#fff" stroke="#E8590C" stroke-width="1.5"'));
+      parts.push(rect({ x: hx - h / 2, y: hy - h / 2, w: h, h }, 'fill="#fff" stroke="#F44844" stroke-width="1.5"'));
     }
     // Aperçus.
     const ghost = (r: Omit<Shape, "id">) => { const st = LAYER_STYLE[r.layer]; return rect(r, `fill="${st.fill}" fill-opacity=".5" stroke="${st.stroke}" stroke-width="1.5" stroke-dasharray="3 2"`); };
@@ -142,7 +142,7 @@ export class LayoutView extends View {
     if (this.tool === "wire" && p) parts.push(...(this.draft.length ? this.segments(this.path(p), this.store.activeLayer) : this.segments([p, p], this.store.activeLayer)).map(ghost));
     if ((this.tool === "contact" || this.tool === "via") && p) parts.push(...this.stamp(this.tool, p).map(ghost));
     if (drag?.kind === "draw") parts.push(ghost({ layer: this.store.activeLayer, ...span(drag.from, drag.to) }));
-    if (drag?.kind === "box") parts.push(rect(span(drag.from, drag.to), 'fill="rgba(232,89,12,.08)" stroke="#E8590C" stroke-width="1"'));
+    if (drag?.kind === "box") parts.push(rect(span(drag.from, drag.to), 'fill="rgba(244,72,68,.08)" stroke="#F44844" stroke-width="1"'));
     this.paint(parts.join(""), { id: "lay", fine: 1, coarse: 5 });
   }
 

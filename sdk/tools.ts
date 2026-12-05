@@ -1,6 +1,6 @@
-import { basename } from "./path.ts";
 import { platform } from "./platform/index.ts";
 import { appRoot } from "./root.ts";
+import { navigate } from "./window.ts";
 
 /**
  * Registre des outils. Chaque outil est un dossier `tools/<id>/` avec un `tool.json` (son manifeste) ; la
@@ -33,6 +33,8 @@ export interface ToolManifest {
   icon?: string;
   fileTypes: FileType[];
   actions: ToolAction[];
+  /** Modèles d'un nouveau document, choisis dans le lanceur ; le premier est le défaut. */
+  templates?: { id: string; label: string }[];
   window: { width: number; height: number };
   /** Outil en préparation : visible dans le hub, non lançable. */
   preview?: boolean;
@@ -56,29 +58,17 @@ export function toolForFile(tools: ToolManifest[], path: string): ToolManifest |
   return best?.t ?? null;
 }
 
-/** Libellé de fenêtre stable pour un fichier : rouvrir le même fichier ramène sa fenêtre au premier plan. */
-function windowLabel(tool: string, file?: string): string {
-  if (!file) return `${tool}-${Date.now().toString(36)}`;
-  let h = 2166136261;
-  for (const c of file.toLowerCase()) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
-  return `${tool}-f${(h >>> 0).toString(36)}`;
-}
-
 /**
- * Ouvre un outil dans sa propre fenêtre : sur un fichier (`file`) ou pour une action (`action`, ex. « new »).
- * Une fenêtre par document : un outil qui plante n'emporte ni le hub ni les autres documents.
+ * Ouvre un outil dans la fenêtre courante : sur un fichier (`file`) ou pour une action (`action`, ex. « new »). Le
+ * document en cours est d'abord proposé à l'enregistrement.
  */
-export async function openTool(tool: ToolManifest, params: { file?: string; action?: string } = {}): Promise<void> {
+export async function openTool(tool: ToolManifest, params: { file?: string; action?: string; template?: string; name?: string } = {}): Promise<void> {
   const q = new URLSearchParams();
   if (params.file) q.set("file", params.file);
   if (params.action) q.set("action", params.action);
-  await platform.window.open({
-    url: `tools/${tool.id}/index.html?${q}`,
-    label: windowLabel(tool.id, params.file),
-    title: params.file ? `${basename(params.file)} — ${tool.name}` : tool.name,
-    width: tool.window.width,
-    height: tool.window.height
-  });
+  if (params.template) q.set("template", params.template);
+  if (params.name) q.set("name", params.name);
+  await navigate(new URL(`tools/${tool.id}/index.html?${q}`, appRoot()), tool.window);
 }
 
 /* ---------- Fichiers récents (partagés entre fenêtres : même origine, même localStorage) ---------- */

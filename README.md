@@ -1,14 +1,15 @@
 # Fabric
 
 Fabric est un lanceur d'outils de conception (application de bureau **Tauri 2 + TypeScript**). Un hub liste les
-outils installés, et chaque document s'ouvre dans sa propre fenêtre.
+outils installés, et l'outil choisi s'ouvre dans la même
+fenêtre (retour au lanceur : le logo de l'outil, ou Alt+Origine).
 
 ```
 fabric/
   src-tauri/        coque native (Rust, minimale) : fichiers, polices de la machine, ouverture dans le système
   sdk/              API commune aux outils : native (fichiers, polices), path, ui (toasts, modales), tools, window
-                    theme.css : style commun (celui de SPEC) du lanceur et des outils
-  hub/              lanceur : outils, fichiers récents, ouverture / glisser-déposer
+                    theme.css : style commun (celui de SPEC) des outils
+  hub/              lanceur en terminal : flèches, ← → modèle, fichiers récents ; documents dans Documents/Fabric/<outil>/
   tools/
     spec/           SPEC : éditeur de documentation technique (migré de l'extension VS Code)
     cmos-cells/     générateur de cellules CMOS + éditeur de layout (cahier des charges dans docs/)

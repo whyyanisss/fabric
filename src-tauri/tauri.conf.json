@@ -14,10 +14,10 @@
         "label": "hub",
         "title": "Fabric",
         "url": "index.html",
-        "width": 1040,
-        "height": 680,
-        "minWidth": 760,
-        "minHeight": 480,
+        "width": 640,
+        "height": 560,
+        "minWidth": 420,
+        "minHeight": 380,
         "center": true
       }
     ],

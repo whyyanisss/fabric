@@ -13,6 +13,7 @@ export default async function build({ esbuild, toolDir, outDir, rootDir, common,
   mkdirSync(join(outDir, "library"), { recursive: true });
   copyFileSync(join(nm, "@resvg/resvg-wasm/index_bg.wasm"), join(outDir, "resvg.wasm"));
   copyFileSync(join(toolDir, "media/spec.css"), join(outDir, "spec.css"));
+  copyFileSync(join(toolDir, "src/desktop/theme.css"), join(outDir, "theme.css"));
   cpSync(join(toolDir, "media/fonts"), join(outDir, "fonts"), { recursive: true });
   cpSync(join(toolDir, "library"), join(outDir, "library"), { recursive: true });
   writeFileSync(join(outDir, "index.html"), `<!DOCTYPE html>
@@ -22,8 +23,9 @@ export default async function build({ esbuild, toolDir, outDir, rootDir, common,
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SPEC</title>
 <link rel="stylesheet" href="spec.css">
+<link rel="stylesheet" href="theme.css">
 </head>
-<body>
+<body class="vscode-dark">
 <div id="app"><div id="boot">Chargement de SPEC…</div></div>
 <script type="module" src="spec.js"></script>
 </body>

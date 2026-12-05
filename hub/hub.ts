@@ -1,187 +1,259 @@
 import {
-  listTools, openTool, toolForFile, recentFiles, removeRecent, openDialog, files, platform, ui, path, fs,
+  listTools, openTool, toolForFile, recentFiles, removeRecent, openDialog, files, platform, shell, ui, path, fs, win,
   type ToolManifest
 } from "../sdk/index.ts";
+import { alias, complete, matches, parseCommand } from "./commands.ts";
 
 /**
- * Lanceur de Fabric, disposé comme un éditeur : à gauche les outils installés (dist/tools.json) et leurs actions, au
- * centre les fichiers récents, à droite le fichier sélectionné. Chaque fichier ouvert (liste, bouton, glisser-déposer,
- * argument de lancement) est confié à l'outil qui le prend en charge. Tout se fait au clavier.
+ * Lanceur de Fabric : les outils puis les fichiers récents, parcourus aux flèches. ← → change le modèle sur la ligne,
+ * Entrée ouvre : aucune question. Taper filtre la liste ; `spec réunion labo` crée le document sous ce nom. Les outils
+ * viennent de dist/tools.json.
  */
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
-const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+interface Item {
+  key: string;
+  group: string;
+  name: string;
+  tool?: ToolManifest;
+  /** Fichier récent (absent : la ligne crée un document). */
+  file?: string;
+  where?: string;
+  at?: number;
+}
 
 let tools: ToolManifest[] = [];
-/** Actions numérotées (touches 1 à 9). */
-let actions: (() => void)[] = [];
-let selected: string | null = null;
+let shown: Item[] = [];
+let index = 0;
+/** Modèle choisi (← →) par outil. */
+const chosen = new Map<string, number>();
+
+const input = () => $<HTMLInputElement>("#cmd");
+const ready = () => tools.filter(t => !t.preview);
+const say = (text: string) => { $("#log").textContent = text; $("#screen").scrollTop = 0; };
+
+function animate(kind: "busy" | "wave", ms = 900): void {
+  const m = document.querySelector("#mascot")!;
+  m.classList.add(kind);
+  setTimeout(() => m.classList.remove(kind), ms);
+}
+
+/* ---------- Actions ---------- */
 
 async function openFile(file: string): Promise<void> {
   const tool = toolForFile(tools, file);
-  if (!tool || tool.preview) {
-    ui.toast(`Aucun outil installé n'ouvre « ${path.basename(file)} ».`, { kind: "warn" });
-    return;
-  }
+  if (!tool || tool.preview) { say(`Aucun outil installé n'ouvre « ${path.basename(file)} ».`); return; }
   if (!(await fs.exists(file))) {
     const r = await ui.choose({
       title: "Fichier introuvable",
       message: `${path.basename(file)}\n\nIl a peut-être été déplacé ou supprimé.`,
       buttons: [{ id: "forget", label: "Retirer de la liste" }, { id: "ok", label: "OK", primary: true }]
     });
-    if (r === "forget") forget(file);
+    if (r === "forget") { removeRecent(file); render(); }
     return;
   }
+  animate("busy");
   try { await openTool(tool, { file }); }
-  catch (e) { ui.toast(`Impossible d'ouvrir ${tool.name} : ${(e as Error).message}`, { kind: "error" }); }
+  catch (e) { say(`Impossible d'ouvrir ${tool.name} : ${(e as Error).message}`); }
+}
+
+async function create(tool: ToolManifest, name = ""): Promise<void> {
+  animate("busy");
+  const template = tool.templates?.[chosen.get(tool.id) ?? 0]?.id;
+  try { await openTool(tool, { action: "new", template, name }); }
+  catch (e) { say(`Impossible d'ouvrir ${tool.name} : ${(e as Error).message}`); }
 }
 
 async function pickAndOpen(): Promise<void> {
-  const filters = tools.filter(t => !t.preview).flatMap(t => t.fileTypes.map(f => ({
+  const filters = ready().flatMap(t => t.fileTypes.map(f => ({
     name: `${f.label} (*${f.suffix})`,
     // Le sélecteur de fichiers ne connaît que la dernière extension (`.spec.json` → `json`).
     extensions: [f.suffix.split(".").pop()!]
   })));
-  const picked = await openDialog({ multiple: true, filters });
+  const picked = await openDialog({ multiple: true, filters, defaultPath: await files.dataDir() });
   for (const f of picked ?? []) await openFile(f);
 }
 
-function renderTools(): void {
-  const nav = $("#panel");
-  nav.innerHTML = "";
-  actions = [];
-  for (const t of tools) {
-    const box = document.createElement("section");
-    box.className = "tool-box";
-    box.style.setProperty("--c", t.color);
-    box.innerHTML = `<h3>${esc(t.name)}</h3><p>${esc(t.preview ? "En préparation." : t.summary ?? t.description)}</p><div class="acts"></div>
-      <span class="types">${esc(t.fileTypes.map(f => f.suffix).join(" "))} · v${esc(t.version)}</span>`;
-    for (const a of t.actions) {
-      const b = document.createElement("button");
-      b.className = "act";
-      b.disabled = !!t.preview;
-      const run = () => void openTool(t, { action: a.id }).catch(e => ui.toast(String(e), { kind: "error" }));
-      let key = "";
-      if (!t.preview && actions.length < 9) { actions.push(run); key = `<kbd>${actions.length}</kbd>`; }
-      b.innerHTML = `<span>${esc(a.label)}</span>${key}`;
-      b.onclick = run;
-      box.querySelector(".acts")!.append(b);
-    }
-    nav.append(box);
-  }
+async function openFolder(): Promise<void> {
+  const dir = await files.dataDir();
+  if (platform.kind === "web") { say("Version web : les documents restent dans le navigateur."); return; }
+  await fs.mkdir(dir);
+  say(dir);
+  await shell.open(dir);
 }
+
+const help = () => [
+  ...ready().map(t => `${`${alias(t)} [nom]`.padEnd(16)}nouveau document (${t.name})`),
+  "ouvrir          choisir un fichier (Ctrl+O)",
+  "dossier         ouvrir le dossier des documents",
+  "Suppr           retirer un fichier des récents"
+].join("\n");
+
+/* ---------- Liste ---------- */
 
 const DAY = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
-const DAY_YEAR = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", year: "numeric" });
-const FULL = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" });
-
-/** « à l'instant », « 12 min », « 3 h », « hier », « 4 nov. ». */
-function when(at: number, now = Date.now()): string {
-  const min = Math.floor((now - at) / 60_000);
+function when(at: number): string {
+  const min = Math.floor((Date.now() - at) / 60_000);
   if (min < 1) return "à l'instant";
-  if (min < 60) return `${min} min`;
-  const d = new Date(at), today = new Date(now);
-  if (d.toDateString() === today.toDateString()) return `${Math.floor(min / 60)} h`;
-  if (d.toDateString() === new Date(now - 86_400_000).toDateString()) return "hier";
-  return (d.getFullYear() === today.getFullYear() ? DAY : DAY_YEAR).format(d);
+  if (min < 60) return `il y a ${min} min`;
+  return min < 1440 ? `il y a ${Math.floor(min / 60)} h` : DAY.format(at);
 }
 
-const rows = () => [...document.querySelectorAll<HTMLButtonElement>("#recent .row")];
-
-function forget(file: string): void {
-  const list = rows(), i = list.findIndex(r => r.dataset.path === file);
-  if (file === selected) selected = list[i + 1]?.dataset.path ?? list[i - 1]?.dataset.path ?? null;
-  removeRecent(file);
-  renderRecent();
+function items(): Item[] {
+  return [
+    ...ready().map((t): Item => ({ key: t.id, group: "", name: alias(t), tool: t })),
+    ...recentFiles().map((r): Item => ({
+      key: r.path, group: "récents", name: path.basename(r.path), file: r.path, at: r.at,
+      where: r.where ?? path.dirname(r.path), tool: tools.find(t => t.id === r.tool)
+    }))
+  ];
 }
 
-function renderRecent(): void {
-  const list = $("#recent");
-  const hadFocus = list.contains(document.activeElement);
-  const q = $<HTMLInputElement>("#filter").value.trim().toLowerCase();
-  const all = recentFiles();
-  const items = all.filter(r => !q || `${r.where ?? ""} ${r.path}`.toLowerCase().includes(q));
-  if (!items.some(r => r.path === selected)) selected = items[0]?.path ?? null;
-  list.innerHTML = items.length ? "" : `<li class="empty">${all.length
-    ? "Aucun fichier récent ne correspond à ce filtre."
-    : "Aucun fichier pour l'instant. Crée un document dans la colonne de gauche, ouvre un fichier avec Ctrl+O, ou glisse-le dans cette fenêtre."}</li>`;
-  for (const r of items) {
-    const tool = tools.find(t => t.id === r.tool);
-    const where = r.where ?? path.dirname(r.path);
+const span = (cls: string, ...content: (string | Node)[]) => {
+  const s = document.createElement("span");
+  s.className = cls;
+  s.append(...content);
+  return s;
+};
+const tag = (name: "i" | "b", text: string) => { const e = document.createElement(name); e.textContent = text; return e; };
+
+function row(item: Item, n: number): HTMLLIElement {
+  const li = document.createElement("li");
+  li.id = `item-${n}`;
+  li.setAttribute("role", "option");
+  li.setAttribute("aria-selected", String(n === index));
+  const mark = span("mark", n === index ? "❯" : "·");
+  if (item.file) {
+    const name = span("name", item.name);
+    name.style.gridColumn = "2 / 5";
+    li.append(mark, name, span("opt", when(item.at!)));
+  } else {
+    const t = item.tool!;
+    // Activité : un carré par fichier récent de l'outil, cinq au plus.
+    const used = Math.min(5, recentFiles().filter(r => r.tool === t.id).length);
+    const opt = span("opt");
+    const template = t.templates?.[chosen.get(t.id) ?? 0];
+    if (template) {
+      if (n === index) opt.append(tag("b", "← "), template.label, tag("b", " →"));
+      else opt.append(template.label);
+    }
+    li.append(mark, span("name", item.name), span("meter", "■".repeat(used), tag("i", "■".repeat(5 - used))), span("what", t.name), opt);
+  }
+  li.onclick = () => { select(n); void run(); };
+  return li;
+}
+
+/** Texte qui filtre : ce qui est tapé ; pour `spec réunion labo`, seulement la ligne de l'outil. */
+function visible(): Item[] {
+  const line = input().value.trim();
+  const all = items();
+  if (!line) return all;
+  const cmd = parseCommand(line, ready());
+  if (cmd.type === "tool") return all.filter(i => !i.file && i.tool?.id === cmd.tool);
+  return all.filter(i => matches(`${i.name} ${i.tool?.name ?? ""} ${i.where ?? ""}`, line));
+}
+
+function render(): void {
+  const keep = shown[index]?.key;
+  shown = visible();
+  index = Math.max(0, shown.findIndex(i => i.key === keep));
+  draw();
+}
+
+function draw(): void {
+  const list = $("#menu");
+  list.textContent = "";
+  shown.forEach((item, n) => {
+    if (item.group && item.group !== shown[n - 1]?.group) {
+      const head = document.createElement("li");
+      head.className = "group";
+      head.setAttribute("role", "presentation");
+      head.textContent = item.group;
+      list.append(head);
+    }
+    list.append(row(item, n));
+  });
+  const cmd = parseCommand(input().value, ready());
+  if (!shown.length) {
     const li = document.createElement("li");
-    li.innerHTML = `<button class="row" title="${esc(r.path.startsWith("web:") ? `${where} — ${path.basename(r.path)}` : r.path)}">
-        <span class="name">${esc(path.basename(r.path))}</span>
-        <span class="dir"><bdi>${esc(where)}</bdi></span>
-        <span class="app">${esc(tool?.name ?? r.tool)}</span>
-        <span class="when">${when(r.at)}</span>
-      </button>`;
-    const row = li.querySelector<HTMLButtonElement>(".row")!;
-    row.style.setProperty("--c", tool?.color ?? "#9CA3AF");
-    row.dataset.path = r.path;
-    row.setAttribute("aria-selected", String(r.path === selected));
-    row.onfocus = () => select(r.path);
-    row.onclick = e => { select(r.path); if (e.detail === 0) void openFile(r.path); };
-    row.ondblclick = () => void openFile(r.path);
+    li.className = "none";
+    li.textContent = cmd.type === "filter" ? "Rien ne correspond." : "↵ pour exécuter";
     list.append(li);
   }
-  $("#count").textContent = q ? `Fichiers récents · ${items.length} sur ${all.length}` : `Fichiers récents · ${all.length}`;
-  if (hadFocus) rows().find(r => r.dataset.path === selected)?.focus();
-  renderDetails();
+  if (shown.length) input().setAttribute("aria-activedescendant", `item-${index}`);
+  else input().removeAttribute("aria-activedescendant");
+  document.querySelector(`#item-${index}`)?.scrollIntoView({ block: "nearest" });
+  void drawInfo(shown[index], cmd.type === "tool" ? cmd.name : "");
 }
 
-function select(file: string): void {
-  if (file === selected) return;
-  selected = file;
-  for (const r of rows()) r.setAttribute("aria-selected", String(r.dataset.path === file));
-  renderDetails();
+/** Pied de page : le fichier choisi, ou où ira le nouveau document. */
+async function drawInfo(item: Item | undefined, name: string): Promise<void> {
+  const box = $("#info");
+  const dir = await files.dataDir();
+  const column = (label: string, value: string) => { const d = document.createElement("div"); d.append(span("", label), span("", value)); d.title = value; return d; };
+  if (!item?.tool) { box.textContent = ""; return; }
+  const folder = platform.kind === "web" ? "dans ce navigateur" : path.join(dir, alias(item.tool));
+  box.replaceChildren(
+    item.file ? column("Modifier avec", item.tool.name) : column("Nouveau", name || "nom automatique"),
+    column("Dossier", item.file ? item.where! : folder)
+  );
 }
 
-function renderDetails(): void {
-  const box = $("#props");
-  const r = recentFiles().find(x => x.path === selected);
-  if (!r) {
-    box.innerHTML = `<section><h3>Fichier</h3><p class="none">Aucun fichier sélectionné.</p></section>`;
-    return;
-  }
-  const tool = tools.find(t => t.id === r.tool);
-  box.innerHTML = `<section><h3>Fichier</h3>
-      <dl><dt>Nom</dt><dd>${esc(path.basename(r.path))}</dd><dt>Dossier</dt><dd>${esc(r.where ?? path.dirname(r.path))}</dd>
-      <dt>Outil</dt><dd>${esc(tool?.name ?? r.tool)}</dd><dt>Ouvert</dt><dd>${FULL.format(r.at)}</dd></dl>
-      <div class="acts"><button class="p" data-do="open">Ouvrir</button><button data-do="forget">Retirer de la liste</button></div></section>`;
-  box.querySelector<HTMLButtonElement>("[data-do=open]")!.onclick = () => void openFile(r.path);
-  box.querySelector<HTMLButtonElement>("[data-do=forget]")!.onclick = () => forget(r.path);
+function select(n: number): void {
+  index = n;
+  draw();
+}
+
+/* ---------- Clavier ---------- */
+
+async function run(): Promise<void> {
+  const line = input().value.trim();
+  const cmd = parseCommand(line, ready());
+  const item = shown[index];
+  const clear = () => { input().value = ""; render(); };
+  say("");
+  if (cmd.type === "help") { say(help()); clear(); animate("wave"); }
+  else if (cmd.type === "open") { clear(); await pickAndOpen(); }
+  else if (cmd.type === "folder") { clear(); await openFolder(); }
+  else if (cmd.type === "tool") await create(tools.find(t => t.id === cmd.tool)!, cmd.name);
+  else if (item?.file) await openFile(item.file);
+  else if (item?.tool) await create(item.tool);
 }
 
 function keyboard(e: KeyboardEvent): void {
   if (document.querySelector(".fx-back")) return; // une fenêtre modale est ouverte
-  const input = $<HTMLInputElement>("#filter");
-  const typing = e.target === input;
+  const field = input();
   const mod = e.ctrlKey || e.metaKey;
-  const list = rows(), i = list.findIndex(r => r.dataset.path === selected);
-  const focused = list.includes(document.activeElement as HTMLButtonElement);
-  if (mod && e.key.toLowerCase() === "o") { e.preventDefault(); void pickAndOpen(); }
-  else if ((mod && e.key.toLowerCase() === "k") || (!typing && e.key === "/")) { e.preventDefault(); input.select(); input.focus(); }
-  else if (mod || e.altKey) return;
-  else if (e.key === "ArrowDown") { e.preventDefault(); list[focused ? Math.min(i + 1, list.length - 1) : Math.max(i, 0)]?.focus(); }
-  else if (e.key === "ArrowUp") { e.preventDefault(); if (i <= 0) input.focus(); else list[i - 1]!.focus(); }
-  else if (typing && e.key === "Enter") { if (selected) void openFile(selected); }
-  else if (typing && e.key === "Escape") { input.value = ""; renderRecent(); }
-  else if (!typing && e.key === "Delete" && selected) forget(selected);
-  else if (!typing && /^[1-9]$/.test(e.key)) actions[Number(e.key) - 1]?.();
+  const item = shown[index];
+  if (mod && e.key.toLowerCase() === "o") { e.preventDefault(); void pickAndOpen(); return; }
+  if (mod || e.altKey) return;
+  const templates = item && !item.file ? item.tool?.templates : undefined;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (shown.length) select((index + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length);
+  } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && templates && field.selectionStart === field.value.length) {
+    e.preventDefault();
+    const id = item!.tool!.id;
+    chosen.set(id, ((chosen.get(id) ?? 0) + (e.key === "ArrowRight" ? 1 : -1) + templates.length) % templates.length);
+    draw();
+  } else if (e.key === "Enter") { e.preventDefault(); void run(); }
+  else if (e.key === "Tab" && field.value && !e.shiftKey) { e.preventDefault(); field.value = complete(field.value, ready()); render(); }
+  else if (e.key === "Escape") { e.preventDefault(); field.value = ""; say(""); render(); }
+  else if (e.key === "Delete" && !field.value && item?.file) { e.preventDefault(); removeRecent(item.file); render(); }
+  else if (e.target !== field && e.key.length === 1) field.focus();
 }
 
 async function main(): Promise<void> {
+  void win.fit(640, 560);
   tools = await listTools();
-  renderTools();
-  renderRecent();
-  rows()[0]?.focus();
-  $("#where").textContent = platform.kind === "web" ? "version web" : "application";
-  $("#open").onclick = () => void pickAndOpen();
-  $("#filter").addEventListener("input", renderRecent);
+  render();
+  input().focus();
+  input().addEventListener("input", () => { index = 0; shown = []; say(""); render(); });
   addEventListener("keydown", keyboard);
-  // Les fenêtres d'outils ajoutent leurs fichiers aux récents (même localStorage) : le lanceur suit.
-  addEventListener("storage", e => { if (e.key === "fabric.recent") renderRecent(); });
-  addEventListener("focus", renderRecent);
+  $("#mascot").addEventListener("click", e => { e.preventDefault(); animate("wave", 1500); });
+  addEventListener("storage", e => { if (e.key === "fabric.recent") render(); });
+  addEventListener("focus", () => { render(); input().focus(); });
 
   files.onDrop(
     dropped => void (async () => { for (const p of dropped) await openFile(p); })(),
@@ -193,6 +265,9 @@ async function main(): Promise<void> {
     note.hidden = false;
   }
 
+  // Une seule fois : le lanceur est rechargé à chaque retour d'un outil.
+  if (sessionStorage.getItem("fabric.started")) return;
+  sessionStorage.setItem("fabric.started", "1");
   for (const f of await files.startup()) await openFile(f);
 }
 

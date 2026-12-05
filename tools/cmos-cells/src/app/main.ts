@@ -25,8 +25,8 @@ async function demoRules(): Promise<Rules> {
   return (await fetch("rules/demo.rules.json")).json() as Promise<Rules>;
 }
 
-/** Nouvelle cellule : schéma vide ou modèle. */
-async function create(): Promise<{ text: string; name: string } | null> {
+/** Nouvelle cellule : schéma vide, ou le modèle choisi dans le lanceur. */
+async function create(template: string): Promise<{ text: string; name: string } | null> {
   const rules = await demoRules();
   const choices: { id: string; label: string; description: string; p?: Partial<CellParams> }[] = [
     { id: "blank", label: "Schéma vide", description: "Dessine ta cellule transistor par transistor, puis son layout" },
@@ -35,9 +35,7 @@ async function create(): Promise<{ text: string; name: string } | null> {
     { id: "NOR2", label: "NOR", description: "Modèle : NMOS en parallèle, PMOS en série (N réglable)", p: { type: "NOR", inputs: 2 } },
     { id: "TGATE", label: "Transmission gate (TGATE)", description: "Modèle : NMOS et PMOS en parallèle, commandés par CMD / CMD_bar", p: { type: "TGATE" } }
   ];
-  const id = await ui.pick({ title: "Nouvelle cellule CMOS", items: choices });
-  const c = choices.find(x => x.id === id);
-  if (!c) return null;
+  const c = choices.find(x => x.id === template) ?? choices[0]!;
   const cell = c.p ? newCell(rules, { ...defaultParams(rules), ...c.p }) : blankCell(rules);
   return { text: serializeCell(cell), name: c.p ? c.id : "cellule" };
 }

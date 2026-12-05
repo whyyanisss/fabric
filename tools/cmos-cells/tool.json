@@ -22,5 +22,27 @@
     "height": 820
   },
   "build": "build.mjs",
-  "summary": "Schéma en transistors, layout, DRC, LVS, netlist SPICE."
+  "summary": "Schéma en transistors, layout, DRC, LVS, netlist SPICE.",
+  "templates": [
+    {
+      "id": "",
+      "label": "vide"
+    },
+    {
+      "id": "INV",
+      "label": "INV"
+    },
+    {
+      "id": "NAND2",
+      "label": "NAND"
+    },
+    {
+      "id": "NOR2",
+      "label": "NOR"
+    },
+    {
+      "id": "TGATE",
+      "label": "TGATE"
+    }
+  ]
 }

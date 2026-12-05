@@ -15,10 +15,6 @@
     {
       "id": "new",
       "label": "Nouveau document"
-    },
-    {
-      "id": "template",
-      "label": "Depuis un modèle…"
     }
   ],
   "window": {
@@ -26,5 +22,23 @@
     "height": 900
   },
   "build": "build.mjs",
-  "summary": "Documentation technique : pages, blocs, FSM, tableaux."
+  "summary": "Documentation technique : pages, blocs, FSM, tableaux.",
+  "templates": [
+    {
+      "id": "",
+      "label": "vide"
+    },
+    {
+      "id": "module",
+      "label": "fiche de module"
+    },
+    {
+      "id": "architecture",
+      "label": "architecture"
+    },
+    {
+      "id": "fsm",
+      "label": "machine à états"
+    }
+  ]
 }

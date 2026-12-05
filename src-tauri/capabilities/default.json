@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Hub et fenêtres d'outils : fenêtres, événements entre fenêtres, boîtes de dialogue.",
+  "description": "Fenêtre unique : titre, taille, fermeture, événements, boîtes de dialogue.",
   "windows": ["*"],
   "permissions": [
     "core:default",
@@ -11,7 +11,8 @@
     "core:window:allow-show",
     "core:window:allow-close",
     "core:window:allow-destroy",
-    "core:webview:allow-create-webview-window",
+    "core:window:allow-set-size",
+    "core:window:allow-center",
     "dialog:default",
     "dialog:allow-save"
   ]

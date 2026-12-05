@@ -21,11 +21,16 @@ rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 
 /* ---------- Hub ---------- */
-// Thème commun au lanceur et aux outils (ceux-ci le chargent par ../../theme.css).
+// Thème commun aux outils (chargé par ../../theme.css) ; le lanceur a son propre style (hub.css).
 copyFileSync(join(rootDir, "sdk/theme.css"), join(dist, "theme.css"));
 copyFileSync(join(rootDir, "hub/hub.css"), join(dist, "hub.css"));
 writeFileSync(join(dist, "index.html"), readFileSync(join(rootDir, "hub/index.html"), "utf8").replace("__VERSION__", pkg.version));
 const builds = [{ ...common, entryPoints: [join(rootDir, "hub/hub.ts")], outfile: join(dist, "hub.js"), format: "esm", platform: "browser" }];
+
+/* Icône de la fenêtre. */
+copyFileSync(join(rootDir, "hub/icon.svg"), join(dist, "icon.svg"));
+const addIcon = (file, href) => writeFileSync(file, readFileSync(file, "utf8").replace("<head>", `<head>\n<link rel="icon" type="image/svg+xml" href="${href}">`));
+addIcon(join(dist, "index.html"), "icon.svg");
 
 /* ---------- Outils ---------- */
 const manifests = [];
@@ -45,6 +50,7 @@ for (const id of readdirSync(toolsDir).sort()) {
     mkdirSync(outDir, { recursive: true });
     const mod = await import(pathToFileURL(join(toolDir, build)).href);
     builds.push(...await mod.default({ esbuild, toolDir, outDir, rootDir, common, manifest }));
+    addIcon(join(outDir, "index.html"), "../../icon.svg");
   }
 }
 // Outils prêts d'abord, ceux en préparation ensuite.

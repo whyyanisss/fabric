@@ -11,7 +11,7 @@
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 
@@ -28,6 +28,12 @@ const { readFaceInfo, fontFiles, systemFontDirs } = await import("../tools/spec/
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".wasm": "application/wasm", ".woff": "font/woff", ".map": "application/json", ".png": "image/png" };
 
 const writeAtomic = (p, data) => { mkdirSync(dirname(p), { recursive: true }); const tmp = p + ".fabric-tmp"; writeFileSync(tmp, data); renameSync(tmp, p); };
+
+/** « Documents » de l'utilisateur (Windows peut l'avoir déplacé, vers OneDrive par exemple). */
+function documentsDir() {
+  const r = process.platform === "win32" ? spawnSync("powershell.exe", ["-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Environment]::GetFolderPath('MyDocuments')"], { encoding: "utf8", windowsHide: true }).stdout?.trim() : "";
+  return r || join(homedir(), "Documents");
+}
 
 /* ---------- Boîtes de dialogue de Windows (mode --app) ---------- */
 
@@ -92,6 +98,7 @@ const commands = {
   open_path: ({ path }) => { if (app) spawn("explorer.exe", [resolve(path)], { detached: true }).unref(); else console.log("[ouvrir]", path); },
   reveal_path: ({ path }) => { if (app) spawn("explorer.exe", ["/select,", resolve(path)], { detached: true }).unref(); else console.log("[montrer]", path); },
   app_data_dir: () => join(process.env.APPDATA ?? join(homedir(), ".config"), "com.fabric.launcher"),
+  document_dir: () => documentsDir(),
   ...(app ? { dialog } : {})
 };
 
@@ -136,7 +143,7 @@ const MOCK = `
       if (cmd === "plugin:window|get_all_windows") return [label];
       if (cmd === "plugin:window|destroy" || cmd === "plugin:window|close") { closing = true; window.close(); return; }
       if (cmd.startsWith("plugin:window|") || cmd.startsWith("plugin:webview|")) return null;
-      if (cmd === "plugin:path|resolve_directory") return call("app_data_dir");
+      if (cmd === "plugin:path|resolve_directory") return call(args.directory === 6 ? "document_dir" : "app_data_dir");
       if (NATIVE && (cmd === "plugin:dialog|open" || cmd === "plugin:dialog|save")) return call("dialog", { save: cmd.endsWith("save"), options: args.options });
       if (cmd === "plugin:dialog|open") { const p = prompt("[banc d'essai] Chemin du fichier à ouvrir :", args.options?.defaultPath ?? ""); return p ? (args.options?.multiple ? [p] : p) : null; }
       if (cmd === "plugin:dialog|save") return prompt("[banc d'essai] Enregistrer sous (chemin complet) :", args.options?.defaultPath ?? "") || null;
@@ -210,7 +217,7 @@ function openWindow() {
   if (!edge) { console.log(`Edge introuvable : ouvre ${url} dans ton navigateur.`); return null; }
   const profile = join(process.env.LOCALAPPDATA ?? homedir(), "Fabric", "edge");
   return spawn(edge, [`--app=${url}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
-    "--disable-popup-blocking", "--disable-background-mode", "--window-size=1040,720"], { stdio: "ignore" });
+    "--disable-popup-blocking", "--disable-background-mode", "--window-size=640,560"], { stdio: "ignore" });
 }
 
 server.on("error", e => {

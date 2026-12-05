@@ -1,0 +1,12 @@
+/* Thème sombre de Fabric appliqué à SPEC. Les pages restent blanches (papier). */
+:root{
+  --vscode-sideBar-background:#000000;--vscode-editor-background:#0A0A0B;--vscode-input-background:#101012;
+  --vscode-list-hoverBackground:#1B1B1E;--vscode-panel-border:#26262A;--vscode-dropdown-border:#34343A;
+  --vscode-foreground:#D8D8DC;--vscode-descriptionForeground:#83838B;--vscode-menu-background:#101012;
+  --vscode-button-background:#F44844;--vscode-button-foreground:#000000;--vscode-errorForeground:#E5786D;
+}
+:root body{--accent:#F44844;--sel:#F44844;--focus:#F44844;--accent-soft:rgba(244,72,68,.16);--accent-ring:rgba(244,72,68,.3);--float:#1B1B1E;--float-2:#26262A;--r-s:0;--r-l:0}
+*{border-radius:0!important}
+#top .logo{cursor:pointer}
+#top .logo::before{content:"‹";color:#F44844}
+#top .logo:hover{color:#F44844}

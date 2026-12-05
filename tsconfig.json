@@ -16,5 +16,5 @@
     "skipLibCheck": true
   },
   "include": ["sdk", "hub"],
-  "exclude": ["sdk/test"]
+  "exclude": ["sdk/test", "hub/test"]
 }

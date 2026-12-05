@@ -4,40 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fabric</title>
-<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="hub.css">
 </head>
 <body>
-<div id="app">
-  <header id="top">
-    <span class="logo"><i></i>FABRIC</span>
-    <span class="doc">v__VERSION__</span>
-    <span class="grow"></span>
-    <input id="filter" type="search" placeholder="Filtrer les fichiers  /" autocomplete="off" spellcheck="false" aria-label="Filtrer les fichiers récents">
-    <span class="sep"></span>
-    <button id="open" class="p" title="Ctrl+O">Ouvrir un fichier…</button>
-  </header>
-  <nav id="panel" aria-label="Outils"></nav>
-  <main id="ws">
-    <div class="board">
-      <p id="notice" hidden></p>
-      <div class="plabel" id="count">Fichiers récents</div>
-      <div class="sheet">
-        <div class="cols" aria-hidden="true"><span>Nom</span><span>Dossier</span><span>Outil</span><span>Ouvert</span></div>
-        <ul id="recent" aria-label="Fichiers récents"></ul>
-      </div>
-    </div>
-  </main>
-  <aside id="props" aria-label="Fichier sélectionné"></aside>
-  <footer id="status">
-    <span>Double-clic ou Entrée : ouvrir</span>
-    <span>↑ ↓ : choisir</span>
-    <span>Suppr : retirer de la liste</span>
-    <span>1–9 : créer</span>
-    <span class="grow"></span>
-    <span id="where"></span>
-  </footer>
-</div>
+<main id="term">
+  <header id="head"><span class="mark" aria-hidden="true">❯</span> fabric</header>
+  <label id="prompt">
+    <svg id="mascot" viewBox="3 1 34 31" shape-rendering="crispEdges" role="img" aria-label="Mascotte">
+      <g class="bubble"><rect fill="#4A473F" x="4" y="1" width="8" height="1"/><rect fill="#4A473F" x="3" y="2" width="10" height="10"/><rect fill="#4A473F" x="4" y="12" width="9" height="1"/><rect fill="#4A473F" x="10" y="13" width="4" height="1"/><rect fill="#4A473F" x="13" y="14" width="2" height="1"/><rect fill="#8EDBFA" x="6" y="3" width="2" height="3"/><rect fill="#8EDBFA" x="7" y="5" width="2" height="2"/><rect fill="#8EDBFA" x="7" y="6" width="2" height="2"/><rect fill="#8EDBFA" x="8" y="9" width="2" height="2"/></g><g class="body"><rect fill="#744C40" x="20" y="10" width="5" height="1"/><rect fill="#744C40" x="19" y="11" width="7" height="1"/><rect fill="#744C40" x="18" y="12" width="9" height="5"/><rect fill="#744C40" x="18" y="17" width="9" height="2"/><rect fill="#744C40" x="16" y="19" width="13" height="1"/><rect fill="#744C40" x="14" y="20" width="15" height="2"/><rect fill="#744C40" x="13" y="22" width="17" height="2"/><rect fill="#744C40" x="10" y="23" width="3" height="1"/><rect fill="#744C40" x="13" y="24" width="15" height="3"/><rect fill="#744C40" x="15" y="27" width="5" height="1"/><rect fill="#B88275" x="23" y="20" width="2" height="1"/><rect fill="#B88275" x="28" y="20" width="1" height="1"/><rect fill="#B88275" x="22" y="21" width="7" height="2"/><rect fill="#B88275" x="21" y="23" width="8" height="2"/><rect fill="#B88275" x="21" y="25" width="6" height="2"/><rect fill="#B88275" x="22" y="27" width="3" height="1"/><rect fill="#35231A" x="20" y="17" width="3" height="1"/><rect fill="#35231A" x="23" y="16" width="1" height="1"/><rect fill="#35231A" x="12" y="24" width="1" height="2"/><rect fill="#35231A" x="11" y="24" width="1" height="1"/><rect fill="#35231A" x="13" y="26" width="1" height="1"/><rect fill="#35231A" x="20" y="23" width="1" height="5"/><rect fill="#35231A" x="21" y="23" width="1" height="1"/><rect fill="#35231A" x="19" y="24" width="1" height="1"/><rect fill="#35231A" x="19" y="27" width="5" height="1"/><rect fill="#35231A" x="25" y="27" width="2" height="1"/><rect fill="#35231A" x="27" y="26" width="1" height="1"/><rect fill="#35231A" x="29" y="19" width="1" height="3"/><rect fill="#35231A" x="26" y="15" width="2" height="1"/><rect fill="#FF9A05" x="26" y="14" width="3" height="1"/><g class="eyes"><rect fill="#FFFFFF" x="20" y="13" width="2" height="1"/><rect fill="#FFFFFF" x="19" y="14" width="4" height="2"/><rect fill="#FFFFFF" x="20" y="16" width="2" height="1"/><rect fill="#171717" x="20" y="14" width="2" height="2"/></g><g class="mug"><rect fill="#F44844" x="30" y="16" width="5" height="1"/><rect fill="#F44844" x="30" y="17" width="7" height="5"/><rect fill="#F44844" x="30" y="22" width="5" height="1"/><rect fill="#744C40" x="34" y="18" width="2" height="4"/><rect fill="#744C40" x="28" y="24" width="4" height="1"/><rect fill="#744C40" x="29" y="22" width="1" height="2"/><rect fill="#35231A" x="30" y="23" width="6" height="1"/><rect fill="#35231A" x="35" y="22" width="2" height="1"/><rect fill="#35231A" x="32" y="24" width="2" height="1"/></g></g><g class="legs a"><rect fill="#E16B1D" x="18" y="28" width="1" height="1"/><rect fill="#E16B1D" x="17" y="29" width="1" height="1"/><rect fill="#E16B1D" x="17" y="31" width="1" height="1"/><rect fill="#FF9A05" x="16" y="30" width="1" height="1"/><rect fill="#FF9A05" x="14" y="31" width="3" height="1"/></g><g class="legs b"><rect fill="#E16B1D" x="24" y="28" width="1" height="1"/><rect fill="#E16B1D" x="23" y="31" width="1" height="1"/><rect fill="#FF9A05" x="24" y="29" width="1" height="2"/><rect fill="#FF9A05" x="24" y="31" width="3" height="1"/></g>
+    </svg>
+    <input id="cmd" type="text" autocomplete="off" spellcheck="false" aria-label="Commande" aria-controls="menu" placeholder="Taper pour chercher">
+  </label>
+  <p id="notice" hidden></p>
+  <div id="screen">
+    <p id="log" role="status"></p>
+    <ul id="menu" role="listbox" aria-label="Outils et fichiers récents"></ul>
+  </div>
+  <section id="info" aria-live="polite"></section>
+  <footer id="keys">↑↓ choisir · ←→ modèle · ↵ ouvrir · esc annuler · aide</footer>
+</main>
 <script type="module" src="hub.js"></script>
 </body>
 </html>
