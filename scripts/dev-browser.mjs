@@ -29,12 +29,6 @@ const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css
 
 const writeAtomic = (p, data) => { mkdirSync(dirname(p), { recursive: true }); const tmp = p + ".fabric-tmp"; writeFileSync(tmp, data); renameSync(tmp, p); };
 
-/** « Documents » de l'utilisateur (Windows peut l'avoir déplacé, vers OneDrive par exemple). */
-function documentsDir() {
-  const r = process.platform === "win32" ? spawnSync("powershell.exe", ["-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Environment]::GetFolderPath('MyDocuments')"], { encoding: "utf8", windowsHide: true }).stdout?.trim() : "";
-  return r || join(homedir(), "Documents");
-}
-
 /* ---------- VS Code ---------- */
 
 /** `code` sans interpréteur de commandes : Code.exe exécute son propre cli.js, dont le chemin est lu dans bin/code.cmd. */
@@ -124,7 +118,7 @@ const commands = {
   vscode_open: ({ path }) => code([resolve(path)]),
   vscode_install: ({ id }) => installExtension(id),
   app_data_dir: () => join(process.env.APPDATA ?? join(homedir(), ".config"), "com.fabric.launcher"),
-  document_dir: () => documentsDir(),
+  data_dir: () => join(root, "data"),
   ...(app ? { dialog } : {})
 };
 
@@ -169,7 +163,7 @@ const MOCK = `
       if (cmd === "plugin:window|get_all_windows") return [label];
       if (cmd === "plugin:window|destroy" || cmd === "plugin:window|close") { closing = true; window.close(); return; }
       if (cmd.startsWith("plugin:window|") || cmd.startsWith("plugin:webview|")) return null;
-      if (cmd === "plugin:path|resolve_directory") return call(args.directory === 6 ? "document_dir" : "app_data_dir");
+      if (cmd === "plugin:path|resolve_directory") return call("app_data_dir");
       if (NATIVE && (cmd === "plugin:dialog|open" || cmd === "plugin:dialog|save")) return call("dialog", { save: cmd.endsWith("save"), options: args.options });
       if (cmd === "plugin:dialog|open") { const p = prompt("[banc d'essai] Chemin du fichier à ouvrir :", args.options?.defaultPath ?? ""); return p ? (args.options?.multiple ? [p] : p) : null; }
       if (cmd === "plugin:dialog|save") return prompt("[banc d'essai] Enregistrer sous (chemin complet) :", args.options?.defaultPath ?? "") || null;

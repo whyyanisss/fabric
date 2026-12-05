@@ -9,7 +9,7 @@ fabric/
   src-tauri/        coque native (Rust, minimale) : fichiers, polices de la machine, ouverture dans le système
   sdk/              API commune aux outils : native (fichiers, polices), path, ui (toasts, modales), tools, window
                     theme.css : style commun (celui de SPEC) des outils
-  hub/              lanceur en terminal : flèches, ← → modèle, fichiers récents ; documents dans Documents/Fabric/<outil>/
+  hub/              lanceur en terminal : flèches, ← → modèle, fichiers récents ; documents dans data/<outil>/
   tools/
     spec/           SPEC : éditeur de documentation technique (migré de l'extension VS Code)
     cmos-cells/     générateur de cellules CMOS + éditeur de layout (cahier des charges dans docs/)
@@ -144,7 +144,7 @@ npm run ext
 ```
 
 Les paquets sortent dans `extensions/<id>/releases/`. Dans le lanceur (`npm start`), le groupe « vs code » ouvre VS Code
-sur `Documents\Fabric\<id>` ou installe le paquet ; Ctrl+Entrée ouvre un fichier récent dans VS Code. La coque Tauri ne
+sur `data\<id>` ou installe le paquet ; Ctrl+Entrée ouvre un fichier récent dans VS Code. La coque Tauri ne
 fournit pas encore ces deux commandes. L'empaquetage utilise `vsce` (celui de `../SPEC/node_modules`, ou `VSCE=<chemin>`).
 
 Venturi : Ctrl+Alt+D dans un fichier `.v` ouvre un tableau pour déclarer d'un coup les input, output, wire et reg.

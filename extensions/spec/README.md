@@ -1,4 +1,4 @@
-# SPEC — Technical Visual Documentation Editor
+# SPEC
 
 Éditeur graphique de documentation technique pour VS Code : pages A4/A3, blocs fonctionnels, machines à états,
 connexions, tableaux techniques, export PDF/SVG/PNG. Thème clair, pensé pour l'impression.

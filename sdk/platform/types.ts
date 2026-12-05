@@ -72,7 +72,7 @@ export interface Platform {
   files: {
     /** Dossier des données de l'application. */
     appDir(): Promise<string>;
-    /** Dossier des documents de l'utilisateur dans Fabric (`Documents/Fabric`). */
+    /** Dossier des documents de l'utilisateur dans Fabric (`data/`, dans les sources de Fabric). */
     dataDir(): Promise<string>;
     /** Où se trouve un fichier, en clair (liste des récents). */
     location(path: string): string;

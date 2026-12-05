@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import { appDataDir, documentDir } from "@tauri-apps/api/path";
+import { appDataDir } from "@tauri-apps/api/path";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -50,7 +50,7 @@ export const desktop: Platform = {
   },
   files: {
     appDir: () => appDataDir(),
-    dataDir: async () => path.join(await documentDir(), "Fabric"),
+    dataDir: () => invoke<string>("data_dir"),
     location: p => path.dirname(p),
     needsFolder: async () => false,
     ensureFolder: async () => true,

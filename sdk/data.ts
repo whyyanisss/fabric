@@ -2,7 +2,7 @@ import { fs, files } from "./native.ts";
 import * as path from "./path.ts";
 
 /**
- * Les documents de Fabric ont une place fixe : `<Documents>/Fabric/<outil>/`. Créer un document ne demande ni dossier
+ * Les documents de Fabric ont une place fixe : `<sources de Fabric>/data/<outil>/`. Créer un document ne demande ni dossier
  * ni nom : un nom libre est choisi (`cellule`, `cellule 2`…).
  */
 

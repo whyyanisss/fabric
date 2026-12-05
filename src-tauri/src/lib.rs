@@ -23,6 +23,12 @@ fn startup_files() -> Vec<String> {
         .collect()
 }
 
+/// Dossier des documents : `data/` dans les sources de Fabric (chemin fixé à la construction).
+#[tauri::command]
+fn data_dir() -> String {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).with_file_name("data").to_string_lossy().into_owned()
+}
+
 /// Ouvre un fichier avec l'application par défaut du système.
 #[tauri::command]
 fn open_path(path: String) -> Result<(), String> {
@@ -42,6 +48,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             startup_files,
+            data_dir,
             open_path,
             reveal_path,
             files::read_text,

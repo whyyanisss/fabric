@@ -1,6 +1,6 @@
 {
   "name": "spec",
-  "displayName": "SPEC — Technical Visual Documentation Editor",
+  "displayName": "SPEC",
   "description": "Éditeur graphique de documentation technique : pages, blocs, machines à états, connexions, tableaux, export PDF/SVG/PNG.",
   "version": "1.0.2",
   "publisher": "local",
