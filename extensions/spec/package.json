@@ -1,0 +1,121 @@
+{
+  "name": "spec",
+  "displayName": "SPEC — Technical Visual Documentation Editor",
+  "description": "Éditeur graphique de documentation technique : pages, blocs, machines à états, connexions, tableaux, export PDF/SVG/PNG.",
+  "version": "1.0.2",
+  "publisher": "local",
+  "icon": "media/icon.png",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "documentation",
+    "specification",
+    "fsm",
+    "block diagram",
+    "datasheet"
+  ],
+  "main": "./dist/extension.cjs",
+  "activationEvents": [],
+  "scripts": {},
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "spec.editor",
+        "displayName": "SPEC Document",
+        "selector": [
+          {
+            "filenamePattern": "*.spec.json"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "commands": [
+      {
+        "command": "spec.new",
+        "category": "SPEC",
+        "title": "Nouveau document"
+      },
+      {
+        "command": "spec.viewJson",
+        "category": "SPEC",
+        "title": "Voir le JSON du document"
+      },
+      {
+        "command": "spec.newFromTemplate",
+        "category": "SPEC",
+        "title": "Nouveau document depuis un modèle"
+      },
+      {
+        "command": "spec.openLibrary",
+        "category": "SPEC",
+        "title": "Ouvrir la bibliothèque personnelle"
+      },
+      {
+        "command": "spec.undo",
+        "category": "SPEC",
+        "title": "Annuler"
+      },
+      {
+        "command": "spec.redo",
+        "category": "SPEC",
+        "title": "Rétablir"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "spec.new",
+          "when": "explorerResourceIsFolder",
+          "group": "2_workspace"
+        },
+        {
+          "command": "spec.newFromTemplate",
+          "when": "explorerResourceIsFolder",
+          "group": "2_workspace"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "spec.viewJson",
+          "when": "activeCustomEditorId == 'spec.editor'"
+        },
+        {
+          "command": "spec.undo",
+          "when": "false"
+        },
+        {
+          "command": "spec.redo",
+          "when": "false"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "spec.undo",
+        "key": "ctrl+z",
+        "mac": "cmd+z",
+        "when": "activeCustomEditorId == 'spec.editor' && !sideBarFocus && !panelFocus && !auxiliaryBarFocus && !inputFocus"
+      },
+      {
+        "command": "spec.redo",
+        "key": "ctrl+y",
+        "mac": "cmd+shift+z",
+        "when": "activeCustomEditorId == 'spec.editor' && !sideBarFocus && !panelFocus && !auxiliaryBarFocus && !inputFocus"
+      },
+      {
+        "command": "spec.redo",
+        "key": "ctrl+shift+z",
+        "when": "activeCustomEditorId == 'spec.editor' && !sideBarFocus && !panelFocus && !auxiliaryBarFocus && !inputFocus"
+      }
+    ]
+  }
+}

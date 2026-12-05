@@ -32,6 +32,14 @@ copyFileSync(join(rootDir, "hub/icon.svg"), join(dist, "icon.svg"));
 const addIcon = (file, href) => writeFileSync(file, readFileSync(file, "utf8").replace("<head>", `<head>\n<link rel="icon" type="image/svg+xml" href="${href}">`));
 addIcon(join(dist, "index.html"), "icon.svg");
 
+/* ---------- Extensions VS Code ---------- */
+const extDir = join(rootDir, "extensions");
+const extensions = readdirSync(extDir).sort().map(id => {
+  const p = JSON.parse(readFileSync(join(extDir, id, "package.json"), "utf8"));
+  return { id, version: p.version, name: p.displayName.split(" — ")[0] };
+});
+writeFileSync(join(dist, "extensions.json"), JSON.stringify(extensions, null, 2));
+
 /* ---------- Outils ---------- */
 const manifests = [];
 const toolsDir = join(rootDir, "tools");

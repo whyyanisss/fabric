@@ -68,7 +68,9 @@ export const desktop: Platform = {
       { label: "Ouvrir", run: () => void invoke("open_path", { path: p }) },
       { label: "Dossier", run: () => void invoke("reveal_path", { path: p }) }
     ],
-    open: p => invoke<void>("open_path", { path: p })
+    open: p => invoke<void>("open_path", { path: p }),
+    vscode: p => invoke<void>("vscode_open", { path: p }),
+    installExtension: id => invoke<string>("vscode_install", { id })
   },
   fonts: {
     systemDirs: () => invoke<string[]>("system_font_dirs"),

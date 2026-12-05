@@ -21,9 +21,15 @@ interface Item {
   file?: string;
   where?: string;
   at?: number;
+  /** Extension VS Code (ligne du groupe « vs code »). */
+  ext?: Extension;
 }
 
+interface Extension { id: string; name: string; version: string }
+const extActions = (e: Extension) => ["ouvrir VS Code", `installer ${e.version}`];
+
 let tools: ToolManifest[] = [];
+let extensions: Extension[] = [];
 let shown: Item[] = [];
 let index = 0;
 /** Modèle choisi (← →) par outil. */
@@ -87,8 +93,30 @@ const help = () => [
   ...ready().map(t => `${`${alias(t)} [nom]`.padEnd(16)}nouveau document (${t.name})`),
   "ouvrir          choisir un fichier (Ctrl+O)",
   "dossier         ouvrir le dossier des documents",
+  "Ctrl+Entrée     ouvrir dans VS Code (SPEC, fichiers récents)",
   "Suppr           retirer un fichier des récents"
 ].join("\n");
+
+/** VS Code sur un fichier, ou sur le dossier des documents de l'outil. */
+async function openInCode(target: string): Promise<void> {
+  animate("busy");
+  try { await shell.vscode(target); }
+  catch (e) { say(`Impossible d'ouvrir VS Code : ${(e as Error).message ?? e}`); }
+}
+
+async function folderOf(id: string): Promise<string> {
+  const dir = path.join(await files.dataDir(), id);
+  await fs.mkdir(dir);
+  return dir;
+}
+
+async function runExtension(ext: Extension): Promise<void> {
+  if (!chosen.get(`code:${ext.id}`)) { await openInCode(await folderOf(ext.id)); return; }
+  animate("busy", 4000);
+  say(`Installation de ${ext.name}…`);
+  try { say(`Installé dans VS Code : ${await shell.installExtension(ext.id)}. Recharge la fenêtre de VS Code.`); }
+  catch (e) { say(`Installation impossible : ${(e as Error).message ?? e}`); }
+}
 
 /* ---------- Liste ---------- */
 
@@ -103,6 +131,7 @@ function when(at: number): string {
 function items(): Item[] {
   return [
     ...ready().map((t): Item => ({ key: t.id, group: "", name: alias(t), tool: t })),
+    ...(platform.kind === "web" ? [] : extensions).map((e): Item => ({ key: `code:${e.id}`, group: "vs code", name: e.id, ext: e })),
     ...recentFiles().map((r): Item => ({
       key: r.path, group: "récents", name: path.basename(r.path), file: r.path, at: r.at,
       where: r.where ?? path.dirname(r.path), tool: tools.find(t => t.id === r.tool)
@@ -128,6 +157,12 @@ function row(item: Item, n: number): HTMLLIElement {
     const name = span("name", item.name);
     name.style.gridColumn = "2 / 5";
     li.append(mark, name, span("opt", when(item.at!)));
+  } else if (item.ext) {
+    const opt = span("opt");
+    const label = extActions(item.ext)[chosen.get(item.key) ?? 0]!;
+    if (n === index) opt.append(tag("b", "← "), label, tag("b", " →"));
+    else opt.append(label);
+    li.append(mark, span("name", item.name), span("meter"), span("what", `extension ${item.ext.name}`), opt);
   } else {
     const t = item.tool!;
     // Activité : un carré par fichier récent de l'outil, cinq au plus.
@@ -192,6 +227,13 @@ async function drawInfo(item: Item | undefined, name: string): Promise<void> {
   const box = $("#info");
   const dir = await files.dataDir();
   const column = (label: string, value: string) => { const d = document.createElement("div"); d.append(span("", label), span("", value)); d.title = value; return d; };
+  if (item?.ext) {
+    box.replaceChildren(
+      column("Extension", `${item.ext.name} ${item.ext.version}`),
+      column("Dossier", path.join(dir, item.ext.id))
+    );
+    return;
+  }
   if (!item?.tool) { box.textContent = ""; return; }
   const folder = platform.kind === "web" ? "dans ce navigateur" : path.join(dir, alias(item.tool));
   box.replaceChildren(
@@ -217,6 +259,7 @@ async function run(): Promise<void> {
   else if (cmd.type === "open") { clear(); await pickAndOpen(); }
   else if (cmd.type === "folder") { clear(); await openFolder(); }
   else if (cmd.type === "tool") await create(tools.find(t => t.id === cmd.tool)!, cmd.name);
+  else if (item?.ext) await runExtension(item.ext);
   else if (item?.file) await openFile(item.file);
   else if (item?.tool) await create(item.tool);
 }
@@ -227,14 +270,22 @@ function keyboard(e: KeyboardEvent): void {
   const mod = e.ctrlKey || e.metaKey;
   const item = shown[index];
   if (mod && e.key.toLowerCase() === "o") { e.preventDefault(); void pickAndOpen(); return; }
+  // Ctrl+Entrée : la même chose, dans VS Code.
+  if (mod && e.key === "Enter" && item) {
+    e.preventDefault();
+    const id = item.ext?.id ?? (item.tool && alias(item.tool));
+    if (item.file) void openInCode(item.file);
+    else if (id && extensions.some(x => x.id === id)) void folderOf(id).then(openInCode);
+    return;
+  }
   if (mod || e.altKey) return;
-  const templates = item && !item.file ? item.tool?.templates : undefined;
+  const templates = item?.ext ? extActions(item.ext) : item && !item.file ? item.tool?.templates : undefined;
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
     if (shown.length) select((index + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length);
   } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && templates && field.selectionStart === field.value.length) {
     e.preventDefault();
-    const id = item!.tool!.id;
+    const id = item!.ext ? item!.key : item!.tool!.id;
     chosen.set(id, ((chosen.get(id) ?? 0) + (e.key === "ArrowRight" ? 1 : -1) + templates.length) % templates.length);
     draw();
   } else if (e.key === "Enter") { e.preventDefault(); void run(); }
@@ -247,6 +298,7 @@ function keyboard(e: KeyboardEvent): void {
 async function main(): Promise<void> {
   void win.fit(640, 560);
   tools = await listTools();
+  extensions = await fetch("extensions.json").then(r => (r.ok ? r.json() : [])).catch(() => []);
   render();
   input().focus();
   input().addEventListener("input", () => { index = 0; shown = []; say(""); render(); });

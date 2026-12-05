@@ -35,6 +35,30 @@ function documentsDir() {
   return r || join(homedir(), "Documents");
 }
 
+/* ---------- VS Code ---------- */
+
+/** `code` sans interpréteur de commandes : Code.exe exécute son propre cli.js, dont le chemin est lu dans bin/code.cmd. */
+function code(args) {
+  const dirs = [join(process.env.LOCALAPPDATA ?? "", "Programs", "Microsoft VS Code"), join(process.env.ProgramFiles ?? "", "Microsoft VS Code")];
+  const dir = dirs.find(d => existsSync(join(d, "Code.exe")));
+  if (!dir) throw new Error("VS Code introuvable.");
+  const rel = /%~dp0\.\.[\\/]([^"]*cli\.js)"/.exec(readFileSync(join(dir, "bin", "code.cmd"), "utf8"))?.[1];
+  if (!rel) throw new Error("VS Code : cli.js introuvable.");
+  if (!app) { console.log("[code]", ...args); return; }
+  const r = spawnSync(join(dir, "Code.exe"), [join(dir, rel), ...args], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, encoding: "utf8", windowsHide: true, timeout: 120_000 });
+  if (r.status !== 0) throw new Error(`VS Code : ${r.stderr?.trim() || r.error?.message || r.status}`);
+}
+
+function installExtension(id) {
+  const known = readdirSync(join(root, "extensions"));
+  if (!known.includes(id)) throw new Error(`extension inconnue : ${id}`);
+  const { version } = JSON.parse(readFileSync(join(root, "extensions", id, "package.json"), "utf8"));
+  const vsix = join(root, "extensions", id, "releases", `${id}-${version}.vsix`);
+  if (!existsSync(vsix)) throw new Error(`paquet absent : lance « npm run ext ${id} ».`);
+  code(["--install-extension", vsix, "--force"]);
+  return `${id}-${version}.vsix`;
+}
+
 /* ---------- Boîtes de dialogue de Windows (mode --app) ---------- */
 
 // Les paramètres passent par une variable d'environnement, jamais dans le texte du script.
@@ -97,6 +121,8 @@ const commands = {
   // explorer.exe reçoit le chemin comme argument : aucun interpréteur de commandes.
   open_path: ({ path }) => { if (app) spawn("explorer.exe", [resolve(path)], { detached: true }).unref(); else console.log("[ouvrir]", path); },
   reveal_path: ({ path }) => { if (app) spawn("explorer.exe", ["/select,", resolve(path)], { detached: true }).unref(); else console.log("[montrer]", path); },
+  vscode_open: ({ path }) => code([resolve(path)]),
+  vscode_install: ({ id }) => installExtension(id),
   app_data_dir: () => join(process.env.APPDATA ?? join(homedir(), ".config"), "com.fabric.launcher"),
   document_dir: () => documentsDir(),
   ...(app ? { dialog } : {})

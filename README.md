@@ -134,3 +134,17 @@ l'alignement du `.word` ou `.half` qui vient après.
 
 - `src/core` : assembleur, désassembleur, simulateur, pipeline, lecture des fichiers — TypeScript pur, testé ;
 - `src/app` : interface.
+
+## Extensions VS Code
+
+`extensions/spec` (hôte VS Code ; le code de l'éditeur reste dans `tools/spec/src`) et `extensions/venturi`.
+
+```powershell
+npm run ext
+```
+
+Les paquets sortent dans `extensions/<id>/releases/`. Dans le lanceur (`npm start`), le groupe « vs code » ouvre VS Code
+sur `Documents\Fabric\<id>` ou installe le paquet ; Ctrl+Entrée ouvre un fichier récent dans VS Code. La coque Tauri ne
+fournit pas encore ces deux commandes. L'empaquetage utilise `vsce` (celui de `../SPEC/node_modules`, ou `VSCE=<chemin>`).
+
+Venturi : Ctrl+Alt+D dans un fichier `.v` ouvre un tableau pour déclarer d'un coup les input, output, wire et reg.

@@ -11,3 +11,9 @@ SPEC.zip
 # Copie d'origine du cahier des charges ; la version suivie est dans tools/cmos-cells/docs/.
 /cahier-des-charges-generateur-cellules-cmos-v02.md
 .claude/settings.local.json
+
+# Extensions VS Code : paquets et fichiers générés.
+extensions/*/releases/
+extensions/spec/dist/
+extensions/spec/media/
+extensions/spec/library/

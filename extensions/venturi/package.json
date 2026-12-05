@@ -1,0 +1,272 @@
+{
+  "name": "venturi",
+  "displayName": "Venturi",
+  "description": "Éditeur graphique de schémas numériques avec génération Verilog et simulation Icarus.",
+  "version": "1.1.0",
+  "publisher": "local",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#0b1220",
+    "theme": "dark"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Visualization"
+  ],
+  "keywords": [
+    "verilog",
+    "icarus",
+    "iverilog",
+    "gtkwave",
+    "fpga",
+    "schematic",
+    "block diagram",
+    "hdl",
+    "simulation"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "main": "./src/extension.js",
+  "activationEvents": [],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Venturi lance iverilog, vvp et gtkwave."
+    }
+  },
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "venturi.editor",
+        "displayName": "Venturi Schéma",
+        "selector": [
+          {
+            "filenamePattern": "*.venturi.json"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "commands": [
+      {
+        "command": "venturi.new",
+        "category": "Venturi",
+        "title": "Nouveau schéma"
+      },
+      {
+        "command": "venturi.generate",
+        "category": "Venturi",
+        "title": "Générer le Verilog",
+        "icon": "$(file-code)"
+      },
+      {
+        "command": "venturi.compile",
+        "category": "Venturi",
+        "title": "Compiler (iverilog)",
+        "icon": "$(tools)"
+      },
+      {
+        "command": "venturi.simulate",
+        "category": "Venturi",
+        "title": "Simuler (vvp)",
+        "icon": "$(play)"
+      },
+      {
+        "command": "venturi.simulateWave",
+        "category": "Venturi",
+        "title": "Simuler et ouvrir GTKWave",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "venturi.wave",
+        "category": "Venturi",
+        "title": "Ouvrir les ondes (GTKWave)",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "venturi.testbench",
+        "category": "Venturi",
+        "title": "Créer un testbench"
+      },
+      {
+        "command": "venturi.viewJson",
+        "category": "Venturi",
+        "title": "Voir le JSON du schéma"
+      },
+      {
+        "command": "venturi.declare",
+        "category": "Venturi",
+        "title": "Déclarer des signaux (input, output, wire, reg)",
+        "icon": "$(symbol-field)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "venturi.simulate",
+          "when": "activeCustomEditorId == 'venturi.editor' || resourceExtname == '.v' || resourceExtname == '.sv'",
+          "group": "navigation@1"
+        },
+        {
+          "command": "venturi.compile",
+          "when": "activeCustomEditorId == 'venturi.editor' || resourceExtname == '.v' || resourceExtname == '.sv'",
+          "group": "navigation@2"
+        },
+        {
+          "command": "venturi.wave",
+          "when": "activeCustomEditorId == 'venturi.editor' || resourceExtname == '.v' || resourceExtname == '.sv'",
+          "group": "navigation@3"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "venturi.new",
+          "when": "explorerResourceIsFolder",
+          "group": "2_workspace"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "venturi.viewJson",
+          "when": "activeCustomEditorId == 'venturi.editor'"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "venturi.declare",
+          "when": "resourceExtname == '.v' || resourceExtname == '.sv' || resourceExtname == '.vh' || resourceExtname == '.svh'",
+          "group": "1_modification"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Venturi",
+      "properties": {
+        "venturi.rtlDir": {
+          "type": "string",
+          "default": "rtl",
+          "description": "Dossier (relatif à l'espace de travail) où écrire le Verilog généré."
+        },
+        "venturi.tbDir": {
+          "type": "string",
+          "default": "tb",
+          "description": "Dossier des testbenches."
+        },
+        "venturi.buildDir": {
+          "type": "string",
+          "default": "build",
+          "description": "Dossier de sortie (.vvp, .vcd)."
+        },
+        "venturi.generateOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Régénère le Verilog quand le schéma est sauvegardé.",
+          "deprecationMessage": "Remplacé par venturi.generateOn."
+        },
+        "venturi.compileOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Lance iverilog (diagnostics dans l'onglet Problèmes) à la sauvegarde d'un schéma ou d'un .v de rtl/ ou tb/."
+        },
+        "venturi.simTop": {
+          "type": "string",
+          "default": "",
+          "description": "Module à simuler (option -s). Vide : détecté automatiquement (tb_<top>, <top>_tb, tb…)."
+        },
+        "venturi.simTimeoutSec": {
+          "type": "number",
+          "default": 60,
+          "description": "Temps max d'une simulation avant arrêt (secondes)."
+        },
+        "venturi.iverilog.path": {
+          "type": "string",
+          "default": "iverilog",
+          "description": "Commande iverilog.",
+          "scope": "machine"
+        },
+        "venturi.iverilog.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "-g2012"
+          ],
+          "description": "Arguments supplémentaires pour iverilog (ex. -Wall).",
+          "scope": "machine"
+        },
+        "venturi.vvp.path": {
+          "type": "string",
+          "default": "vvp",
+          "description": "Commande vvp.",
+          "scope": "machine"
+        },
+        "venturi.vvp.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Arguments supplémentaires pour vvp.",
+          "scope": "machine"
+        },
+        "venturi.gtkwave.path": {
+          "type": "string",
+          "default": "gtkwave",
+          "description": "Commande gtkwave.",
+          "scope": "machine"
+        },
+        "venturi.gtkwave.openAfterSimulate": {
+          "type": "boolean",
+          "default": false,
+          "description": "Ouvre GTKWave automatiquement à la fin de chaque simulation réussie (sinon : bouton « Simuler + GTKWave » ou « Ouvrir GTKWave »)."
+        },
+        "venturi.confirmOverwrite": {
+          "type": "string",
+          "enum": [
+            "modified",
+            "always"
+          ],
+          "default": "modified",
+          "enumDescriptions": [
+            "Demander confirmation (fenêtre modale) seulement avant d'écraser un fichier modifié à la main.",
+            "Demander confirmation avant d'écraser n'importe quel fichier Verilog existant, même non modifié."
+          ],
+          "description": "Quand demander confirmation avant que Venturi réécrive un .v existant. Dans tous les cas, ta version est sauvegardée dans un .bak horodaté."
+        },
+        "venturi.generateOn": {
+          "type": "string",
+          "enum": [
+            "save",
+            "change",
+            "manual"
+          ],
+          "default": "save",
+          "enumDescriptions": [
+            "Génère le Verilog quand tu enregistres le schéma.",
+            "Génère le Verilog à chaque modification du schéma (avec un court délai), sans enregistrer. Jamais de fenêtre de confirmation : les fichiers modifiés à la main sont conservés et signalés.",
+            "Ne génère que sur demande (menu Fichiers ▸ Générer .v)."
+          ],
+          "description": "Quand générer le Verilog. Remplace venturi.generateOnSave."
+        }
+      }
+    },
+    "keybindings": [
+      {
+        "command": "venturi.declare",
+        "key": "ctrl+alt+d",
+        "mac": "cmd+alt+d",
+        "when": "editorTextFocus && (resourceExtname == '.v' || resourceExtname == '.sv' || resourceExtname == '.vh' || resourceExtname == '.svh')"
+      }
+    ]
+  }
+}

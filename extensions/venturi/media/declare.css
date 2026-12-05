@@ -1,0 +1,20 @@
+body{font-family:var(--vscode-font-family);font-size:13px;color:var(--vscode-foreground);padding:8px 12px}
+*{box-sizing:border-box}
+#where{opacity:.7;margin-bottom:8px}
+table{border-collapse:collapse;width:100%}
+th{text-align:left;font-weight:400;opacity:.7;padding:0 4px 4px 0}
+td{padding:0 4px 4px 0}
+td:nth-child(1) select{min-width:11ch}
+td:nth-child(2) select{min-width:10ch}
+td:nth-child(4){min-width:9ch}
+td:nth-child(4) input{min-width:8ch}
+td:nth-child(5){width:100%}
+input[type=text],select{width:100%;font:inherit;color:var(--vscode-input-foreground);background:var(--vscode-input-background);border:1px solid var(--vscode-input-border,#555);padding:3px 5px}
+:focus{outline:1px solid var(--vscode-focusBorder)}
+button{font:inherit;cursor:pointer;border:0;padding:4px 10px;color:var(--vscode-button-foreground);background:var(--vscode-button-background)}
+button:disabled{opacity:.4;cursor:default}
+td button,#add{background:none;color:inherit;opacity:.7}
+fieldset{border:0;padding:8px 0;display:flex;gap:16px}
+#errors{color:var(--vscode-errorForeground);white-space:pre-line;margin:0}
+pre{font-family:var(--vscode-editor-font-family,monospace);background:var(--vscode-textCodeBlock-background,#0003);padding:8px;min-height:3em;overflow:auto}
+.hint{opacity:.6}

@@ -1,0 +1,12 @@
+**
+!package.json
+!README.md
+!LICENSE.txt
+!dist/extension.cjs
+!dist/exporter.cjs
+!dist/resvg.wasm
+!dist/webview.js
+!dist/mathjax.js
+!media/**
+!library/**
+!dist/*.LEGAL.txt
