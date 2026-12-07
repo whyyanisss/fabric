@@ -23,9 +23,19 @@ import { packFonts, readFontBytes } from "../../../tools/spec/src/export/fontFil
 import type { SvgOptions } from "../../../tools/spec/src/export/svg.ts";
 import type { FontSet } from "../../../tools/spec/src/core/text/fonts.ts";
 import { loadExporter, type Exporter } from "./loadExporter.ts";
+import { leftoverStart } from "../../../tools/spec/src/core/model/leftover.ts";
 import type { LibraryService } from "./library.ts";
 
 export const VIEW_TYPE = "spec.editor";
+
+/** Numéro de ligne plus grand que tout document : « jusqu'à la fin ». */
+const END = 1_000_000_000;
+
+/** Suppression du reste qui suit le document JSON, ou null s'il n'y en a pas. */
+function leftoverEdit(document: vscode.TextDocument): vscode.TextEdit | null {
+  const start = leftoverStart(document.getText());
+  return start === null ? null : vscode.TextEdit.delete(new vscode.Range(document.positionAt(start), new vscode.Position(END, 0)));
+}
 /** Styles par défaut (tous documents) dans l'état global de l'extension. */
 const DEFAULTS_KEY = "spec.defaults";
 
@@ -109,9 +119,18 @@ export class SpecEditorProvider implements vscode.CustomTextEditorProvider {
       applying = true;
       try {
         const edit = new vscode.WorkspaceEdit();
-        const all = new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length));
-        edit.replace(document.uri, all, text);
+        // Fin volontairement au-delà du document : VS Code la ramène à la vraie fin au moment d'écrire, même si la
+        // copie vue par l'extension est en retard (sinon la fin de l'ancien texte pouvait rester après le nouveau).
+        edit.replace(document.uri, new vscode.Range(0, 0, END, 0), text);
         if (await vscode.workspace.applyEdit(edit)) lastApplied = text;
+        // Vérification : s'il reste tout de même quelque chose après le document, on le retire.
+        const trim = leftoverEdit(document);
+        if (trim) {
+          const fix = new vscode.WorkspaceEdit();
+          fix.set(document.uri, [trim]);
+          await vscode.workspace.applyEdit(fix);
+          lastApplied = document.getText();
+        }
       } finally {
         applying = false;
       }
@@ -229,6 +248,12 @@ export class SpecEditorProvider implements vscode.CustomTextEditorProvider {
     });
 
     const subs = [
+      // Dernier filet : un document suivi d'un reste n'atteint jamais le disque.
+      vscode.workspace.onWillSaveTextDocument(e => {
+        if (e.document.uri.toString() !== document.uri.toString()) return;
+        const trim = leftoverEdit(e.document);
+        if (trim) e.waitUntil(Promise.resolve([trim]));
+      }),
       panel.webview.onDidReceiveMessage((msg: WebviewMessage) => {
         queue = queue.then(() => handle(msg)).catch(e => console.error("[spec]", e));
       }),
