@@ -1,9 +1,9 @@
 /** Offres d'emploi : format du fichier `.jobs.json`, classement (contrat, domaine, région, niveau) et import. */
 
-export const STATUSES = ["a-voir", "interesse", "postule", "entretien", "refuse", "masque"] as const;
+export const STATUSES = ["a-voir", "interesse", "postule", "entretien", "accepte", "refuse", "masque"] as const;
 export type Status = (typeof STATUSES)[number];
 export const STATUS_LABEL: Record<Status, string> = {
-  "a-voir": "À voir", interesse: "Intéressé", postule: "Postulé", entretien: "Entretien", refuse: "Refusé", masque: "Masqué"
+  "a-voir": "À voir", interesse: "Intéressé", postule: "Postulé", entretien: "Entretien", accepte: "Accepté", refuse: "Refusé", masque: "Masqué"
 };
 
 export interface Offer {
@@ -23,6 +23,11 @@ export interface Offer {
   /** Jour où l'offre est entrée dans la liste, et jour de la candidature (`AAAA-MM-JJ` ou ""). */
   addedAt: string;
   appliedOn: string;
+  /** Suivi de candidature : CV envoyé (chemin), contact, date de relance, étapes passées. */
+  cv?: string;
+  contact?: string;
+  nextOn?: string;
+  history?: { on: string; status: Status }[];
 }
 
 /** Minuscules sans accents. */
@@ -115,7 +120,11 @@ export function toOffer(raw: unknown): Offer | null {
     url: safeUrl(str(r.url)), source: str(r.source), description: str(r.description), notes: str(r.notes), addedAt: str(r.addedAt), appliedOn: str(r.appliedOn),
     status: STATUSES.includes(r.status as Status) ? (r.status as Status) : "a-voir"
   };
-  return { id: str(r.id) || offerKey(o), ...o };
+  const extra: Partial<Offer> = {};
+  for (const k of ["cv", "contact", "nextOn"] as const) if (str(r[k])) extra[k] = str(r[k]);
+  if (Array.isArray(r.history) && r.history.length) extra.history = (r.history as { on?: unknown; status?: unknown }[])
+    .filter(h => STATUSES.includes(h?.status as Status)).map(h => ({ on: str(h.on), status: h.status as Status }));
+  return { id: str(r.id) || offerKey(o), ...o, ...extra };
 }
 
 /** Lit un fichier `{ "offers": [...] }` ou une simple liste. Lève une erreur si le JSON est illisible. */
@@ -130,9 +139,12 @@ export function parseOffers(text: string): Offer[] {
 export const today = (now = new Date()): string =>
   `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
-/** Candidature restée sans nouvelle depuis dix jours. */
-export const toFollowUp = (o: Offer, on = today()): boolean =>
-  o.status === "postule" && !!o.appliedOn && Date.parse(on) - Date.parse(o.appliedOn) >= 10 * 86_400_000;
+/** Relance due : à la date choisie, sinon après dix jours sans nouvelle. */
+export const toFollowUp = (o: Offer, on = today()): boolean => {
+  if (o.status !== "postule" && o.status !== "entretien") return false;
+  if (o.nextOn) return o.nextOn <= on;
+  return o.status === "postule" && !!o.appliedOn && Date.parse(on) - Date.parse(o.appliedOn) >= 10 * 86_400_000;
+};
 
 /** Ajoute les offres nouvelles ; celles déjà connues gardent leur statut et leurs notes. */
 export function merge(current: Offer[], incoming: Offer[]): { offers: Offer[]; added: number } {

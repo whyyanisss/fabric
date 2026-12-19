@@ -1,8 +1,11 @@
 /* Elastic Search : une liste à gauche, l'annonce à droite ; filtres et actions secondaires repliés. Le reste vient du thème commun. */
 :root{--logo-a:var(--c-mem);--logo-b:var(--c-io)}
-#app{position:relative;grid-template-rows:52px minmax(0,1fr) 26px;grid-template-columns:minmax(300px,400px) minmax(0,1fr)}
+#app{position:relative;grid-template-rows:52px minmax(0,1fr) 26px;grid-template-columns:var(--list-w,clamp(300px,34vw,400px)) minmax(0,1fr)}
+.vsplit{grid-row:2;grid-column:1/-1;justify-self:start;width:7px;margin-left:calc(var(--list-w,clamp(300px,34vw,400px)) - 4px);z-index:5;cursor:col-resize;touch-action:none}
+.vsplit:hover,.vsplit:active{background:color-mix(in srgb,var(--sel) 35%,transparent)}
+#app.no-side #ws,#app.no-side .vsplit{display:none}
 #top{gap:10px;padding:0 14px}
-#top #q{flex:1 1 260px;max-width:520px;padding:7px 14px;font-size:13px}
+#top #q{flex:1 1 260px;min-width:170px;max-width:520px;padding:7px 14px;font-size:13px}
 #top button{padding:6px 12px}
 #ws{grid-column:1;grid-row:2;display:flex;flex-direction:column;overflow:hidden;background:var(--chrome);border-right:1px solid var(--line)}
 #props{grid-column:2;grid-row:2;border:0;background:none;overflow-y:auto;padding:20px}
@@ -23,6 +26,7 @@
 .card b{font:500 13px/1.35 var(--sans)}
 .card small{color:var(--mut);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card em{color:var(--c-mem);font-style:normal;font-size:11px}
+.card .badge{align-self:flex-start}
 .card.st-refuse,.card.st-masque{opacity:.55}
 .score{flex:none;font-weight:600}
 .good{color:var(--ok)}.fair{color:var(--c-mem)}.low{color:var(--mut)}
@@ -76,4 +80,59 @@ summary{cursor:pointer;color:var(--mut)}
 .profile>fieldset{columns:3 260px}
 .profile .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
 
-@media (max-width:820px){#app{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}#props{padding:8px}#props article{padding:14px}}
+@media (max-width:820px){#app{grid-template-columns:var(--list-w,45%) minmax(0,1fr)}.vsplit{margin-left:calc(var(--list-w,45%) - 4px)}#props{padding:8px}#props article{padding:14px}}
+
+/* Vues : offres, candidatures, entreprises */
+#views{display:flex;gap:2px}
+@media (max-width:1200px){#top .logo{font-size:0}}
+#views button{border:0;background:none;color:var(--mut)}
+#views button[aria-pressed=true]{background:var(--hover);color:var(--fg);box-shadow:none}
+.card small.date{font-size:10.5px}
+#page{grid-column:1/-1;grid-row:2;overflow:auto;padding:20px}
+#page>*{max-width:1180px;margin-inline:auto}
+.page-head{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+.page-head h2{font:500 20px var(--sans);margin:0}
+#page table{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+#page th{text-align:left;font-weight:400;font-size:11px;color:var(--mut);padding:8px 10px;border-bottom:1px solid var(--line)}
+#page td{padding:8px 7px;border-bottom:1px solid var(--line);vertical-align:top}
+#page td:first-child{max-width:320px}
+#page td:first-child small{display:block;color:var(--mut)}
+#page td input,#page td select{max-width:150px}
+#page td input[type=date]{font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line2);border-radius:8px;padding:2px 6px}
+#page td input[type=url]{font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line2);border-radius:8px;padding:3px 7px}
+#page a{color:var(--c-io);text-decoration:none}
+#page .open-offer{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;border:0;background:none;padding:0;text-align:left;font:500 13px var(--sans)}
+#page td em{display:block;color:var(--c-mem);font-style:normal;font-size:11px}
+.cv{display:flex;gap:4px}
+#page td.stack>*{display:flex;margin-bottom:4px}
+/* Une couleur par étape */
+.st-all{--st:var(--mut)}
+.st-interesse{--st:var(--c-io)}
+.st-postule{--st:var(--sel)}
+.st-entretien,.st-relance{--st:var(--c-mem)}
+.st-accepte{--st:var(--ok)}
+.st-refuse{--st:var(--danger)}
+.stages{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+#page .stages button{flex:1;min-width:104px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 12px;border-radius:12px;background:var(--surface);border:1px solid var(--line);box-shadow:none}
+#page .stages button[aria-pressed=true]{border-color:var(--st);background:color-mix(in srgb,var(--st) 14%,var(--surface))}
+.stages b{font:500 20px var(--sans);color:var(--st)}
+.stages .empty{opacity:.5}
+#page tbody tr{box-shadow:inset 4px 0 0 var(--st)}
+#page tbody tr.focus{background:var(--hover)}
+.badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;white-space:nowrap;color:var(--st);border:1px solid var(--st);background:color-mix(in srgb,var(--st) 14%,var(--surface))}
+.steps{display:flex;gap:3px}
+.steps i{flex:1;min-width:52px;border-top:3px solid var(--line2);padding-top:2px;font-style:normal;font-size:10px;color:var(--mut)}
+.steps i.done{border-color:var(--st);color:var(--fg)}
+#page td.state>*{margin-bottom:5px}
+.follow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:10px;padding:8px 10px;border-left:3px solid var(--st,var(--line2));background:var(--hover);border-radius:0 10px 10px 0}
+.follow .steps{flex:1;min-width:180px}
+.follow .hint{margin:0}
+.tracks{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px}
+.tracks button[aria-pressed=true]{background:var(--hover);box-shadow:none;border-color:var(--sel)}
+.companies{list-style:none;padding:0;margin-block:0 14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+.companies li{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.companies b{font:500 14px var(--sans)}
+.companies small{color:var(--mut)}
+.companies .remove{position:absolute;top:6px;right:6px;border:0;background:none;color:var(--mut)}
+.add-company{display:flex;flex-wrap:wrap;gap:8px}
+.add-company input{font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line2);border-radius:8px;padding:5px 8px;flex:1;min-width:200px}

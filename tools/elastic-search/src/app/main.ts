@@ -1,6 +1,6 @@
 /** Fenêtre « Elastic Search » dans Fabric : cherche les offres d'un fichier `.jobs.json`, les note et suit les candidatures. */
 
-import { fs, openDialog, openDocument, ui, type DocumentSession } from "../../../../sdk/index.ts";
+import { fs, openDialog, openDocument, path, shell, ui, type DocumentSession } from "../../../../sdk/index.ts";
 import { parseFile, writeFile, type JobFile } from "../core/file.ts";
 import {
   contractOf, domainsOf, merge, parseOffers, REGION_NAMES, regionOf, safeUrl, STATUS_LABEL, STATUSES, today, toFollowUp, type Offer, type Status
@@ -11,6 +11,7 @@ import {
   draftMessage, FOCUS_LABEL, matchOffer, mySkills, SKILLS, TRACKS, UES, uesOfTrack, type Focus, type Match, type Profile, type Track
 } from "../core/sesi.ts";
 import { fetchOffers } from "../core/sources.ts";
+import { offersOf, published, watchedFor } from "../core/tracking.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 
@@ -66,6 +67,10 @@ let matches = new Map<string, Match>();
 let shown: Offer[] = [];
 let selected: string | null = null;
 let juniorOnly = true;
+type View = "offres" | "candidatures" | "entreprises";
+let view: View = "offres";
+/** Profil des entreprises montrées ; "" : tous. */
+let track: Track | "" = "";
 let sort: Sort = "adequation";
 let refreshing = false;
 const chosen = new Map<string, Set<string>>();
@@ -104,6 +109,7 @@ function commit(): void {
 }
 
 function setStatus(o: Offer, status: Status): void {
+  if (status !== o.status) o.history = [...o.history ?? [], { on: today(), status }];
   o.status = status;
   if (status === "postule" && !o.appliedOn) o.appliedOn = today();
   commit();
@@ -132,6 +138,8 @@ function buildShell(): void {
   $("#app").innerHTML = `
     <header id="top">
       <span class="logo"><i></i>ELASTIC SEARCH</span>
+      <button id="side" class="icon" title="Afficher ou masquer la liste (Ctrl+B)" aria-label="Liste des offres">◧</button>
+      <nav id="views"><button data-to="offres">Offres</button><button data-to="candidatures">Candidatures</button><button data-to="entreprises">Entreprises</button></nav>
       <input type="search" id="q" placeholder='Chercher : fpga "linux embarqué" -senior   ( / )' spellcheck="false" aria-label="Rechercher"
         title='Mots, "expression exacte", -exclu, entreprise: lieu: contrat: ue: competence:'>
       <button id="filters" aria-haspopup="true">Filtres</button>
@@ -149,6 +157,8 @@ function buildShell(): void {
     <aside id="panel" hidden></aside>
     <main id="ws"><nav id="tabs"></nav><div id="active"></div><ul id="results"></ul></main>
     <aside id="props"></aside>
+    <div class="vsplit" title="Glisser pour élargir ou réduire la liste ; double-clic : la masquer"></div>
+    <section id="page" hidden></section>
     <footer id="status"><span id="st-count"></span><span id="st-info" class="grow"></span><span>↑ ↓ parcourir · i intéressé · p postulé · x masquer</span></footer>`;
 }
 
@@ -219,12 +229,14 @@ function renderResults(): void {
   const list = $("#results");
   list.replaceChildren(...shown.slice(0, 300).map(o => {
     const m = match(o);
-    const flags = [isNew(o) ? "nouveau" : "", toFollowUp(o) ? "à relancer" : "", o.status === "a-voir" ? "" : STATUS_LABEL[o.status], o.description ? "" : "texte absent"].filter(Boolean);
+    const flags = [isNew(o) ? "nouveau" : "", toFollowUp(o) ? "à relancer" : "", isApplication(o) || o.status === "a-voir" ? "" : STATUS_LABEL[o.status], o.description ? "" : "texte absent"].filter(Boolean);
     const li = el("li", { class: `card st-${o.status}${o.id === selected ? " sel" : ""}` },
       el("div", { class: "what" },
         el("b", {}, o.title || "(sans titre)"),
         el("small", {}, [o.company, o.location, contractOf(o)].filter(Boolean).join(" · ")),
-        ...flags.length ? [el("em", {}, flags.join(" · "))] : []),
+        el("small", { class: "date", title: o.date }, o.date ? `Publiée ${published(o.date, today())}` : "Date de publication inconnue"),
+        ...flags.length ? [el("em", {}, flags.join(" · "))] : [],
+        ...isApplication(o) ? [badge(o)] : []),
       el("span", { class: `score ${grade(m.score)}`, title: "Adéquation à mon profil, sur 100" }, String(m.score)));
     li.onclick = () => select(o.id);
     return li;
@@ -311,14 +323,14 @@ function renderDetail(): void {
   const actions = el("p", { class: "actions" });
   if (o.url) actions.append(el("a", { class: "open", id: "open", href: o.url, target: "_blank", rel: "noreferrer" }, "Voir sur le site ↗"));
   actions.append(status, button("Copier un message", () => void copyDraft(o)));
-  const facts = [contractOf(o), m.years === null ? "" : `${m.years} an(s) d'expérience demandés`, m.junior ? "" : "plutôt senior", o.date && `publiée le ${o.date}`, o.appliedOn && `postulé le ${o.appliedOn}`, o.source].filter(Boolean);
+  const facts = [contractOf(o), m.years === null ? "" : `${m.years} an(s) d'expérience demandés`, m.junior ? "" : "plutôt senior", o.date && `publiée le ${o.date}`, o.source].filter(Boolean);
   const edit = el("details", { class: "edit" }, el("summary", {}, "Modifier l'offre"),
     field(o, "title", "Titre"), field(o, "company", "Entreprise"), field(o, "location", "Lieu (avec département)"), field(o, "type", "Contrat annoncé"),
     field(o, "date", "Publiée le"), field(o, "url", "Lien"), field(o, "description", "Texte de l'annonce"), button("Supprimer l'offre", () => void removeOffer(o)));
   const names = (list: Match["have"]) => list.map(x => x.label).join(", ");
   props.replaceChildren(el("article", {},
     el("h2", {}, o.title), el("p", { class: "where" }, [o.company, o.location].filter(Boolean).join(" · ")),
-    el("p", { class: "hint" }, facts.join(" · ")), actions,
+    el("p", { class: "hint" }, facts.join(" · ")), actions, followBlock(o),
     el("details", { class: "match" },
       el("summary", {}, el("b", { class: grade(m.score) }, `${m.score} / 100`), m.have.length ? ` · tu as : ${names(m.have)}` : "", m.missing.length ? ` · il manque : ${names(m.missing)}` : ""),
       el("p", { class: "hint" }, "Demandé, et tu l'as"), chips(m, true), el("p", { class: "hint" }, "Demandé, pas encore dans ton profil"), chips(m, false)),
@@ -338,10 +350,172 @@ function renderList(): void {
   $("#st-count").textContent = `${shown.length} offre(s) sur ${data.offers.length}`;
 }
 
+/* ---------- Candidatures ---------- */
+
+/** Étapes d'une candidature, dans l'ordre. « Intéressé » : pas encore envoyée. */
+const STAGES: [Status, string][] = [["interesse", "À postuler"], ["postule", "Postulées"], ["entretien", "Entretien"], ["accepte", "Acceptées"], ["refuse", "Refusées"]];
+const STAGE_NAME: Partial<Record<Status, string>> = { interesse: "À postuler", postule: "Envoyée", entretien: "Entretien", accepte: "Acceptée", refuse: "Refusée" };
+const isApplication = (o: Offer) => STAGES.some(([s]) => s === o.status);
+/** Filtre de la vue Candidatures. */
+let stage: Status | "relance" | "" = "";
+
+/** Où en est la candidature : envoyée, entretien, réponse. */
+function progress(o: Offer): HTMLElement {
+  const reached = ({ postule: 1, entretien: 2, accepte: 3, refuse: 3 } as Partial<Record<Status, number>>)[o.status] ?? 0;
+  const interviewed = o.status !== "refuse" || !!o.history?.some(h => h.status === "entretien");
+  return el("span", { class: "steps", title: STAGE_NAME[o.status] ?? "" },
+    ...["Envoyée", "Entretien", "Réponse"].map((name, i) => el("i", { class: i < reached && (i !== 1 || interviewed) ? "done" : "" }, name)));
+}
+
+const badge = (o: Offer): HTMLElement => el("span", { class: `badge st-${o.status}` }, STAGE_NAME[o.status] ?? STATUS_LABEL[o.status]);
+
+function showApplication(id: string): void {
+  view = "candidatures";
+  stage = "";
+  $<HTMLInputElement>("#q").value = "";
+  render();
+  const row = document.querySelector<HTMLElement>(`#page tr[data-id="${CSS.escape(id)}"]`);
+  row?.classList.add("focus");
+  row?.scrollIntoView({ block: "nearest" });
+}
+
+/** Sur la fiche d'une offre : sa candidature, ou de quoi l'ajouter au suivi. */
+function followBlock(o: Offer): HTMLElement {
+  if (!isApplication(o)) return el("div", { class: "follow" }, el("span", { class: "hint" }, "Pas dans tes candidatures"),
+    button("+ À postuler", () => setStatus(o, "interesse")), button("J'ai postulé", () => setStatus(o, "postule")));
+  return el("div", { class: `follow st-${o.status}` }, badge(o), progress(o),
+    el("span", { class: "hint" }, [o.appliedOn && `envoyée le ${o.appliedOn}`, o.cv && `CV : ${path.basename(o.cv)}`].filter(Boolean).join(" · ")),
+    button("Voir dans Candidatures →", () => showApplication(o.id)));
+}
+
+async function pickCv(o: Offer): Promise<void> {
+  const picked = await openDialog({ filters: [{ name: "CV", extensions: ["pdf", "docx", "doc", "odt"] }] });
+  const file = Array.isArray(picked) ? picked[0] : picked;
+  if (!file) return;
+  o.cv = file;
+  commit();
+  render();
+}
+
+/** CV envoyé : un de ceux déjà utilisés, ou un fichier à choisir ; puis « ouvrir ». */
+function cvCell(o: Offer): HTMLElement {
+  const known = [...new Set(data.offers.map(x => x.cv).filter((x): x is string => !!x))];
+  const select = el("select", { "aria-label": "CV envoyé", title: o.cv ?? "" },
+    el("option", { value: "" }, "Aucun CV"), ...known.map(f => el("option", { value: f }, path.basename(f))), el("option", { value: "+" }, "Choisir un fichier…"));
+  select.value = o.cv ?? "";
+  select.onchange = () => {
+    if (select.value === "+") { select.value = o.cv ?? ""; void pickCv(o); return; }
+    o.cv = select.value;
+    commit();
+    render();
+  };
+  const box = el("span", { class: "cv" }, select);
+  if (o.cv) box.append(button("Ouvrir", () => void shell.open(o.cv!).catch(e => ui.toast(`Impossible d'ouvrir le CV : ${(e as Error).message ?? e}`, { kind: "error" }))));
+  return box;
+}
+
+function input(o: Offer, key: "appliedOn" | "nextOn" | "url" | "contact", type: string, label: string): HTMLInputElement {
+  const i = el("input", { type, "aria-label": label, placeholder: label });
+  i.value = o[key] ?? "";
+  i.onchange = () => { o[key] = key === "url" ? safeUrl(i.value.trim()) : i.value; commit(); render(); };
+  return i;
+}
+
+function statusSelect(o: Offer): HTMLSelectElement {
+  const s = el("select", { "aria-label": "État", class: `st-${o.status}` }, ...STATUSES.map(x => el("option", { value: x }, STATUS_LABEL[x])));
+  s.value = o.status;
+  s.onchange = () => setStatus(o, s.value as Status);
+  return s;
+}
+
+function addApplication(): void {
+  const title = el("input", { type: "text", placeholder: "Poste" }), company = el("input", { type: "text", placeholder: "Entreprise" }), url = el("input", { type: "url", placeholder: "Lien de l'annonce" });
+  const back = el("div", { class: "sheet-back" });
+  const close = () => back.remove();
+  const add = (): void => {
+    if (!title.value.trim() && !company.value.trim()) { close(); return; }
+    data.offers.push({ id: `manuel-${Date.now()}`, title: title.value.trim() || "Candidature", company: company.value.trim(), location: "", date: "", type: "", url: safeUrl(url.value.trim()), source: "ajout manuel", description: "", status: "postule", notes: "", addedAt: today(), appliedOn: today(), history: [{ on: today(), status: "postule" }] });
+    commit();
+    close();
+    render();
+  };
+  back.append(el("div", { class: "profile paste", role: "dialog", "aria-modal": "true" }, el("h2", {}, "Nouvelle candidature"),
+    el("label", { class: "field" }, title), el("label", { class: "field" }, company), el("label", { class: "field" }, url),
+    el("p", { class: "actions" }, button("Ajouter", add, { class: "p" }), button("Annuler", close))));
+  back.onkeydown = e => { if (e.key === "Escape") close(); if (e.key === "Enter" && (e.target as Element).tagName === "INPUT") add(); e.stopPropagation(); };
+  document.body.append(back);
+  title.focus();
+}
+
+function renderApplications(): void {
+  const words = query().trim() ? new Set(index.search(query()).map(h => h.offer.id)) : null;
+  const list = data.offers.filter(o => isApplication(o) && (!words || words.has(o.id))).sort((a, b) => STAGES.findIndex(([x]) => x === a.status) - STAGES.findIndex(([x]) => x === b.status) || b.appliedOn.localeCompare(a.appliedOn));
+  const inStage = (o: Offer, s: typeof stage) => !s || (s === "relance" ? toFollowUp(o) : o.status === s);
+  const filters: [typeof stage, string][] = [["", "Toutes"], ...STAGES, ["relance", "À relancer"]];
+  const tiles = el("nav", { class: "stages" }, ...filters.map(([id, label]) => {
+    const n = list.filter(o => inStage(o, id)).length;
+    const tile = button("", () => { stage = id; render(); }, { class: `st-${id || "all"}${n ? "" : " empty"}`, "aria-pressed": String(stage === id) });
+    tile.append(el("b", {}, String(n)), el("span", {}, label));
+    return tile;
+  }));
+  const visible = list.filter(o => inStage(o, stage));
+  const rows = visible.map(o => {
+    const link = o.url ? el("a", { href: o.url, target: "_blank", rel: "noreferrer", title: o.url }, "Annonce ↗") : input(o, "url", "url", "Lien");
+    return el("tr", { class: `st-${o.status}${toFollowUp(o) ? " due" : ""}`, "data-id": o.id },
+      el("td", {}, button(o.title || "(sans titre)", () => { view = "offres"; chosen.get("status")!.clear(); render(); select(o.id); }, { class: "open-offer", title: "Voir l'annonce et les notes" }),
+        el("small", {}, o.company || "Entreprise non précisée"), link),
+      el("td", { class: "state" }, badge(o), progress(o), statusSelect(o)),
+      el("td", {}, o.status === "interesse" ? button("J'ai postulé", () => setStatus(o, "postule"), { class: "p" }) : input(o, "appliedOn", "date", "Envoyée le")),
+      el("td", {}, input(o, "nextOn", "date", "Relancer le"), ...toFollowUp(o) ? [el("em", {}, "à relancer")] : []),
+      el("td", { class: "stack" }, cvCell(o), input(o, "contact", "text", "Contact")));
+  });
+  $("#page").replaceChildren(
+    el("div", { class: "page-head" }, el("h2", {}, "Mes candidatures"),
+      el("span", { class: "grow" }), button("+ Candidature", addApplication, { class: "p" })),
+    tiles,
+    visible.length ? el("table", {}, el("thead", {}, el("tr", {}, ...["Poste", "Où elle en est", "Envoyée le", "Relance", "CV et contact"].map(h => el("th", {}, h)))), el("tbody", {}, ...rows))
+      : el("p", { class: "hint" }, list.length ? "Aucune candidature dans cette catégorie." : "Aucune candidature. Depuis une offre : « + À postuler » (touche i) ou « J'ai postulé » (touche p)."));
+}
+
+/* ---------- Entreprises à surveiller ---------- */
+
+function renderCompanies(): void {
+  const name = el("input", { type: "text", placeholder: "Entreprise" }), url = el("input", { type: "url", placeholder: "Lien de sa page carrières" });
+  const add = (): void => {
+    const n = name.value.trim();
+    if (!n) return;
+    data.watched = [...data.watched.filter(x => x.name.toLowerCase() !== n.toLowerCase()), { name: n, url: safeUrl(url.value.trim()), tracks: track || "ASC" }];
+    commit();
+    render();
+  };
+  for (const i of [name, url]) i.onkeydown = e => { if (e.key === "Enter") add(); };
+  const q = query().trim().toLowerCase();
+  const list = watchedFor(data.watched, track).filter(x => x.name.toLowerCase().includes(q))
+    .map(x => ({ ...x, offers: offersOf(x.name, data.offers) })).sort((a, b) => b.offers.length - a.offers.length || a.name.localeCompare(b.name));
+  const tabs: [Track | "", string][] = [["", "Tous les profils"], ...(Object.keys(TRACKS) as Track[]).map(t => [t, TRACKS[t]] as [Track, string])];
+  $("#page").replaceChildren(
+    el("div", { class: "page-head" }, el("h2", {}, "Entreprises à surveiller")),
+    el("nav", { class: "tracks" }, ...tabs.map(([t, label]) => button(label, () => { track = t; render(); }, { "aria-pressed": String(track === t) }))),
+    el("ul", { class: "companies" }, ...list.map(c => {
+      const fresh = c.offers.filter(isNew).length;
+      const li = el("li", {}, el("b", {}, c.name), el("small", {}, c.tracks.split("").join(" · ")),
+        c.offers.length ? button(`${c.offers.length} offre(s)${fresh ? ` · ${fresh} nouvelle(s)` : ""}`, () => { view = "offres"; search(`entreprise:"${c.name}"`); }) : el("small", {}, "aucune offre chargée"));
+      if (c.url) li.append(el("a", { href: c.url, target: "_blank", rel: "noreferrer" }, "Carrières ↗"));
+      li.append(button("✕", () => { data.watched = data.watched.filter(x => x.name !== c.name); commit(); render(); }, { class: "icon remove", title: `Ne plus surveiller ${c.name}` }));
+      return li;
+    })),
+    el("div", { class: "add-company" }, name, url, button("Ajouter", add)));
+}
+
 function render(): void {
   if (selected && !data.offers.some(o => o.id === selected)) selected = null;
-  renderList();
-  renderDetail();
+  const offers = view === "offres";
+  for (const b of document.querySelectorAll<HTMLElement>("#views button")) b.setAttribute("aria-pressed", String(b.dataset.to === view));
+  for (const id of ["#ws", "#props", "#filters", "#side", ".vsplit"]) $(id).hidden = !offers;
+  $("#page").hidden = offers;
+  if (offers) { renderList(); renderDetail(); }
+  else if (view === "candidatures") renderApplications();
+  else renderCompanies();
 }
 
 function select(id: string): void {
@@ -482,13 +656,51 @@ async function saveSearch(): Promise<void> {
   renderPresets();
 }
 
+/* ---------- Liste latérale : largeur et affichage ---------- */
+
+const SIDE_WIDTH = "fabric.elastic.side.width", SIDE_HIDDEN = "fabric.elastic.side.hidden";
+
+function applySide(): void {
+  const app = $("#app"), off = localStorage.getItem(SIDE_HIDDEN) === "oui", width = Number(localStorage.getItem(SIDE_WIDTH));
+  app.classList.toggle("no-side", off);
+  if (off) app.style.setProperty("--list-w", "0px");
+  else if (width) app.style.setProperty("--list-w", `${Math.min(width, innerWidth * .6)}px`);
+  else app.style.removeProperty("--list-w");
+  $("#side").setAttribute("aria-pressed", String(!off));
+}
+
+function toggleSide(): void {
+  localStorage.setItem(SIDE_HIDDEN, localStorage.getItem(SIDE_HIDDEN) === "oui" ? "non" : "oui");
+  applySide();
+}
+
+function setupSide(): void {
+  const handle = $(".vsplit");
+  $("#side").onclick = toggleSide;
+  handle.ondblclick = toggleSide;
+  handle.onpointerdown = e => {
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    const from = e.clientX, width = $("#ws").offsetWidth;
+    handle.onpointermove = m => {
+      localStorage.setItem(SIDE_WIDTH, String(Math.round(Math.max(200, width + m.clientX - from))));
+      applySide();
+    };
+    handle.onpointerup = handle.onpointercancel = () => { handle.onpointermove = null; };
+  };
+  addEventListener("resize", applySide);
+  applySide();
+}
+
 function keys(e: KeyboardEvent): void {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "b" && view === "offres") { e.preventDefault(); toggleSide(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector(".sheet-back, .fx-back")) return;
   const target = e.target as HTMLElement;
   const inSearch = target.id === "q";
   const typing = /INPUT|TEXTAREA|SELECT/.test(target.tagName);
   if (e.key === "/" && !typing) { e.preventDefault(); $("#q").focus(); return; }
   if (!inSearch && typing) return;
+  if (view !== "offres") return;
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
     const i = shown.findIndex(o => o.id === selected) + (e.key === "ArrowDown" ? 1 : -1);
@@ -537,7 +749,9 @@ async function main(): Promise<void> {
     try { load(text); renderPresets(); render(); }
     catch (e) { ui.toast(`Fichier modifié mais illisible : ${(e as Error).message}`, { kind: "error" }); }
   });
+  setupSide();
   $("#q").oninput = () => { selected = null; render(); };
+  for (const b of document.querySelectorAll<HTMLElement>("#views button")) b.onclick = () => { view = b.dataset.to as View; $<HTMLInputElement>("#q").value = ""; popup(null); render(); };
   const presets = $<HTMLSelectElement>("#presets");
   presets.onchange = () => { search(presets.value); presets.value = ""; presets.blur(); };
   $<HTMLSelectElement>("#sort").onchange = e => { sort = (e.target as HTMLSelectElement).value as Sort; render(); };
