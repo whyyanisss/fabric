@@ -1,0 +1,43 @@
+# Publie une release quand un tag fabric-v* est poussé : installeur Windows de Fabric et extension VS Code SPEC.
+name: release
+
+on:
+  push:
+    tags: ["fabric-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Installeur, extension et release
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: npm ci
+      # On ne publie pas une version dont les types ou les tests échouent.
+      - run: node scripts/ci-run.mjs "Types" npm run typecheck
+      - run: node scripts/ci-run.mjs "Tests" npm test
+      - run: npm run build
+      - name: Installeur
+        run: node scripts/ci-run.mjs "Installeur" npm run app
+      - name: Extension VS Code SPEC
+        run: |
+          npm install --no-save @vscode/vsce
+          node scripts/extensions.mjs spec
+      - name: Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" src-tauri/target/release/bundle/nsis/*.exe extensions/spec/releases/*.vsix \
+            --verify-tag --title "Fabric ${GITHUB_REF_NAME#fabric-v}" \
+            --notes "Installeur Windows de Fabric (non signé : Windows peut afficher un avertissement) et extension VS Code SPEC (.vsix)."
