@@ -7,6 +7,7 @@
 //   build.mjs   (facultatif) export par défaut : ({ esbuild, toolDir, outDir, rootDir, common, manifest }) → options esbuild[]
 // Le hub lit `dist/tools.json` : il ne connaît aucun outil à l'avance.
 import * as esbuild from "esbuild";
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -32,9 +33,11 @@ const builds = [
 ];
 
 /* Icône de la fenêtre. */
-copyFileSync(join(rootDir, "hub/icon.svg"), join(dist, "icon.svg"));
+copyFileSync(join(rootDir, "src-tauri/icons/128x128@2x.png"), join(dist, "icon.png"));
+// Edge garde les icônes en cache par adresse : elle change avec l'image.
+const iconVersion = createHash("sha1").update(readFileSync(join(dist, "icon.png"))).digest("hex").slice(0, 8);
 /** Icône et apparence commune, ajoutées en tête de chaque page. */
-const addIcon = (file, up) => writeFileSync(file, readFileSync(file, "utf8").replace("<head>", `<head>\n<link rel="icon" type="image/svg+xml" href="${up}icon.svg">\n<script src="${up}look.js"></script>`));
+const addIcon = (file, up) => writeFileSync(file, readFileSync(file, "utf8").replace("<head>", `<head>\n<link rel="icon" type="image/png" href="${up}icon.png?v=${iconVersion}">\n<script src="${up}look.js"></script>`));
 addIcon(join(dist, "index.html"), "");
 
 /* ---------- Extensions VS Code ---------- */
