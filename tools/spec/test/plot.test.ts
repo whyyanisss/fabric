@@ -5,7 +5,7 @@ import { SAMPLE_PLOT, createPlot, plotIssues, plotScene, ticks } from "../src/co
 import { createDocument, parseDocument, serializeDocument } from "../src/core/model/index.ts";
 import { casesTex, matrixTex, parseCases, parseMatrix } from "../src/core/math/templates.ts";
 import { typeset } from "../src/core/math/typeset.ts";
-import { parseFormula, runs } from "../src/core/blocks/formula.ts";
+import { parseFormula, parts, runs } from "../src/core/blocks/formula.ts";
 import { createBlock } from "../src/core/blocks/catalog.ts";
 import { blockScene, portPlaces } from "../src/core/blocks/blocks.ts";
 import { FONTS } from "./fonts.ts";
@@ -43,7 +43,9 @@ test("formules par tableau : fonction par morceaux et matrice, relues à l'ident
 });
 
 test("fonction de transfert : fraction, exposants, grec ; ports inchangés", () => {
-  assert.deepEqual(parseFormula("H(p) = K/(1+tau p)"), { lhs: "H(p) = ", num: "K", den: "1+τ p" });
+  assert.deepEqual(parseFormula("H(p) = K/(1+tau p)"), { lhs: "H(p) = ", num: "K", den: "1 + τ p" });
+  assert.deepEqual(parseFormula("A0/(1+ jf/f0)"), { lhs: "", num: "A_0", den: "1 + jf/f_0" });
+  assert.equal(parseFormula("e^-2p").num, "e^−2p");
   assert.deepEqual(runs("p^2+w_0").map(r => [r.text, r.level]), [["p", 0], ["2", 1], ["+w", 0], ["0", -1]]);
   const o = createBlock("tf", "p", 0, 0, FONTS);
   const s = blockScene(o, FONTS);
@@ -68,4 +70,10 @@ test("fonction de transfert sur deux lignes : numérateur / dénominateur, sans 
   assert.deepEqual(splitFormula(t), { lhs: "H(p)", num: "K (1 + tau_1 p)", den: "1 + p/omega_0 + (p/omega_0)^2" });
   assert.deepEqual(splitFormula("1/(1+tau p)"), { lhs: "", num: "1", den: "1+tau p" });
   assert.equal(splitFormula(joinFormula("", "K/p", "")).num, "K");
+});
+
+test("une division écrite dans le numérateur ou le dénominateur devient une petite fraction", () => {
+  assert.deepEqual(parts("1 + jf/f_0"), [{ text: "1 + " }, { num: "jf", den: "f_0" }]);
+  assert.deepEqual(parts("(p/ω_0)^2"), [{ text: "(" }, { num: "p", den: "ω_0" }, { text: ")^2" }]);
+  assert.deepEqual(parts("1 + τ p"), [{ text: "1 + τ p" }]);
 });

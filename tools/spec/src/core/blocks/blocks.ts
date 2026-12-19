@@ -439,9 +439,9 @@ function compactMinSize(p: BlockProps, fonts: FontSet): { w: number; h: number }
     return { w: Math.max(d, snapUp(nw + 3)), h: d };
   }
   if (p.preset === "tf") {
-    // Fonction de transfert : assez large pour la fraction écrite dans le nom.
+    // Fonction de transfert : un bloc couché, comme sur un schéma-bloc, assez large pour la fraction écrite dans le nom.
     const fm = layoutFormula(p.title, fonts, NAME_SIZE);
-    return { w: snapUp(Math.max(15, fm.w + 4)), h: Math.max(4 * PITCH, needLR, snapUp(fm.h + 4)) };
+    return { w: snapUp(Math.max(4 * PITCH, fm.w + 8)), h: Math.max(2 * PITCH, needLR, snapUp(fm.h + 2)) };
   }
   if (p.gate) {
     // Porte logique : proportions du symbole normalisé (le nom se resserre pour tenir dedans).
@@ -540,7 +540,7 @@ function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; frag
     const fit = Math.min(1, (w - 2) / fm.w, (h - 2) / fm.h);
     const drawn = fm.draw(w / 2, h / 2, fg, fit);
     fragments.push(...drawn.fragments);
-    if (drawn.bar) paths.push(base(`M${f(drawn.bar[0])} ${f(drawn.bar[2])}L${f(drawn.bar[1])} ${f(drawn.bar[2])}`, null, fg, { width: 0.3 }));
+    for (const [x1, x2, y] of drawn.bars) paths.push(base(`M${f(x1)} ${f(y)}L${f(x2)} ${f(y)}`, null, fg, { width: 0.3 }));
   } else if (p.title && !low && !round(p)) {
     lines.forEach((line, i) => {
       if (!line) return;
