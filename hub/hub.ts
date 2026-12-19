@@ -23,6 +23,8 @@ interface Item {
   /** Ligne d'un dossier affiché : retour, nouveau document, nouveau dossier, ou un élément. */
   row?: "up" | "new" | "mkdir" | "entry";
   entry?: folder.Entry;
+  /** Résultat de recherche hors de la liste affichée ; `rel` est relatif à `data/`. */
+  hit?: Found;
   /** Fichier récent. */
   file?: string;
   where?: string;
@@ -32,6 +34,7 @@ interface Item {
 }
 
 interface Extension { id: string; name: string; version: string }
+interface Found { rel: string; path: string; dir: boolean }
 const extActions = (e: Extension) => ["ouvrir VS Code", `installer ${e.version}`];
 
 let tools: ToolManifest[] = [];
@@ -147,6 +150,7 @@ function renderAt(target?: string): void {
 
 async function go(to: string | null): Promise<void> {
   const from = folder.at;
+  found = null;
   editing = null;
   input().value = "";
   say("");
@@ -288,8 +292,8 @@ function drawHead(): void {
     b.onclick = () => void guard(() => go(i ? parts.slice(0, i).join("/") : null));
     head.append(b);
   });
-  $("#keys").textContent = inFolder() ? "↵ ouvrir · F2 renommer · clic droit ranger · Suppr · esc retour"
-    : desktop ? "↑↓ choisir · ↵ ouvrir · ^↵ VS Code · esc annuler · aide" : "↑↓ choisir · ←→ modèle · ↵ ouvrir · esc annuler · aide";
+  $("#keys").textContent = inFolder() ? "→ entrer · ← sortir · ⇥ modèle · F2 renommer · clic droit ranger · Suppr"
+    : desktop ? "↑↓ choisir · → entrer · ↵ ouvrir · ^↵ VS Code · esc annuler · aide" : "↑↓ choisir · ⇥ modèle · ↵ ouvrir · esc annuler · aide";
 }
 
 /* ---------- Liste ---------- */
@@ -338,7 +342,13 @@ function row(item: Item, n: number): HTMLLIElement {
   li.setAttribute("aria-selected", String(n === index));
   const mark = span("mark", n === index ? "❯" : "·");
   const e = item.entry;
-  if (e) {
+  if (item.hit) {
+    const { rel, dir } = item.hit;
+    const cut = rel.lastIndexOf("/") + 1;
+    const name = span("name", tag("i", rel.slice(0, cut)), rel.slice(cut), tag("i", dir ? "/" : ""));
+    name.style.gridColumn = "2 / 5";
+    li.append(mark, name, span("opt"));
+  } else if (e) {
     const [stem, ext] = e.dir ? [e.name, ""] : splitName(e.name);
     const name = e.path === editing ? span("name", renameField(e)) : span(e.dir ? "name dir" : "name", stem, tag("i", e.dir ? "/" : ext));
     name.style.gridColumn = "2 / 5";
@@ -356,7 +366,7 @@ function row(item: Item, n: number): HTMLLIElement {
     name.style.gridColumn = "2 / 5";
     const opt = span("opt");
     if (template) {
-      if (n === index) opt.append(tag("b", "← "), template.label, tag("b", " →"));
+      if (n === index) opt.append(tag("b", "⇥ "), template.label);
       else opt.append(template.label);
     }
     li.append(mark, name, opt);
@@ -367,7 +377,7 @@ function row(item: Item, n: number): HTMLLIElement {
   } else if (item.ext) {
     const opt = span("opt");
     const label = extActions(item.ext)[chosen.get(item.key) ?? 0]!;
-    if (n === index) opt.append(tag("b", "← "), label, tag("b", " →"));
+    if (n === index) opt.append(tag("b", "⇥ "), label);
     else opt.append(label);
     li.append(mark, span("name", item.name), span("meter"), span("what", `extension ${item.ext.name}`), opt);
   } else {
@@ -377,7 +387,7 @@ function row(item: Item, n: number): HTMLLIElement {
     const opt = span("opt");
     const template = desktop ? undefined : t.templates?.[chosen.get(t.id) ?? 0];
     if (template) {
-      if (n === index) opt.append(tag("b", "← "), template.label, tag("b", " →"));
+      if (n === index) opt.append(tag("b", "⇥ "), template.label);
       else opt.append(template.label);
     }
     li.append(mark, span("name", item.name), span("meter", "■".repeat(used), tag("i", "■".repeat(5 - used))), span("what", t.name), opt);
@@ -387,17 +397,61 @@ function row(item: Item, n: number): HTMLLIElement {
   return li;
 }
 
-/** Texte qui filtre : ce qui est tapé ; pour `spec réunion labo`, seulement la ligne de l'outil. */
+/** Tous les fichiers et dossiers de `data/`, relevés à la première frappe puis gardés jusqu'au prochain changement. */
+let found: Found[] | null = null;
+let scanning = false;
+
+async function scan(): Promise<void> {
+  if (scanning || found || !desktop) return;
+  scanning = true;
+  const out: Found[] = [];
+  const walk = async (dir: string, rel: string, depth: number): Promise<void> => {
+    if (depth > 5 || out.length >= 3000) return;
+    let list: { name: string; dir: boolean }[] = [];
+    try { list = await fs.listDir(dir); } catch { return; }
+    for (const e of list) {
+      if (e.name.startsWith(".") || (e.dir && e.name.endsWith(".assets"))) continue;
+      const entry = { rel: rel ? `${rel}/${e.name}` : e.name, path: path.join(dir, e.name), dir: e.dir };
+      // Le dossier d'un outil a déjà sa propre ligne.
+      if (rel || !e.dir) out.push(entry);
+      if (e.dir) await walk(entry.path, entry.rel, depth + 1);
+    }
+  };
+  await walk(await files.dataDir(), "", 0);
+  found = out;
+  scanning = false;
+  render();
+}
+
+/** Ce qui correspond ailleurs que dans la liste déjà montrée. */
+function elsewhere(line: string, listed: Item[]): Item[] {
+  if (!found) return [];
+  const seen = new Set(listed.flatMap(i => i.entry?.path ?? i.file ?? []).map(p => p.toLowerCase()));
+  return found.filter(f => !seen.has(f.path.toLowerCase()) && matches(f.rel, line)).slice(0, 40)
+    .map((f): Item => ({ key: `all:${f.path}`, group: "partout", name: f.rel, hit: f }));
+}
+
+async function openHit(hit: Found): Promise<void> {
+  if (hit.dir) await go(hit.rel);
+  else if (toolForFile(tools, hit.path)) await openFile(hit.path);
+  else await openInCode(hit.path);
+}
+
+/** Texte qui filtre : ce qui est tapé ; pour `spec réunion labo`, la ligne de l'outil puis les fichiers. */
 function visible(): Item[] {
   const line = input().value.trim();
   const all = items();
   if (!line) return all;
   // Dans un dossier, le texte filtre les noms ; il sert aussi de nom au « + nouveau ».
-  if (inFolder()) return all.filter(i => i.row === "new" || (i.row === "entry" && matches(i.name, line)));
+  if (inFolder()) {
+    const local = all.filter(i => i.row === "new" || (i.row === "entry" && matches(i.name, line)));
+    return [...local, ...elsewhere(line, local)];
+  }
   const cmd = parseCommand(line, ready());
-  if (cmd.type === "tool") return all.filter(i => !i.file && i.tool?.id === cmd.tool);
   if (cmd.type === "search") return hitsFor === cmd.query ? hits : [];
-  return all.filter(i => matches(`${i.name} ${i.tool?.name ?? ""} ${i.where ?? ""}`, line));
+  const local = cmd.type === "tool" ? all.filter(i => !i.file && i.tool?.id === cmd.tool)
+    : all.filter(i => matches(`${i.name} ${i.tool?.name ?? ""} ${i.where ?? ""}`, line));
+  return cmd.type === "tool" || cmd.type === "filter" ? [...local, ...elsewhere(line, local)] : local;
 }
 
 /** Résultats de `chercher` : une entrée par document (la première ligne trouvée). */
@@ -499,6 +553,7 @@ async function run(): Promise<void> {
   const item = shown[index];
   const clear = () => { input().value = ""; render(); };
   say("");
+  if (item?.hit) { await guard(() => openHit(item.hit!)); return; }
   if (inFolder()) {
     await guard(async () => {
       if (item?.entry) await openEntry(item.entry);
@@ -569,13 +624,20 @@ function keyboard(e: KeyboardEvent): void {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
     if (shown.length) select((index + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length);
-  } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && templates && field.selectionStart === field.value.length) {
+  } else if (e.key === "ArrowRight" && field.selectionStart === field.value.length && item && (item.hit || item.entry || item.file || item.tool || item.row === "up") && item.row !== "new") {
+    e.preventDefault();
+    void run();
+  } else if (e.key === "ArrowLeft" && field.selectionStart === 0 && field.selectionEnd === 0 && inFolder()) {
+    e.preventDefault();
+    void guard(() => go(folder.parent()));
+  } else if (e.key === "Enter") { e.preventDefault(); void run(); }
+  else if (e.key === "Tab" && field.value && !e.shiftKey && complete(field.value, ready()) !== field.value) { e.preventDefault(); field.value = complete(field.value, ready()); render(); }
+  else if (e.key === "Tab" && templates) {
     e.preventDefault();
     const id = item!.ext ? item!.key : item!.tool!.id;
-    chosen.set(id, ((chosen.get(id) ?? 0) + (e.key === "ArrowRight" ? 1 : -1) + templates.length) % templates.length);
+    chosen.set(id, ((chosen.get(id) ?? 0) + (e.shiftKey ? -1 : 1) + templates.length) % templates.length);
     draw();
-  } else if (e.key === "Enter") { e.preventDefault(); void run(); }
-  else if (e.key === "Tab" && field.value && !e.shiftKey) { e.preventDefault(); field.value = complete(field.value, ready()); render(); }
+  }
   else if (e.key === "Escape") { e.preventDefault(); field.value = ""; say(""); render(); }
   else if (e.key === "Delete" && !field.value && item?.file) { e.preventDefault(); removeRecent(item.file); render(); }
   else if (e.target !== field && e.key.length === 1) field.focus();
@@ -601,8 +663,9 @@ async function main(): Promise<void> {
     const sc = parseCommand(input().value, ready());
     clearTimeout(searchTimer);
     if (sc.type === "search" && desktop) searchTimer = setTimeout(() => void searchDocs(sc.query), 250);
+    void scan();
     render();
-    const first = shown.findIndex(i => i.row === "entry");
+    const first = shown.findIndex(i => i.row === "entry" || i.hit);
     if (inFolder() && first >= 0) select(first);
   });
   addEventListener("pointerdown", e => { if (!(e.target as HTMLElement).closest(".menu")) closeMenu(); }, true);
@@ -610,7 +673,7 @@ async function main(): Promise<void> {
   $("#send").addEventListener("click", e => { e.preventDefault(); void run(); });
   addEventListener("storage", e => { if (e.key === "fabric.recent") render(); });
   // Des fichiers ont pu changer dans Windows ou VS Code pendant que la fenêtre était en arrière-plan.
-  addEventListener("focus", () => { if (!editing) void guard(async () => { await folder.reload(); render(); input().focus(); }); });
+  addEventListener("focus", () => { found = null; if (!editing) void guard(async () => { await folder.reload(); render(); input().focus(); }); });
 
   files.onDrop(
     dropped => void (async () => { for (const p of dropped) await openFile(p); })(),

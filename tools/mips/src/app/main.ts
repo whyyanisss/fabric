@@ -21,6 +21,7 @@ function buildShell(): void {
   $("#app").innerHTML = `
     <header id="top">
       <span class="logo"><i></i>MIPS32</span>
+      <button class="icon" data-view="left" title="Afficher ou masquer les instructions (Ctrl+B)">◧</button>
       <span class="doc" id="doc"></span>
       <span class="sep"></span>
       <div class="menu"><button data-menu="file">Fichier ▾</button>
@@ -44,6 +45,8 @@ function buildShell(): void {
       <label class="check" title="L'instruction qui suit un branchement est toujours exécutée"><input type="checkbox" id="delay"> Delay slot</label>
       <span class="grow"></span>
       <label class="check"><input type="checkbox" id="aligned"> Aligner les colonnes</label>
+      <button data-view="focus" title="Le chronogramme du pipeline en plein écran (F8)">⤢ Pipeline</button>
+      <button class="icon" data-view="right" title="Afficher ou masquer les registres et la console (Ctrl+Alt+B)">◨</button>
     </header>
     <aside id="panel"></aside>
     <main id="ws">
@@ -64,6 +67,8 @@ function buildShell(): void {
       <div class="drawer sheet"></div>
     </main>
     <aside id="props"><div class="inspector"></div><div class="console"></div></aside>
+    <div class="vsplit" data-side="left" title="Glisser pour redimensionner, double-clic pour masquer"></div>
+    <div class="vsplit" data-side="right" title="Glisser pour redimensionner, double-clic pour masquer"></div>
     <footer id="status"><span id="st-pos"></span><span id="st-run" class="grow"></span><span>F5 exécuter · F7 pas à pas · F6 reset · F9 point d'arrêt · Échap stop</span></footer>`;
 }
 
@@ -82,9 +87,60 @@ async function exportHex(kind: "code" | "data", runner: Runner, doc: DocumentSes
   }
 }
 
+type Side = "left" | "right";
+
+/** Panneaux latéraux : largeur à la souris, masquage, et mode « pipeline » qui ne garde que le chronogramme. */
+function panels(showPipeline: () => void): (view: Side | "focus") => void {
+  const app = $("#app");
+  const variable = { left: "--lw", right: "--rw" } as const;
+  const hidden = { left: prefs.get("left.hidden") === "oui", right: prefs.get("right.hidden") === "oui" };
+  let focus = false;
+  const apply = () => {
+    for (const side of ["left", "right"] as const) {
+      const off = focus || hidden[side];
+      const width = Number(prefs.get(`${side}.width`));
+      if (off) app.style.setProperty(variable[side], "0px");
+      else if (width) app.style.setProperty(variable[side], `${Math.min(width, innerWidth * .45)}px`);
+      else app.style.removeProperty(variable[side]);
+      app.classList.toggle(`no-${side}`, off);
+      $(`[data-view=${side}]`).setAttribute("aria-pressed", String(!off));
+    }
+    app.classList.toggle("focus", focus);
+    $("[data-view=focus]").setAttribute("aria-pressed", String(focus));
+  };
+  const toggle = (view: Side | "focus") => {
+    if (view === "focus") { focus = !focus; if (focus) showPipeline(); }
+    else {
+      hidden[view] = focus ? false : !hidden[view];
+      focus = false;
+      prefs.set(`${view}.hidden`, hidden[view] ? "oui" : "non");
+    }
+    apply();
+  };
+  for (const b of app.querySelectorAll<HTMLElement>("[data-view]")) b.onclick = () => toggle(b.dataset.view as Side | "focus");
+  for (const handle of app.querySelectorAll<HTMLElement>(".vsplit")) {
+    const side = handle.dataset.side as Side;
+    handle.ondblclick = () => toggle(side);
+    handle.onpointerdown = e => {
+      e.preventDefault();
+      handle.setPointerCapture(e.pointerId);
+      const from = e.clientX, width = $(side === "left" ? "#panel" : "#props").offsetWidth;
+      handle.onpointermove = m => {
+        const delta = side === "left" ? m.clientX - from : from - m.clientX;
+        prefs.set(`${side}.width`, String(Math.round(Math.max(160, width + delta))));
+        apply();
+      };
+      handle.onpointerup = () => { handle.onpointermove = null; };
+    };
+  }
+  addEventListener("resize", apply);
+  apply();
+  return toggle;
+}
+
 /** Hauteur du tiroir, réglable à la souris. */
 function splitter(handle: HTMLElement, drawer: HTMLElement): void {
-  const apply = (h: number) => { drawer.style.height = `${Math.round(Math.max(90, Math.min(h, $("#ws").clientHeight - 150)))}px`; };
+  const apply = (h: number) => { drawer.style.height = `${Math.round(Math.max(90, Math.min(h, $("#ws").clientHeight - 60)))}px`; };
   apply(Number(prefs.get("drawer")) || 220);
   handle.addEventListener("pointerdown", e => {
     e.preventDefault();
@@ -232,6 +288,8 @@ async function main(): Promise<void> {
     else if (e.key === "F6") action = "reset";
     else if (e.key === "F7") action = "step";
     else if (e.key === "F9") action = "breakpoint";
+    else if (e.key === "F8") { e.preventDefault(); view("focus"); return; }
+    else if (mod && key === "b") { e.preventDefault(); view(e.altKey ? "right" : "left"); return; }
     else if (mod && !e.altKey && key === "z") action = e.shiftKey ? "redo" : "undo";
     else if (mod && !e.altKey && key === "y") action = "redo";
     else if (e.key === "Escape") {
@@ -247,6 +305,7 @@ async function main(): Promise<void> {
   }, true);
 
   splitter($(".splitter"), $(".drawer"));
+  const view = panels(() => drawer.show("pipeline"));
   drawer.show("preview");
   chrome();
   table.focus(0, 0);

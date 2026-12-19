@@ -70,7 +70,7 @@ let sort: Sort = "adequation";
 let refreshing = false;
 const chosen = new Map<string, Set<string>>();
 /** Filtres dépliés : les plus utiles au départ, plus tout filtre déjà choisi. */
-const opened = new Set(["axis", "status", "contract"]);
+const opened = new Set(["contract"]);
 
 const query = () => $<HTMLInputElement>("#q").value;
 const current = () => data.offers.find(o => o.id === selected) ?? null;
@@ -110,32 +110,53 @@ function setStatus(o: Offer, status: Status): void {
   render();
 }
 
+/** Onglets au-dessus de la liste : un raccourci sur le filtre « Suivi ». */
+const TABS: [label: string, status: Status | ""][] = [["Toutes", ""], ["Intéressé", "interesse"], ["Postulé", "postule"], ["Entretien", "entretien"], ["Masquées", "masque"]];
+
+function renderTabs(): void {
+  const set = chosen.get("status")!;
+  $("#tabs").replaceChildren(...TABS.map(([label, status]) => {
+    const name = status ? STATUS_LABEL[status] : "";
+    const on = status ? set.size === 1 && set.has(name) : !set.size;
+    const n = status ? data.offers.filter(o => o.status === status).length : 0;
+    return button(n ? `${label} ${n}` : label, () => { set.clear(); if (name) set.add(name); selected = null; render(); }, { "aria-pressed": String(on) });
+  }));
+}
+
+/** Panneaux flottants de la barre : filtres et « plus d'actions ». Un seul ouvert à la fois. */
+function popup(id: "panel" | "more" | null): void {
+  for (const name of ["panel", "more"]) $(`#${name}`).hidden = name !== id || !$(`#${name}`).hidden;
+}
+
 function buildShell(): void {
   $("#app").innerHTML = `
     <header id="top">
       <span class="logo"><i></i>ELASTIC SEARCH</span>
-      <input type="search" id="q" placeholder='Chercher : fpga "linux embarqué" -senior  ( / )' spellcheck="false" aria-label="Rechercher"
+      <input type="search" id="q" placeholder='Chercher : fpga "linux embarqué" -senior   ( / )' spellcheck="false" aria-label="Rechercher"
         title='Mots, "expression exacte", -exclu, entreprise: lieu: contrat: ue: competence:'>
-      <select id="presets" aria-label="Recherches prêtes"></select>
-      <button id="save-search" class="icon" title="Enregistrer cette recherche">★</button>
-      <select id="sort" aria-label="Tri"><option value="adequation">Adéquation</option><option value="pertinence">Pertinence</option><option value="date">Plus récentes</option></select>
+      <button id="filters" aria-haspopup="true">Filtres</button>
       <span class="grow"></span>
       <button id="refresh" class="p" title="Récupérer les nouvelles annonces chez les employeurs">↻ Actualiser</button>
+      <button id="menu" class="icon" title="Plus d'actions" aria-haspopup="true">⋯</button>
+    </header>
+    <div id="more" class="ctxmenu" hidden>
       <button id="profile">Mon profil SESI</button>
       <button id="paste" title="Copie toute la page d'une annonce, puis colle-la ici">Coller une annonce</button>
-      <button id="add" title="Ajouter une offre à la main">+ Offre</button>
-      <button id="import" title="Ajouter les offres d'un autre fichier JSON">Importer…</button>
-    </header>
-    <aside id="panel"></aside>
-    <main id="ws"><div id="active"></div><ul id="results"></ul></main>
+      <button id="add">Ajouter une offre à la main</button>
+      <button id="import">Importer un fichier d'offres…</button>
+      <button id="save-search">Enregistrer cette recherche</button>
+    </div>
+    <aside id="panel" hidden></aside>
+    <main id="ws"><nav id="tabs"></nav><div id="active"></div><ul id="results"></ul></main>
     <aside id="props"></aside>
-    <footer id="status"><span id="st-count"></span><span id="st-info" class="grow"></span><span>/ chercher · ↑ ↓ parcourir · i intéressé · p postulé · x masquer · Entrée ouvrir</span></footer>`;
+    <footer id="status"><span id="st-count"></span><span id="st-info" class="grow"></span><span>↑ ↓ parcourir · i intéressé · p postulé · x masquer</span></footer>`;
 }
 
+/** Tête du panneau des filtres : tri, recherches prêtes et « junior ». */
 function renderPresets(): void {
   const select = $<HTMLSelectElement>("#presets");
   const option = ([name, q]: [string, string]) => el("option", { value: q }, name);
-  select.replaceChildren(el("option", { value: "" }, "Recherches…"),
+  select.replaceChildren(el("option", { value: "" }, "Recherches prêtes…"),
     el("optgroup", { label: "SESI" }, ...PRESETS.map(option)),
     ...data.searches.length ? [el("optgroup", { label: "Mes recherches" }, ...data.searches.map(s => option([s.name, s.query])))] : []);
 }
@@ -152,12 +173,11 @@ function passes(o: Offer, except = ""): boolean {
 }
 
 function renderFacets(found: Offer[]): void {
-  const junior = el("input", { type: "checkbox" });
-  junior.checked = juniorOnly;
-  junior.onchange = () => { juniorOnly = junior.checked; render(); };
-  const panel = $("#panel");
-  const top = panel.scrollTop;
-  panel.replaceChildren(el("section", {}, el("label", { class: "check", title: "Cache les intitulés senior et les annonces qui demandent 3 ans ou plus" }, junior, "Accessible junior")));
+  const panel = $("#facets");
+  const top = $("#panel").scrollTop;
+  panel.replaceChildren();
+  const active = [...chosen.values()].reduce((n, set) => n + set.size, 0);
+  $("#filters").textContent = active ? `Filtres · ${active}` : "Filtres";
   for (const [id, label, values] of FACETS) {
     const set = chosen.get(id)!;
     const counts = new Map<string, number>([...set].map(v => [v, 0]));
@@ -177,7 +197,7 @@ function renderFacets(found: Offer[]): void {
     }
     panel.append(section);
   }
-  panel.scrollTop = top;
+  $("#panel").scrollTop = top;
 }
 
 /** Filtres choisis, retirables un par un, au-dessus des résultats. */
@@ -201,12 +221,11 @@ function renderResults(): void {
     const m = match(o);
     const flags = [isNew(o) ? "nouveau" : "", toFollowUp(o) ? "à relancer" : "", o.status === "a-voir" ? "" : STATUS_LABEL[o.status], o.description ? "" : "texte absent"].filter(Boolean);
     const li = el("li", { class: `card st-${o.status}${o.id === selected ? " sel" : ""}` },
-      el("span", { class: `score ${grade(m.score)}`, title: "Adéquation à mon profil, sur 100" }, String(m.score)),
       el("div", { class: "what" },
         el("b", {}, o.title || "(sans titre)"),
-        el("span", {}, el("span", { class: `tag ${contractOf(o) === "Stage" ? "stage" : ""}` }, contractOf(o)), " ", [o.company, o.location, o.date].filter(Boolean).join(" · ")),
-        el("small", {}, m.have.slice(0, 5).map(s => s.label).join(" · ")),
-        ...flags.length ? [el("em", {}, flags.join(" · "))] : []));
+        el("small", {}, [o.company, o.location, contractOf(o)].filter(Boolean).join(" · ")),
+        ...flags.length ? [el("em", {}, flags.join(" · "))] : []),
+      el("span", { class: `score ${grade(m.score)}`, title: "Adéquation à mon profil, sur 100" }, String(m.score)));
     li.onclick = () => select(o.id);
     return li;
   }));
@@ -256,7 +275,7 @@ function chips(m: Match, mine: boolean): HTMLElement {
 
 function sites(o: Offer | null): HTMLElement {
   const q = encodeURIComponent(o?.title || "stage systèmes embarqués FPGA");
-  return el("section", {}, el("h3", {}, "Chercher aussi chez"),
+  return el("details", { class: "more-sites" }, el("summary", {}, "Chercher aussi chez d'autres employeurs"),
     el("p", { class: "sites" }, ...SITES.map(([name, url]) => el("a", { href: url(q), target: "_blank", rel: "noreferrer" }, name))));
 }
 
@@ -282,7 +301,7 @@ function renderDetail(): void {
   const o = current();
   const props = $("#props");
   if (!o) {
-    props.replaceChildren(el("section", {}, el("p", { class: "hint" }, "Choisis une offre pour lire l'annonce. La note sur 100 compare ses compétences à tes UE (« Mon profil SESI »).")), sites(null));
+    props.replaceChildren(el("article", {}, el("p", { class: "hint" }, "Choisis une offre pour lire l'annonce. La note sur 100 compare ses compétences à tes UE (menu ⋯ ▸ Mon profil SESI)."), sites(null)));
     return;
   }
   const m = match(o);
@@ -293,17 +312,19 @@ function renderDetail(): void {
   if (o.url) actions.append(el("a", { class: "open", id: "open", href: o.url, target: "_blank", rel: "noreferrer" }, "Voir sur le site ↗"));
   actions.append(status, button("Copier un message", () => void copyDraft(o)));
   const facts = [contractOf(o), m.years === null ? "" : `${m.years} an(s) d'expérience demandés`, m.junior ? "" : "plutôt senior", o.date && `publiée le ${o.date}`, o.appliedOn && `postulé le ${o.appliedOn}`, o.source].filter(Boolean);
-  const edit = el("details", {}, el("summary", {}, "Modifier l'offre"),
+  const edit = el("details", { class: "edit" }, el("summary", {}, "Modifier l'offre"),
     field(o, "title", "Titre"), field(o, "company", "Entreprise"), field(o, "location", "Lieu (avec département)"), field(o, "type", "Contrat annoncé"),
     field(o, "date", "Publiée le"), field(o, "url", "Lien"), field(o, "description", "Texte de l'annonce"), button("Supprimer l'offre", () => void removeOffer(o)));
-  props.replaceChildren(
-    el("section", {}, el("h2", {}, o.title), el("p", {}, [o.company, o.location].filter(Boolean).join(" · ")), el("p", { class: "hint" }, facts.join(" · ")), actions),
-    el("section", {}, el("h3", {}, `Adéquation ${m.score} / 100${m.tracks.length ? ` · profil ${m.tracks.join(", ")}` : ""}`),
+  const names = (list: Match["have"]) => list.map(x => x.label).join(", ");
+  props.replaceChildren(el("article", {},
+    el("h2", {}, o.title), el("p", { class: "where" }, [o.company, o.location].filter(Boolean).join(" · ")),
+    el("p", { class: "hint" }, facts.join(" · ")), actions,
+    el("details", { class: "match" },
+      el("summary", {}, el("b", { class: grade(m.score) }, `${m.score} / 100`), m.have.length ? ` · tu as : ${names(m.have)}` : "", m.missing.length ? ` · il manque : ${names(m.missing)}` : ""),
       el("p", { class: "hint" }, "Demandé, et tu l'as"), chips(m, true), el("p", { class: "hint" }, "Demandé, pas encore dans ton profil"), chips(m, false)),
-    el("section", {}, el("h3", {}, "Annonce"), o.description ? adText(o)
-      : el("p", { class: "hint" }, "Texte non récupéré pour cette offre. Ouvre-la sur le site, puis colle son texte dans « Modifier l'offre » pour la lire et la noter ici.")),
-    el("section", {}, field(o, "notes", "Mes notes"), edit),
-    sites(o));
+    o.description ? adText(o)
+      : el("p", { class: "hint" }, "Texte non récupéré pour cette offre. Ouvre-la sur le site, puis colle son texte dans « Modifier l'offre » pour la lire et la noter ici."),
+    field(o, "notes", "Mes notes"), edit, sites(o)));
 }
 
 /** Filtres, résultats et compteur. */
@@ -311,6 +332,7 @@ function renderList(): void {
   const hits = index.search(query());
   shown = sortHits(hits.filter(h => passes(h.offer)), sort, o => match(o).score).map(h => h.offer);
   renderFacets(hits.map(h => h.offer));
+  renderTabs();
   renderActive();
   renderResults();
   $("#st-count").textContent = `${shown.length} offre(s) sur ${data.offers.length}`;
@@ -344,8 +366,8 @@ function addOffer(): void {
   commit();
   search("");
   select(o.id);
-  document.querySelector<HTMLDetailsElement>("#props details")!.open = true;
-  const title = document.querySelector<HTMLInputElement>("#props details input");
+  document.querySelector<HTMLDetailsElement>("#props .edit")!.open = true;
+  const title = document.querySelector<HTMLInputElement>("#props .edit input");
   title?.focus();
   title?.select();
 }
@@ -366,7 +388,7 @@ function pasteAd(): void {
     search("");
     select((known ?? o).id);
     if (!known && !o.company) {
-      document.querySelector<HTMLDetailsElement>("#props details")!.open = true;
+      document.querySelector<HTMLDetailsElement>("#props .edit")!.open = true;
       ui.toast("Offre ajoutée. Vérifie l'entreprise et le lieu.", { kind: "ok" });
     } else ui.toast(known ? "Cette offre était déjà dans la liste." : "Offre ajoutée.", { kind: "ok" });
   };
@@ -497,7 +519,20 @@ async function main(): Promise<void> {
   try { load(doc.text); }
   catch (e) { await ui.alertBox("Fichier illisible", (e as Error).message); return; }
   buildShell();
+  const junior = el("input", { type: "checkbox" });
+  junior.checked = juniorOnly;
+  junior.onchange = () => { juniorOnly = junior.checked; render(); };
+  $("#panel").append(
+    el("select", { id: "presets", "aria-label": "Recherches prêtes" }),
+    el("select", { id: "sort", "aria-label": "Tri" }, el("option", { value: "adequation" }, "Trier par adéquation"), el("option", { value: "pertinence" }, "Trier par pertinence"), el("option", { value: "date" }, "Les plus récentes d'abord")),
+    el("label", { class: "check", title: "Cache les intitulés senior et les annonces qui demandent 3 ans ou plus" }, junior, "Accessible junior"),
+    el("div", { id: "facets" }));
   renderPresets();
+  $("#filters").onclick = () => popup("panel");
+  $("#menu").onclick = () => popup("more");
+  $("#more").addEventListener("click", () => popup(null));
+  addEventListener("pointerdown", e => { if (!(e.target as Element).closest("#panel,#more,#filters,#menu")) popup(null); }, true);
+  addEventListener("keydown", e => { if (e.key === "Escape") popup(null); });
   doc.onReload(text => {
     try { load(text); renderPresets(); render(); }
     catch (e) { ui.toast(`Fichier modifié mais illisible : ${(e as Error).message}`, { kind: "error" }); }
