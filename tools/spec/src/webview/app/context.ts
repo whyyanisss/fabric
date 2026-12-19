@@ -1,3 +1,4 @@
+import { offPageMenu } from "../features/warnings.ts";
 import { supplyWires } from "../../core/blocks/analog.ts";
 import { deleteObjects } from "../../core/model/objectOps.ts";
 import "./shell.ts";
@@ -92,7 +93,8 @@ export const workspace = new Workspace(ws, pagesEl, {
   editingId: () => editingId,
   objects,
   onCurrentPage: id => { panel.setCurrent(id); updatePageChrome(); },
-  onRefreshed: () => sel.draw()
+  onRefreshed: () => sel.draw(),
+  onWarning: (id, x, y) => offPageMenu(id, x, y)
 });
 
 export const panel = new PagePanel($("#panel"), {
@@ -173,6 +175,7 @@ export const props = new PropsPanel($("#props"), {
       const n = blockNaturalSize(o, fonts!);
       o.w = Math.max(o.w, n.w); o.h = Math.max(o.h, n.h);
     }
+    if ("textScale" in patch) for (const id of sel.ids) { const o = d.objects[id]; if (o?.type === "state") fitState(o, fonts!); } // la bulle contient son nom
     for (const id of sel.ids) { const o = d.objects[id]; if (o?.type === "text") o.h = layoutTextObject(o, fonts!).height; } // corps ou police changés
   }),
   fontNames: () => {

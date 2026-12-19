@@ -156,15 +156,54 @@ export function setDefaultSetup(doc: SpecDocument, setup: PageSetupInput): void 
 }
 
 /** Objets visibles dont la boîte dépasse de la page. */
-export function objectsOutside(doc: SpecDocument, p: Page): number {
-  let n = 0;
+export function outsideObjects(doc: SpecDocument, p: Page): SpecObject[] {
+  const out: SpecObject[] = [];
   for (const oid of p.order) {
     const o = doc.objects[oid];
     if (!o || o.hidden) continue;
     const b = aabb(o, o.rot);
-    if (b.x < -1e-6 || b.y < -1e-6 || b.x + b.w > p.size.w + 1e-6 || b.y + b.h > p.size.h + 1e-6) n++;
+    if (b.x < -1e-6 || b.y < -1e-6 || b.x + b.w > p.size.w + 1e-6 || b.y + b.h > p.size.h + 1e-6) out.push(o);
   }
-  return n;
+  return out;
+}
+export const objectsOutside = (doc: SpecDocument, p: Page): number => outsideObjects(doc, p).length;
+
+/** Marge laissée en ramenant un objet : de quoi garder le départ d'un fil dans la page. */
+const INSET = 5;
+/** Objets qu'on peut réduire s'ils sont plus grands que la page (les autres suivent leur contenu). */
+const SHRINKABLE = new Set(["block", "shape", "image", "plot", "text"]);
+
+/**
+ * Ramène dans la page les objets donnés qui en sortent (tous par défaut), verrouillés compris : c'est demandé. Un
+ * groupe se déplace d'un bloc ; un objet plus grand que la page est réduit quand son genre le permet. Un fil suit ses
+ * extrémités : ses coudes fixés sont oubliés et ses points libres ramenés sur la page.
+ */
+export function bringInside(doc: SpecDocument, p: Page, ids?: readonly string[]): void {
+  const wanted = outsideObjects(doc, p).filter(o => !ids || ids.includes(o.id));
+  const done = new Set<string>();
+  /** Décalage d'un intervalle [lo, lo + len] pour tenir dans [0, size]. */
+  const shift = (lo: number, len: number, size: number) => {
+    if (lo >= -1e-6 && lo + len <= size + 1e-6) return 0;
+    const m = len + 2 * INSET <= size ? INSET : 0;
+    return Math.max(m, Math.min(lo, size - len - m)) - lo;
+  };
+  for (const o of wanted) {
+    if (done.has(o.id)) continue;
+    if (o.type === "connector") {
+      const c = o.props as { from: Record<string, unknown>; to: Record<string, unknown>; waypoints?: unknown };
+      const clamp = (e: Record<string, unknown>) => (typeof e.x === "number" && typeof e.y === "number"
+        ? { x: Math.max(0, Math.min(p.size.w, e.x)), y: Math.max(0, Math.min(p.size.h, e.y)) } : e);
+      const { waypoints: _w, ...rest } = o.props as Record<string, unknown>;
+      o.props = { ...rest, from: clamp(c.from), to: clamp(c.to), points: [] };
+      continue;
+    }
+    const unit = o.group ? p.order.map(id => doc.objects[id]!).filter(q => q && q.group === o.group && q.type !== "connector") : [o];
+    for (const q of unit) if (SHRINKABLE.has(q.type) && !q.rot) { q.w = Math.min(q.w, p.size.w); if (q.type !== "text") q.h = Math.min(q.h, p.size.h); }
+    const boxes = unit.map(q => aabb(q, q.rot));
+    const x = Math.min(...boxes.map(b => b.x)), y = Math.min(...boxes.map(b => b.y));
+    const dx = shift(x, Math.max(...boxes.map(b => b.x + b.w)) - x, p.size.w), dy = shift(y, Math.max(...boxes.map(b => b.y + b.h)) - y, p.size.h);
+    for (const q of unit) { q.x = Math.round((q.x + dx) * 100) / 100; q.y = Math.round((q.y + dy) * 100) / 100; done.add(q.id); }
+  }
 }
 
 function copyName(doc: SpecDocument, name: string): string {

@@ -1,3 +1,4 @@
+import { textScale } from "../../core/text/styles.ts";
 import { blockProps } from "../../core/blocks/blocks.ts";
 import { groupHandles } from "./groupScale.ts";
 import { rangeBox, timingProps } from "../../core/timing/timing.ts";
@@ -189,7 +190,7 @@ export function timingOverlay(ix: Interaction, o: SpecObject, px: (v: number) =>
   let s = "";
   if (ix.tcell?.id === o.id) {
     const b = rangeBox(p, fonts, ix.tcell);
-    s += `<rect class="cell-sel" x="${o.x + b.x}" y="${o.y + b.y}" width="${b.w}" height="${b.h}" stroke-width="${px(2)}"/>`;
+    s += `<rect class="cell-sel" x="${o.x + b.x * textScale(o)}" y="${o.y + b.y * textScale(o)}" width="${b.w * textScale(o)}" height="${b.h * textScale(o)}" stroke-width="${px(2)}"/>`;
   }
   if (o.locked || !ix.ctx.editable()) return s;
   const r = px(7);

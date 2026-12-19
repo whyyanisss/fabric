@@ -185,3 +185,58 @@ test("PDF : formes, étiquettes et rotation exportées ; l'étiquette reste du t
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("taille du texte : étiquette d'une zone colorée, bandeau d'un conteneur et nom d'un état grandissent", async () => {
+  const { objectItem } = await import("../src/core/scene/scene.ts");
+  const { labelFrame } = await import("../src/core/shapes/shapes.ts");
+  const { stateMinD } = await import("../src/core/fsm/fsm.ts");
+  const { FONTS } = await import("./fonts.ts");
+  const label = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Cache" }] }] };
+  const shape = (kind: string, style = {}) => ({ id: "s", page: "p", type: "shape", x: 0, y: 0, w: 60, h: 30, rot: 0, locked: false, hidden: false, group: null, props: { shape: kind, label }, style }) as never;
+  const size = (o: never) => objectItem(o, FONTS)!.fragments[0]!.size;
+  assert.ok(Math.abs(size(shape("zone", { textScale: 2 })) - 2 * size(shape("zone"))) < 1e-6);
+  assert.equal(labelFrame(shape("container", { textScale: 2 }))!.h, 2 * labelFrame(shape("container"))!.h);
+  const state = { props: { name: "attente_memoire" } };
+  assert.ok(stateMinD({ ...state, style: { textScale: 2 } }, FONTS) > stateMinD(state, FONTS));
+});
+
+test("taille du texte : chronogramme, arborescence, tableau et graphique grandissent", async () => {
+  const { objectItem } = await import("../src/core/scene/scene.ts");
+  const { createTiming, fitTiming } = await import("../src/core/timing/timing.ts");
+  const { createFileTree, fitFileTree, rowAt, rowRect } = await import("../src/core/filetree/filetree.ts");
+  const { FONTS } = await import("./fonts.ts");
+  for (const [o, fit] of [[createTiming("p", 0, 0, FONTS), fitTiming], [createFileTree("p", 0, 0, FONTS), fitFileTree]] as const) {
+    const w = o.w, size = objectItem(o, FONTS)!.fragments[0]!.size;
+    o.style = { textScale: 2 };
+    fit(o, FONTS);
+    assert.ok(Math.abs(o.w - 2 * w) < 0.01);
+    assert.ok(Math.abs(objectItem(o, FONTS)!.fragments[0]!.size - 2 * size) < 1e-6);
+  }
+  const tree = createFileTree("p", 0, 0, FONTS);
+  tree.style = { textScale: 2 };
+  const r = rowRect(tree, 2);
+  assert.equal(rowAt(tree, r.y + r.h / 2), 2);
+});
+
+test("avertissement hors page : les objets reviennent dans la page, un groupe d'un seul tenant", async () => {
+  const { bringInside, outsideObjects } = await import("../src/core/model/pageOps.ts");
+  const { createDocument } = await import("../src/core/model/index.ts");
+  const d = createDocument("t"), page = d.pages[0]!;
+  const add = (id: string, x: number, y: number, w: number, h: number, group: string | null = null) => {
+    d.objects[id] = { id, page: page.id, type: "shape", x, y, w, h, rot: 0, locked: false, hidden: false, group, props: { shape: "rect" }, style: {} };
+    page.order.push(id);
+  };
+  add("a", -40, 20, 20, 10);
+  add("big", 10, 400, 500, 10);
+  add("g1", 250, 100, 20, 10, "g"); add("g2", 180, 100, 20, 10, "g");
+  assert.equal(outsideObjects(d, page).length, 3);
+  bringInside(d, page);
+  assert.equal(outsideObjects(d, page).length, 0);
+  assert.equal(d.objects.g1!.x - d.objects.g2!.x, 70, "le groupe garde sa forme");
+});
+
+test("mise à l'échelle d'une scène : les drapeaux des arcs ne changent pas", async () => {
+  const { scaleScene } = await import("../src/core/scene/scaleScene.ts");
+  const p = { d: "M1 2A3 3 0 0 1 4 5H6V7Z", fill: null, fillOpacity: 1, stroke: null, width: 1, dash: null, cap: "butt" as const, opacity: 1 };
+  assert.match(scaleScene({ paths: [p], fragments: [], height: 1 }, 2).paths[0]!.d, /^M2 4A6 6 0 0 1 8 10H12V14Z$/);
+});

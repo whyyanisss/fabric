@@ -1,3 +1,4 @@
+import { textScale } from "../text/styles.ts";
 import type { Id, SpecObject } from "../model/types.ts";
 import { newId } from "../model/ids.ts";
 import type { FontKey, FontSet } from "../text/fonts.ts";
@@ -64,8 +65,8 @@ function layout(p: AsmPipeProps, fonts: FontSet) {
 }
 
 export function fitAsmPipe(o: SpecObject, fonts: FontSet): void {
-  const l = layout(asmPipeProps(o), fonts);
-  o.w = l.w; o.h = l.h;
+  const l = layout(asmPipeProps(o), fonts), k = textScale(o);
+  o.w = l.w * k; o.h = l.h * k;
 }
 
 export function createAsmPipe(page: Id, x: number, y: number, fonts: FontSet, source = SAMPLE_ASM): SpecObject {

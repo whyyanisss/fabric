@@ -40,7 +40,8 @@ export function connectorSections(doc: SpecDocument | null, objs: SpecObject[], 
   let s = `<section><h5>Connexion</h5>`;
   if (single) {
     s += `<div class="pp-ends"><span>${esc(endText(doc, c.from))}</span><i>→</i><span>${esc(endText(doc, c.to))}</span></div>`;
-    if (widths && widths[0] !== widths[1]) s += `<div class="pp-warn">⚠ Largeurs différentes : ${widths[0]} bits → ${widths[1]} bits</div>`;
+    if (widths && widths[0] !== widths[1]) s += `<div class="pp-warn">⚠ Largeurs différentes : ${widths[0]} bits → ${widths[1]} bits</div>`
+      + `<div class="pp-row"><button data-fixw="to"${dis}>Arrivée à ${widths[0]} bits</button><button data-fixw="from"${dis}>Départ à ${widths[1]} bits</button></div>`;
   }
   const arc = c.route === "arc";
   const loop = arc && "obj" in c.from && "obj" in c.to && c.from.obj === c.to.obj;

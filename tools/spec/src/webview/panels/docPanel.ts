@@ -1,5 +1,6 @@
+import { brokenRefItems } from "../features/warnings.ts";
 import type { SpecDocument, SpecObject } from "../../core/model/types.ts";
-import { CAPTION_LABEL, TOC_LABEL, brokenRefs, captionProps, tocProps, type CaptionKind, type TocKind } from "../../core/docs/docfields.ts";
+import { CAPTION_LABEL, TOC_LABEL, captionProps, tocProps, type CaptionKind, type TocKind } from "../../core/docs/docfields.ts";
 import type { MenuItem } from "../dialogs/menu.ts";
 
 /**
@@ -78,7 +79,7 @@ export interface DocumentMenuContext {
 
 /** Menu « Document » : réglages du document entier (mise en page, polices, grille, pages modèles, source JSON). */
 export function documentMenuItems(c: DocumentMenuContext): (MenuItem | "-")[] {
-  const broken = c.doc ? brokenRefs(c.doc) : [];
+  const broken = brokenRefItems();
   const f = c.doc?.meta.fonts;
   return [
     { label: "Polices du document…", hint: `${f?.sans ?? "IBM Plex Sans"} · ${f?.mono ?? "IBM Plex Mono"}`, disabled: !c.editable, run: () => c.fonts() },
@@ -94,7 +95,7 @@ export function documentMenuItems(c: DocumentMenuContext): (MenuItem | "-")[] {
     { label: "Coller du Markdown comme texte", disabled: !c.editable, run: () => c.pasteMarkdown() },
     "-",
     { label: "Ouvrir le fichier JSON", hint: "éditeur texte", run: () => c.viewJson() },
-    ...(broken.length ? ["-" as const, { label: `⚠ Renvoi${broken.length > 1 ? "s" : ""} cassé${broken.length > 1 ? "s" : ""} : ${broken.join(", ")}`, disabled: true, run: () => {} }] : [])
+    ...(broken.length ? ["-" as const, ...broken] : [])
   ];
 }
 

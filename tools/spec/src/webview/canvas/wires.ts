@@ -1,3 +1,4 @@
+import { textScale } from "../../core/text/styles.ts";
 import type { Id, SpecDocument, SpecObject } from "../../core/model/types.ts";
 import { blockProps, portPlaces, type Side } from "../../core/blocks/blocks.ts";
 import {
@@ -41,7 +42,7 @@ export function contactPoints(o: SpecObject, fonts: FontSet | null): ContactPoin
   }
   if (o.type === "timing" && o.h > 0) {
     const p = timingProps(o), top0 = p.numbers ? 4 : 0, out: ContactPoint[] = [];
-    p.signals.forEach((s, r) => { if (!s.name && !s.wave) return; const t = r4((top0 + r * ROW_H + ROW_H / 2) / o.h); out.push({ side: "left", t }, { side: "right", t }); });
+    p.signals.forEach((s, r) => { if (!s.name && !s.wave) return; const t = r4(((top0 + r * ROW_H + ROW_H / 2) * textScale(o)) / o.h); out.push({ side: "left", t }, { side: "right", t }); });
     return [...out, { side: "top", t: 0.5 }, { side: "bottom", t: 0.5 }];
   }
   return sides.flatMap(side => [0.25, 0.5, 0.75].map(t => ({ side, t })));

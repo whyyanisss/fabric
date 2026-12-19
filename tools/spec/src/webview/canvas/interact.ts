@@ -1,3 +1,4 @@
+import { textScale } from "../../core/text/styles.ts";
 import { cycleAt, cyclesOf, timingProps } from "../../core/timing/timing.ts";
 import { bitfieldDown, bitfieldHandle, bitfieldMove, bitfieldUp } from "./bitfieldGestures.ts";
 import { flowDown, portMagnet, portMoveDown, portMoveMove, portMoveUp } from "./portGestures.ts";
@@ -253,7 +254,7 @@ export class Interaction {
     const bobj = id && hit ? doc.objects[id] : undefined;
     if (bobj?.type === "bitfield" && this.ctx.editable() && bitfieldDown(this, bobj, hit!.x, hit!.y, { shift: e.shiftKey, alt: e.altKey, selected: tobj === bobj })) return true;
     if (tobj?.type === "timing" && !tobj.locked && this.ctx.editable()) {
-      const c = cycleAt(timingProps(tobj), this.ctx.fonts()!, hit!.x - tobj.x, hit!.y - tobj.y);
+      const c = cycleAt(timingProps(tobj), this.ctx.fonts()!, (hit!.x - tobj.x) / textScale(tobj), (hit!.y - tobj.y) / textScale(tobj));
       if (c && c.c >= 0) {
         this.tcell = e.shiftKey && this.tcell?.id === id ? { ...this.tcell, r2: c.r, c2: c.c } : { id: tobj.id, r1: c.r, c1: c.c, r2: c.r, c2: c.c };
         this.g = { kind: "tsel", pageId: hit!.pageId, id: tobj.id };
@@ -411,7 +412,7 @@ export class Interaction {
     if (g.kind === "tsel") {
       const o = this.ctx.doc()!.objects[g.id], pt = W.toPage(g.pageId, e.clientX, e.clientY);
       if (!o || !this.tcell) return;
-      const p = timingProps(o), c = cycleAt(p, this.ctx.fonts()!, pt.x - o.x, Math.max(0, Math.min(o.h - 0.01, pt.y - o.y)));
+      const p = timingProps(o), c = cycleAt(p, this.ctx.fonts()!, (pt.x - o.x) / textScale(o), Math.max(0, Math.min(o.h - 0.01, pt.y - o.y)) / textScale(o));
       if (c) {
         const c2 = Math.max(0, Math.min(cyclesOf(p) - 1, c.c < 0 ? 0 : c.c));
         if (c.r !== this.tcell.r2 || c2 !== this.tcell.c2) { this.tcell = { ...this.tcell, r2: c.r, c2 }; this.ctx.changed(); this.draw(); }

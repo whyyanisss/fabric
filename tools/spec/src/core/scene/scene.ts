@@ -1,3 +1,6 @@
+import { scaleScene } from "./scaleScene.ts";
+import { scaleLayout } from "../text/layout.ts";
+import { textScale } from "../text/styles.ts";
 import { timingScene } from "../timing/timing.ts";
 import { asmPipeScene } from "../asmpipe/asmpipe.ts";
 import { fileTreeScene } from "../filetree/filetree.ts";
@@ -46,7 +49,7 @@ export interface SceneItem {
 }
 
 export { TEXT_SIZE, layoutTextObject, textBoxStyle, textContent, type TextBoxStyle } from "../text/textobject.ts";
-import { layoutTextObject } from "../text/textobject.ts";
+import { TEXT_SIZE, layoutTextObject } from "../text/textobject.ts";
 
 const rectD = (x: number, y: number, w: number, h: number) => `M${x} ${y}L${x + w} ${y}L${x + w} ${y + h}L${x} ${y + h}Z`;
 
@@ -54,7 +57,9 @@ const rectD = (x: number, y: number, w: number, h: number) => `M${x} ${y}L${x + 
 export function layoutLabel(o: SpecObject, fonts: FontSet): { fragments: TextFragment[]; paths: ScenePath[]; height: number; frame: NonNullable<ReturnType<typeof labelFrame>> } | null {
   const label = shapeProps(o).label, frame = labelFrame(o);
   if (!label || !frame) return null;
-  const l = layoutRichText(label, frame.w, fonts, { color: shapeStyle(o).textColor ?? undefined, align: frame.align });
+  // Taille du texte (`style.textScale`) : mis en page sur une largeur réduite d'autant, puis agrandi.
+  const k = textScale(o);
+  const l = scaleLayout(layoutRichText(label, frame.w / k, fonts, { color: shapeStyle(o).textColor ?? undefined, align: frame.align, embedK: k }), k);
   const dy = frame.valign === "middle" ? frame.y + (frame.h - l.height) / 2 : frame.y;
   return {
     fragments: l.fragments.map(f => ({ ...f, x: f.x + frame.x, y: f.y + dy })),
@@ -94,11 +99,11 @@ export function objectItem(o: SpecObject, fonts: FontSet): SceneItem | null {
     return { kind: o.type, id: o.id, x: o.x, y: o.y, w: o.w, h: c.height, rot: o.rot, linear: false, paths: c.paths, fragments: c.fragments };
   }
   if (o.type === "timing") {
-    const t = timingScene(o, fonts);
+    const t = scaleScene(timingScene(o, fonts), textScale(o));
     return { kind: "timing", id: o.id, x: o.x, y: o.y, w: o.w, h: t.height, rot: o.rot, linear: false, paths: t.paths, fragments: t.fragments };
   }
   if (o.type === "asmpipe") {
-    const t = asmPipeScene(o, fonts);
+    const t = scaleScene(asmPipeScene(o, fonts), textScale(o));
     return { kind: "asmpipe", id: o.id, x: o.x, y: o.y, w: o.w, h: t.height, rot: o.rot, linear: false, paths: t.paths, fragments: t.fragments };
   }
   if (o.type === "plot") {
@@ -106,7 +111,7 @@ export function objectItem(o: SpecObject, fonts: FontSet): SceneItem | null {
     return { kind: "plot", id: o.id, x: o.x, y: o.y, w: o.w, h: o.h, rot: o.rot, linear: false, paths: t.paths, fragments: t.fragments };
   }
   if (o.type === "filetree") {
-    const t = fileTreeScene(o, fonts);
+    const t = scaleScene(fileTreeScene(o, fonts), textScale(o));
     return { kind: "filetree", id: o.id, x: o.x, y: o.y, w: o.w, h: t.height, rot: o.rot, linear: false, paths: t.paths, fragments: t.fragments };
   }
   if (o.type === "bitfield") {
@@ -129,7 +134,9 @@ export function objectItem(o: SpecObject, fonts: FontSet): SceneItem | null {
     // Composant composite : chaque objet est dessiné par son propre moteur, puis placé dans le repère de l'instance.
     const paths: ScenePath[] = [], fragments: TextFragment[] = [];
     for (const child of (o.props.objects as SpecObject[] | undefined) ?? []) {
-      const it = objectItem(child, fonts);
+      // Taille du texte du composant : elle s'ajoute à celle de chacun de ses objets.
+      const k = textScale(o);
+      const it = objectItem(k === 1 ? child : { ...child, style: { ...child.style, textScale: textScale(child) * k, ...(child.type === "text" ? { textSize: ((child.style.textSize as number | null) ?? TEXT_SIZE) * k } : {}) } }, fonts);
       if (!it) continue;
       const m = (u: number, v: number) => toPage(it, u, v);
       for (const p of it.paths) paths.push({ ...p, d: mapPath(p.d, m) });

@@ -1,3 +1,4 @@
+import { textScale } from "../text/styles.ts";
 import type { SpecObject } from "../model/types.ts";
 import type { Align, RtDoc } from "../text/richtext.ts";
 import { validateRichText } from "../text/richtext.ts";
@@ -217,7 +218,7 @@ export function shapePaths(o: { w: number; h: number; props: Record<string, unkn
       ];
     }
     case "container": {
-      const hh = Math.min(CONTAINER_HEADER, h);
+      const hh = Math.min(CONTAINER_HEADER * textScale(o), h); // le bandeau grandit avec son texte
       return [
         base(rectPath(0, 0, w, h, s.radius)),
         base(rectPath(0, 0, w, hh, 0), { fill: s.stroke, fillOpacity: 1 })
@@ -258,7 +259,7 @@ export interface LabelFrame {
 }
 
 /** Zone de l'étiquette (coordonnées locales) : rectangle inscrit, bandeau du conteneur, intérieur de la note. */
-export function labelFrame(o: { w: number; h: number; props: Record<string, unknown> }): LabelFrame | null {
+export function labelFrame(o: { w: number; h: number; props: Record<string, unknown>; style?: Record<string, unknown> }): LabelFrame | null {
   const k = (o.props as unknown as ShapeProps).shape, { w, h } = o, pad = 2;
   switch (k) {
     case "rect":
@@ -271,7 +272,7 @@ export function labelFrame(o: { w: number; h: number; props: Record<string, unkn
     case "diamond":
       return { x: w / 4, y: h / 4, w: Math.max(4, w / 2), h: h / 2, valign: "middle", align: "center" };
     case "container":
-      return { x: pad, y: 0, w: Math.max(4, w - 2 * pad), h: Math.min(CONTAINER_HEADER, h), valign: "middle", align: "left" };
+      return { x: pad, y: 0, w: Math.max(4, w - 2 * pad), h: Math.min(CONTAINER_HEADER * textScale({ style: o.style ?? {} }), h), valign: "middle", align: "left" };
     case "note":
       return { x: 3, y: 3, w: Math.max(4, w - 6 - Math.min(6, w / 4)), h: Math.max(0, h - 6), valign: "top", align: "left" };
     default:

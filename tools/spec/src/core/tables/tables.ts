@@ -1,3 +1,4 @@
+import { textScale } from "../text/styles.ts";
 import type { Id, SpecObject } from "../model/types.ts";
 import { newId } from "../model/ids.ts";
 import { fontEpoch, type FontSet } from "../text/fonts.ts";
@@ -145,8 +146,8 @@ export interface TableLayout {
 }
 
 /** Texte d'une cellule mis en page à la largeur utile `w` (mm), réduit de CELL_SCALE. */
-export function layoutCell(text: RtDoc, w: number, fonts: FontSet, align: Align, color: string): TextLayout {
-  const k = CELL_SCALE;
+export function layoutCell(text: RtDoc, w: number, fonts: FontSet, align: Align, color: string, scale = 1): TextLayout {
+  const k = CELL_SCALE * scale;
   const l = layoutRichText(text, Math.max(1, w / k), fonts, { align, color });
   return { ...scaleLayout(l, k), width: w };
 }
@@ -170,7 +171,7 @@ export function layoutTable(o: { props: Record<string, unknown>; style: Record<s
       const header = r < p.headerRows;
       const w = xs[Math.min(c + a.cs, p.cols.length)]! - xs[c]!;
       const align = cell.align ?? "left";
-      const layout = layoutCell(cell.text, w - 2 * PAD_X, fonts, align, header ? st.headerText : st.textColor);
+      const layout = layoutCell(cell.text, w - 2 * PAD_X, fonts, align, header ? st.headerText : st.textColor, textScale(o));
       boxes.push({ r, c, rs: a.rs, cs: a.cs, x: xs[c]!, w, header, layout, align });
       if (a.rs === 1) heights[r] = Math.max(heights[r]!, layout.height + 2 * PAD_Y);
     }

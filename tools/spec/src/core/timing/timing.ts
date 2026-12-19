@@ -1,3 +1,4 @@
+import { textScale } from "../text/styles.ts";
 import type { Id, SpecObject } from "../model/types.ts";
 import { newId } from "../model/ids.ts";
 import type { FontKey, FontSet } from "../text/fonts.ts";
@@ -55,7 +56,7 @@ export function timingSize(p: TimingProps, fonts: FontSet): { w: number; h: numb
 
 export function fitTiming(o: SpecObject, fonts: FontSet): void {
   const s = timingSize(timingProps(o), fonts);
-  o.w = s.w; o.h = s.h;
+  o.w = f(s.w * textScale(o)); o.h = f(s.h * textScale(o));
 }
 
 export function createTiming(page: Id, x: number, y: number, fonts: FontSet, signals: TimingSignal[] = SAMPLE_TIMING): SpecObject {

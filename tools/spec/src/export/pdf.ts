@@ -1,3 +1,4 @@
+import { textScale } from "../core/text/styles.ts";
 import {
   PDFDocument, PDFHexString, PDFName, PDFNull, PDFNumber, rgb, type PDFRef, LineCapStyle, pushGraphicsState, popGraphicsState, concatTransformationMatrix,
   type PDFFont, type PDFPage, type PDFImage
@@ -128,10 +129,10 @@ function addTocLinks(pdf: PDFDocument, doc: SpecDocument): void {
       targets.forEach((t, k) => {
         const dest = content[t.page - 1], target = pages[t.page - 1];
         if (!dest || !target) return;
-        const top = o.y + k * TOC_LINE;
+        const line = TOC_LINE * textScale(o), top = o.y + k * line;
         const annot = ctx.obj({
           Type: "Annot", Subtype: "Link", Border: [0, 0, 0],
-          Rect: [o.x * MM_PT, (H - top - TOC_LINE) * MM_PT, (o.x + o.w) * MM_PT, (H - top) * MM_PT].map(v => Math.round(v * 100) / 100),
+          Rect: [o.x * MM_PT, (H - top - line) * MM_PT, (o.x + o.w) * MM_PT, (H - top) * MM_PT].map(v => Math.round(v * 100) / 100),
           Dest: [target.ref, PDFName.of("XYZ"), PDFNull, PDFNumber.of(Math.round((dest.size.h - Math.max(0, t.y - 4)) * MM_PT)), PDFNull]
         });
         pages[i]!.node.addAnnot(ctx.register(annot));

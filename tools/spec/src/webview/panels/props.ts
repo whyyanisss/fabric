@@ -1,3 +1,4 @@
+import { matchWidth } from "../features/warnings.ts";
 import { textScale } from "../../core/text/styles.ts";
 import { TEXT_SIZE } from "../../core/scene/scene.ts";
 import { HEAD_LABELS } from "../../core/shapes/shapes.ts";
@@ -165,9 +166,11 @@ function swatches(key: string, colors: string[], cur: string | null, allowNone: 
   return s + `<label class="sw pick${custom ? " on" : ""}" title="Autre couleur"${custom ? ` style="--c:${cur}"` : ""}><input type="color" data-c="${key}" value="${(cur ?? "#000000").toLowerCase()}"${dis}></label></div>`;
 }
 
-/** Taille du texte de toute la sélection (zones de texte, blocs, composants, fils). */
+/** Objets dont la taille du texte se règle ici (formules, code et champs de bits ont leur propre réglage). */
+const SCALABLE = new Set(["text", "block", "connector", "state", "table", "timing", "asmpipe", "filetree", "plot", "caption", "toc", "instance"]);
+/** Taille du texte de toute la sélection. */
 function textScaleSection(objs: SpecObject[], dis: string): string {
-  const withText = objs.filter(o => o.type === "text" || o.type === "block" || o.type === "connector");
+  const withText = objs.filter(o => SCALABLE.has(o.type) || (o.type === "shape" && !!labelFrame(o)));
   if (!withText.length || (objs.length === 1 && objs[0]!.type === "text")) return "";
   const of = (o: SpecObject) => Math.round((o.type === "text" ? ((o.style.textSize as number | null) ?? TEXT_SIZE) / TEXT_SIZE : textScale(o)) * 100) / 100;
   const cur = new Set(withText.map(of)), one = cur.size === 1 ? [...cur][0]! : null;
@@ -189,7 +192,7 @@ export class PropsPanel {
     root.addEventListener("change", e => this.onChange(e));
     installObjectPanel(root, ctx);
     root.addEventListener("click", e => {
-      const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-p],button[data-s],button[data-pa],button[data-bv],button[data-cr],button[data-cx],button[data-tal],button[data-to],button[data-cu],button[data-cdis],button[data-capref],button[data-vsync],button[data-vunlink],button[data-tp],button[data-trule],button[data-ccor],button[data-sla],button[data-mfa],[data-fsmsel]");
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-p],button[data-s],button[data-pa],button[data-bv],button[data-cr],button[data-cx],button[data-tal],button[data-to],button[data-cu],button[data-cdis],button[data-capref],button[data-vsync],button[data-vunlink],button[data-tp],button[data-trule],button[data-ccor],button[data-fixw],button[data-sla],button[data-mfa],[data-fsmsel]");
       if (!b || b.disabled) return;
       if (b.dataset.to) { ctx.tableOp(b.dataset.to); this.sig = ""; return; }
       if (b.dataset.cu) { ctx.componentUpdate(b.dataset.cu); this.sig = ""; return; }
@@ -224,6 +227,7 @@ export class PropsPanel {
         this.sig = "";
         return;
       }
+      if (b.dataset.fixw) { const id = ctx.selection()[0]?.id; if (id) matchWidth(id, b.dataset.fixw as "from" | "to"); this.sig = ""; return; }
       if (b.dataset.cr || b.dataset.cx || b.dataset.ccor !== undefined) {
         const patch = connectorAction(b);
         if (patch) { ctx.setProps(patch); this.sig = ""; }

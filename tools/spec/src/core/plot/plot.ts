@@ -1,3 +1,4 @@
+import { textScale } from "../text/styles.ts";
 import type { SpecObject } from "../model/types.ts";
 import type { ScenePath } from "../shapes/shapes.ts";
 import type { FontKey, FontSet } from "../text/fonts.ts";
@@ -99,7 +100,7 @@ export function plotScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; 
   const line = (d: string, stroke: string, width: number, dash: number[] | null = null, fill: string | null = null): void => {
     paths.push({ d, fill, fillOpacity: 1, stroke, width, dash, cap: "round", opacity: 1 });
   };
-  const size = 7 * PT_MM, font: FontKey = "sans-regular";
+  const k = textScale(o), size = 7 * PT_MM * k, font: FontKey = "sans-regular";
   const measure = (s: string, f: FontKey = font, sz = size) => (fonts[f].advance(s) / fonts[f].unitsPerEm) * sz;
   const text = (s: string, x: number, y: number, align = 0, color = "#374151", f: FontKey = font) => fragments.push({ text: s, font: f, size, color, x: x - measure(s, f) * align, y });
   const n = (v: number) => +v.toFixed(3);
@@ -119,8 +120,8 @@ export function plotScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; 
   const ymin = p.ymin ?? lo - pad, ymax = Math.max(p.ymax ?? hi + pad, ymin + 1e-9);
 
   const yt = ticks(ymin, ymax, Math.max(2, Math.floor(h / 11)));
-  const left = Math.max(5, ...yt.map(v => measure(label(v)))) + 2.5 + (p.ylabel ? 3.5 : 0);
-  const top = p.title ? 6 : 2.5, bottom = 5 + (p.xlabel ? 3.5 : 0), right = 3;
+  const left = Math.max(5, ...yt.map(v => measure(label(v)))) + 2.5 * k + (p.ylabel ? 3.5 * k : 0);
+  const top = p.title ? 6 * k : 2.5 * k, bottom = (5 + (p.xlabel ? 3.5 : 0)) * k, right = 3 * k;
   const gw = Math.max(5, w - left - right), gh = Math.max(5, h - top - bottom);
   const tx = (x: number) => left + (p.logx ? Math.log10(x / p.xmin) / Math.log10(p.xmax / p.xmin) : (x - p.xmin) / (p.xmax - p.xmin)) * gw;
   const ty = (y: number) => top + (1 - (y - ymin) / (ymax - ymin)) * gh;
@@ -142,13 +143,13 @@ export function plotScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; 
   // Axes passant par zéro.
   if (ymin < 0 && ymax > 0) line(`M${n(left)} ${n(ty(0))}L${n(left + gw)} ${n(ty(0))}`, "#374151", 0.3);
   if (!p.logx && p.xmin < 0 && p.xmax > 0) line(`M${n(tx(0))} ${n(top)}L${n(tx(0))} ${n(top + gh)}`, "#374151", 0.3);
-  for (const v of xt) text(label(v), tx(v), top + gh + 3.3, 0.5);
-  for (const v of yt) text(label(v), left - 1.2, ty(v) + 0.9, 1);
-  if (p.title) text(p.title, left + gw / 2, 3.6, 0.5, "#111827", "sans-semibold");
+  for (const v of xt) text(label(v), tx(v), top + gh + 3.3 * k, 0.5);
+  for (const v of yt) text(label(v), left - 1.2, ty(v) + 0.9 * k, 1);
+  if (p.title) text(p.title, left + gw / 2, 3.6 * k, 0.5, "#111827", "sans-semibold");
   if (p.xlabel) text(p.xlabel, left + gw / 2, h - 1, 0.5, "#111827");
   if (p.ylabel) {
     // Nom de l'ordonnée au-dessus de l'échelle (le texte reste horizontal).
-    text(p.ylabel, 0.3, Math.max(2.4, top - 0.4), 0, "#111827", "sans-semibold");
+    text(p.ylabel, 0.3, Math.max(2.4 * k, top - 0.4), 0, "#111827", "sans-semibold");
   }
 
   // Courbes, découpées au cadre.
@@ -188,12 +189,12 @@ export function plotScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; 
   // Légende : en haut à droite, sur fond blanc.
   const named = curves.map((c, i) => [c, c.color ?? CURVE_COLORS[i % CURVE_COLORS.length]!] as const).filter(([c]) => c.label);
   if (named.length) {
-    const lw = Math.max(...named.map(([c]) => measure(c.label!))) + 8, x = left + gw - lw - 1, y = top + 1;
-    line(`M${n(x)} ${n(y)}L${n(x + lw)} ${n(y)}L${n(x + lw)} ${n(y + named.length * 3.4 + 0.8)}L${n(x)} ${n(y + named.length * 3.4 + 0.8)}Z`, "#D1D5DB", 0.2, null, "#FFFFFF");
+    const lw = Math.max(...named.map(([c]) => measure(c.label!))) + 8, x = left + gw - lw - 1, y = top + 1, lh = 3.4 * k;
+    line(`M${n(x)} ${n(y)}L${n(x + lw)} ${n(y)}L${n(x + lw)} ${n(y + named.length * lh + 0.8)}L${n(x)} ${n(y + named.length * lh + 0.8)}Z`, "#D1D5DB", 0.2, null, "#FFFFFF");
     named.forEach(([c, color], i) => {
-      const yy = y + 2.1 + i * 3.4;
+      const yy = y + 2.1 * k + i * lh;
       line(`M${n(x + 1)} ${n(yy)}L${n(x + 5.5)} ${n(yy)}`, color, 0.5, c.style === "dash" ? [1.2, 0.8] : null);
-      text(c.label!, x + 6.8, yy + 0.9);
+      text(c.label!, x + 6.8, yy + 0.9 * k);
     });
   }
   return { paths, fragments };

@@ -208,7 +208,8 @@ svg.overlay .drop-page{fill:var(--sel);fill-opacity:.04;stroke:var(--sel)}
 svg.overlay .sel-dim rect{fill:var(--sel)}
 svg.overlay .sel-dim text{fill:#fff;font-family:var(--mono)}
 svg.overlay .sel-lock{font-family:var(--sans)}
-.plabel.warn{color:var(--warn)}
+.plabel.warn{color:var(--warn);cursor:pointer;pointer-events:auto;text-decoration:underline;text-underline-offset:2px}
+#props button.pp-warn{display:block;width:100%;text-align:left;cursor:pointer;border:0}
 
 /* ---------- Panneau Propriétés ---------- */
 #props{grid-row:2;border-left:1px solid var(--line);background:var(--chrome);overflow-y:auto}

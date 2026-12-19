@@ -21,6 +21,8 @@ export interface WorkspaceContext {
   onCurrentPage(pageId: string): void;
   /** Appelé après chaque mise à jour des feuilles (redessin de la sélection). */
   onRefreshed(): void;
+  /** Clic sur l'avertissement d'une page (objets hors page). */
+  onWarning(pageId: string, x: number, y: number): void;
 }
 
 interface Entry {
@@ -151,7 +153,7 @@ export class Workspace {
       if (this.pagesEl.children[i] !== s.wrap) this.pagesEl.insertBefore(s.wrap, this.pagesEl.children[i] ?? null);
       const out = objectsOutside(doc, p);
       const head = isMaster(p) ? `Page modèle · ${p.name}` : `${content.indexOf(p) + 1} / ${content.length} · ${p.name}${masterOf(doc, p) ? ` · modèle « ${masterOf(doc, p)!.name} »` : ""}`;
-      s.label.textContent = `${head} · ${formatLabel(p)}${out ? ` · ⚠ ${out} objet${out > 1 ? "s" : ""} hors page` : ""}`;
+      s.label.textContent = `${head} · ${formatLabel(p)}${out ? ` · ⚠ ${out} objet${out > 1 ? "s" : ""} hors page — régler` : ""}`;
       s.wrap.classList.toggle("master", isMaster(p));
       s.label.classList.toggle("warn", out > 0);
       const w = String(p.size.w * PX_PER_MM * zoom), h = String(p.size.h * PX_PER_MM * zoom);
@@ -345,6 +347,7 @@ export class Workspace {
     wrap.dataset.page = id;
     const label = document.createElement("div");
     label.className = "plabel";
+    label.addEventListener("click", e => { if (label.classList.contains("warn")) { e.stopPropagation(); this.ctx.onWarning(id, e.clientX, e.clientY); } });
     const svg = document.createElementNS(SVG_NS, "svg") as SVGSVGElement;
     svg.classList.add("page");
     const bg = document.createElementNS(SVG_NS, "g") as SVGGElement;

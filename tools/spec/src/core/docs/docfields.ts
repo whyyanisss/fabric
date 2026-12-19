@@ -1,3 +1,4 @@
+import { textScale } from "../text/styles.ts";
 import type { Id, Page, SpecDocument, SpecObject } from "../model/types.ts";
 import { embedsOf, flowBreakList, isFlow, layoutTextFull, layoutTextObject, syncEmbeds } from "../text/textobject.ts";
 import { flowBreaks } from "../text/layout.ts";
@@ -207,7 +208,7 @@ const SCALE_TEXT = (o: SpecObject): RtDoc => {
 };
 
 export function captionScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; fragments: TextFragment[]; height: number } {
-  const l = layoutCell(SCALE_TEXT(o), o.w, fonts, "center", "#374151");
+  const l = layoutCell(SCALE_TEXT(o), o.w, fonts, "center", "#374151", textScale(o));
   return { paths: [], fragments: l.fragments, height: l.height };
 }
 
@@ -241,7 +242,8 @@ export const TOC_LINE = 6;
 const TOC_INDENT = 6;
 
 export function tocScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; fragments: TextFragment[]; height: number } {
-  const t = tocProps(o), fragments: TextFragment[] = [];
+  // Mis en page sur une largeur réduite de la taille du texte, puis agrandi.
+  const t = tocProps(o), fragments: TextFragment[] = [], k = textScale(o), width0 = o.w / k;
   const entries = t.entries?.length ? t.entries : [{ level: 1, text: `(${TOC_LABEL[t.kind ?? "headings"].toLowerCase()} vide)`, page: 0 }];
   const adv = (k: FontKey, size: number, s: string) => (fonts[k].advance(s) / fonts[k].unitsPerEm) * size;
   entries.forEach((e, i) => {
@@ -251,18 +253,18 @@ export function tocScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; f
     const num = e.page ? String(e.page) : "", nw = adv(font, size, num);
     // Texte coupé avec « … » s'il est trop long pour laisser la place des points et du numéro.
     let label = t.numbered && e.num ? `${e.num}  ${e.text}` : e.text;
-    const room = o.w - x - nw - 8;
+    const room = width0 - x - nw - 8;
     while (label.length > 1 && adv(font, size, label) > room) label = label.slice(0, -2) + "…";
     fragments.push({ text: label, font, size, color: "#111827", x, y });
     if (num) {
-      fragments.push({ text: num, font, size, color: "#111827", x: o.w - nw, y });
+      fragments.push({ text: num, font, size, color: "#111827", x: width0 - nw, y });
       // Points de conduite, alignés sur une grille commune (colonnes de points identiques d'une ligne à l'autre).
-      const dot = adv("sans-regular", size, ". "), x0 = x + adv(font, size, label) + 2, x1 = o.w - nw - 2;
+      const dot = adv("sans-regular", size, ". "), x0 = x + adv(font, size, label) + 2, x1 = width0 - nw - 2;
       const start = Math.ceil(x0 / dot) * dot, n = Math.max(0, Math.floor((x1 - start) / dot));
       if (n) fragments.push({ text: ". ".repeat(n).trimEnd(), font: "sans-regular", size, color: "#9CA3AF", x: start, y });
     }
   });
-  return { paths: [], fragments, height: entries.length * TOC_LINE };
+  return { paths: [], fragments: fragments.map(f => ({ ...f, x: f.x * k, y: f.y * k, size: f.size * k })), height: entries.length * TOC_LINE * k };
 }
 
 /* ---------- Recalcul après chaque modification ---------- */
@@ -290,7 +292,7 @@ export function relayoutDocument(doc: SpecDocument, fonts: FontSet): void {
         : caps.filter(c => captionProps(c.o).kind === (t.kind === "figures" ? "figure" : "table"))
           .map(c => ({ level: 1, text: `${CAPTION_LABEL[captionProps(c.o).kind]} ${captionProps(c.o).number ?? "?"} — ${captionProps(c.o).text}`, page: c.page }));
       if (JSON.stringify(entries) !== JSON.stringify(t.entries)) o.props = { ...o.props, entries };
-      const h = Math.max(1, entries.length) * TOC_LINE;
+      const h = Math.max(1, entries.length) * TOC_LINE * textScale(o);
       if (o.h !== h) o.h = h;
     }
   }

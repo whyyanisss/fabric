@@ -1,3 +1,4 @@
+import { textScale } from "../../core/text/styles.ts";
 import { deleteObjects, newId, type SpecObject } from "../../core/model/index.ts";
 import { TEXT_SIZE, layoutTextObject, textBoxStyle, textContent } from "../../core/scene/scene.ts";
 import { flowBreakList } from "../../core/text/textobject.ts";
@@ -69,7 +70,7 @@ export function openCellEditor(id: string, r: number, c: number, selectAll = fal
   const fill = cell.fill ?? (box.header ? st.headerFill : p.zebra && (r - p.headerRows) % 2 === 1 ? st.zebraFill : "#FFFFFF");
   editor = new TextEditor({
     math: mathHooks, host: wrap, scale: PX_PER_MM * zoom, x: o.x + box.x + PAD_X, y: o.y + box.y,
-    w: (box.w - 2 * PAD_X) / CELL_SCALE, textScale: CELL_SCALE, content: cell.text,
+    w: (box.w - 2 * PAD_X) / (CELL_SCALE * textScale(o)), textScale: CELL_SCALE * textScale(o), content: cell.text,
     valign: { frameH: box.h }, align: box.align, color: box.header ? st.headerText : st.textColor, background: fill, selectAll,
     onTab: back => {
       // Cellule suivante dans l'ordre de lecture ; Tab sur la dernière ajoute une ligne (comme un traitement de texte).
@@ -116,9 +117,10 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
   document.body.classList.add("editing-text");
   // La surcouche tourne autour du centre de l'objet, comme son rendu.
   const pivot = { x: o.x + o.w / 2, y: o.y + o.h / 2 };
+  const lk = textScale(o); // étiquette agrandie : l'éditeur reproduit la mise en page
   const place = frame
     ? {
-      x: o.x + frame.x, y: o.y + frame.y, w: frame.w, content: shapeProps(o).label ?? plainDoc(),
+      x: o.x + frame.x, y: o.y + frame.y, w: frame.w / lk, textScale: lk, content: shapeProps(o).label ?? plainDoc(),
       valign: frame.valign === "middle" ? { frameH: frame.h } : undefined,
       align: frame.align === "center" ? "center" as const : "left" as const, color: shapeStyle(o).textColor
     }

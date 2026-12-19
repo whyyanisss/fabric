@@ -2,7 +2,7 @@ import type { Id, SpecDocument, SpecObject } from "../model/types.ts";
 import { newId } from "../model/ids.ts";
 import type { FontKey, FontSet } from "../text/fonts.ts";
 import type { TextFragment } from "../text/layout.ts";
-import { PT_MM } from "../text/styles.ts";
+import { PT_MM, textScale } from "../text/styles.ts";
 import { ellipsePath, type ScenePath } from "../shapes/shapes.ts";
 
 /**
@@ -117,8 +117,8 @@ export function loopPoints(o: { x: number; y: number; w: number; h: number }, de
 const width = (fonts: FontSet, key: FontKey, size: number, t: string) => (fonts[key].advance(t) / fonts[key].unitsPerEm) * size;
 
 /** Diamètre minimal : le nom tient dans le cercle (multiple de 5 mm, au moins 10). Les sorties sont dehors. */
-export function stateMinD(o: { props: Record<string, unknown> }, fonts: FontSet): number {
-  const name = width(fonts, NAME_FONT, NAME_SIZE, stateProps(o).name || "");
+export function stateMinD(o: { props: Record<string, unknown>; style?: Record<string, unknown> }, fonts: FontSet): number {
+  const name = width(fonts, NAME_FONT, NAME_SIZE * textScale({ style: o.style ?? {} }), stateProps(o).name || "");
   return Math.ceil(Math.max(STATE_D, name + 3) / 5) * 5;
 }
 
@@ -144,26 +144,27 @@ export function stateScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[];
     const g = Math.min(1.4, r * 0.15);
     paths.push(base(ellipsePath(d - 2 * g, d - 2 * g, cx - r + g, cy - r + g), null, st.stroke, 0.35));
   }
+  const k = textScale(o), nameSize = NAME_SIZE * k, outSize = OUT_SIZE * k, outLine = OUT_LINE * k;
   const fragments: TextFragment[] = [];
   /** Fragment dont la ligne de base centre le texte verticalement sur `y` ; `x` est son bord gauche. */
   const text = (t: string, key: FontKey, size: number, x: number, y: number) => {
     const m = fonts[key];
     fragments.push({ text: t, font: key, size, color: st.textColor, x, y: y + ((m.ascent - m.descent) / 2 / m.unitsPerEm) * size * 0.84 });
   };
-  const nameW = width(fonts, NAME_FONT, NAME_SIZE, p.name);
-  text(p.name, NAME_FONT, NAME_SIZE, cx - nameW / 2, cy);
+  const nameW = width(fonts, NAME_FONT, nameSize, p.name);
+  text(p.name, NAME_FONT, nameSize, cx - nameW / 2, cy);
   // Sorties : bloc de lignes posé contre la bulle, du côté choisi, aligné vers elle.
   const lines = outputLines(p);
   if (lines.length) {
     const a = ((p.outAt ?? p.outAuto ?? DEFAULT_OUT_AT) * Math.PI) / 180, ux = Math.cos(a), uy = Math.sin(a);
     const ax = cx + (r + OUT_GAP) * ux, ay = cy + (r + OUT_GAP) * uy;
-    const ws = lines.map(l => width(fonts, OUT_FONT, OUT_SIZE, l)), W = Math.max(...ws), H = lines.length * OUT_LINE;
+    const ws = lines.map(l => width(fonts, OUT_FONT, outSize, l)), W = Math.max(...ws), H = lines.length * outLine;
     const align = ux > 0.3 ? "left" : ux < -0.3 ? "right" : "center";
     const top = uy > 0.3 ? ay : uy < -0.3 ? ay - H : ay - H / 2;
     const left = align === "left" ? ax : align === "right" ? ax - W : ax - W / 2;
     lines.forEach((l, i) => {
       const x = align === "left" ? left : align === "right" ? left + W - ws[i]! : left + (W - ws[i]!) / 2;
-      text(l, OUT_FONT, OUT_SIZE, x, top + (i + 0.5) * OUT_LINE);
+      text(l, OUT_FONT, outSize, x, top + (i + 0.5) * outLine);
     });
   }
   return { paths, fragments };

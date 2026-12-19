@@ -1,3 +1,4 @@
+import { textScale } from "../text/styles.ts";
 import type { Id, SpecObject } from "../model/types.ts";
 import { newId } from "../model/ids.ts";
 import type { FontKey, FontSet } from "../text/fonts.ts";
@@ -57,7 +58,7 @@ export const iconChoices = (folder: boolean): string[] => Object.keys(T.icons).f
 export const iconLabel = (id: string) => id.replace(/-open$/, "").replace(/^folder-?/, "") || "dossier";
 
 /** Remet à l'échelle un tracé absolu de ICON_THEME : (x, y) ↦ (tx + k·x, ty + k·y). */
-function place(d: string, k: number, tx: number, ty: number): string {
+export function place(d: string, k: number, tx: number, ty: number): string {
   return d.replace(/([MLHVCSQTAZ])([^MLHVCSQTAZ]*)/g, (_, c: string, rest: string) => {
     const v = rest.trim() ? rest.trim().split(" ").map(Number) : [];
     const o: number[] = [];
@@ -174,16 +175,17 @@ function layout(p: FileTreeProps, fonts: FontSet): Layout {
 
 /** Pour la saisie sur la page : indices des nœuds affichés, et la boîte d'une ligne (repère de l'objet). */
 export const visibleRows = (p: FileTreeProps): number[] => visibleNodes(normalize(p.nodes ?? [])).map(v => v.index);
-export function rowRect(o: { props: Record<string, unknown>; w: number }, r: number): { x: number; y: number; w: number; h: number } {
+export function rowRect(o: { props: Record<string, unknown>; style: Record<string, unknown>; w: number }, r: number): { x: number; y: number; w: number; h: number } {
   const p = fileTreeProps(o), s = sizes(p), node = visibleNodes(normalize(p.nodes ?? []))[r]?.node;
   const x = PAD + (node?.depth ?? 0) * s.indent + s.chevron + s.icon + 2.2;
-  return { x, y: PAD / 2 + r * s.row, w: Math.max(10, o.w - x), h: s.row };
+  const k = textScale(o);
+  return { x: x * k, y: (PAD / 2 + r * s.row) * k, w: Math.max(10, o.w - x * k), h: s.row * k };
 }
-export const rowAt = (o: { props: Record<string, unknown> }, y: number): number => Math.floor((y - PAD / 2) / sizes(fileTreeProps(o)).row);
+export const rowAt = (o: { props: Record<string, unknown>; style: Record<string, unknown> }, y: number): number => Math.floor((y / textScale(o) - PAD / 2) / sizes(fileTreeProps(o)).row);
 
 export function fitFileTree(o: SpecObject, fonts: FontSet): void {
-  const l = layout(fileTreeProps(o), fonts);
-  o.w = l.w; o.h = l.h;
+  const l = layout(fileTreeProps(o), fonts), k = textScale(o);
+  o.w = l.w * k; o.h = l.h * k;
 }
 
 export function createFileTree(page: Id, x: number, y: number, fonts: FontSet, nodes: TreeNode[] = SAMPLE_TREE): SpecObject {
