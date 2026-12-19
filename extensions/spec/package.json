@@ -2,7 +2,7 @@
   "name": "spec",
   "displayName": "SPEC",
   "description": "Éditeur graphique de documentation technique : pages, blocs, machines à états, connexions, tableaux, export PDF/SVG/PNG.",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "publisher": "local",
   "icon": "media/icon.png",
   "license": "MIT",
