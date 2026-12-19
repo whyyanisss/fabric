@@ -15,7 +15,6 @@ import { TEXT_SIZE, layoutTextObject } from "../../core/scene/scene.ts";
 import { type FontSet } from "../../core/text/index.ts";
 import { blockNaturalSize, fitBlock } from "../../core/blocks/blocks.ts";
 import { relayoutConnectors } from "../../core/connectors/connectors.ts";
-import { uprightAnalog } from "../../core/blocks/upright.ts";
 import { fitState, stateMinD } from "../../core/fsm/fsm.ts";
 import { fitTable } from "../../core/tables/tables.ts";
 import { fitCode } from "../../core/code/code.ts";
@@ -37,13 +36,13 @@ import { dissociate, setComponentParam, updateComponents } from "../features/com
 import { fontList, setTextFont } from "../features/docFonts.ts";
 import { deleteSelection, duplicateSelection, editSelection, groupSelection, linkSelection, setGeometry } from "../features/objects.ts";
 import { copyRef, duplicate, insertPageAt, newMaster, removePage, setupCtx } from "../features/pages.ts";
+import { openCoverPicker } from "../features/cover.ts";
 import { runTableOp, tableEdit } from "../features/tables.ts";
 import { closeEditor, editingId, editor, openEditor, richEdit } from "../features/text.ts";
 import { busState, timingEdit } from "../features/timing.ts";
 import { bitSel, bitfieldEdit, editBitfieldInline } from "../features/bitfield.ts";
 import { defaultAction, hasDefault, withDefaults } from "../features/defaults.ts";
 import { signalTable } from "../features/signals.ts";
-import { snapMovedPorts, snapNewWire } from "../features/align.ts";
 import { addPortInline } from "../features/blockInline.ts";
 import { fsmAction, type FsmAction } from "../features/fsm.ts";
 import { sourceStatus, syncVerilog } from "../features/verilog.ts";
@@ -75,8 +74,6 @@ sync.setAfterEdit(d => {
   if (fonts) for (const o of Object.values(d.objects)) { if (o.type === "table") fitTable(o, fonts); else if (o.type === "code") fitCode(o, fonts); else if (o.type === "timing") fitTiming(o, fonts); else if (o.type === "asmpipe") fitAsmPipe(o, fonts); else if (o.type === "filetree") fitFileTree(o, fonts); else if (o.type === "bitfield") fitBitfield(o, fonts); }
   // Numéros des légendes, sommaires, pages modèles en fin de document (J11).
   if (fonts) relayoutDocument(d, fonts);
-  // Composants analogiques : ils se tournent seuls pour que leurs bornes regardent leurs fils.
-  uprightAnalog(d);
   relayoutConnectors(d);
   // Textes des fils (étiquettes, largeurs de bus) décalés s'ils chevauchent un nom de port, un texte ou un objet.
   if (fonts && autoHelp()) declutterConnectors(d, fonts);
@@ -125,6 +122,7 @@ export const panel = new PagePanel($("#panel"), {
   move: (id, to) => edit(d => movePage(d, id, to)),
   setMaster: (ids, m) => { edit(d => setMasterOp(d, ids, m)); flash(m ? "Page modèle appliquée." : "Page modèle retirée."); },
   newMaster: likeId => newMaster(likeId),
+  cover: () => openCoverPicker(),
   rename: (id, name) => edit(d => renamePage(d, id, name)),
   setup: id => { workspace.scrollToPage(id, false); requestAnimationFrame(() => openPageSetup($("#pagefmt"), id, setupCtx)); }
 });
@@ -140,8 +138,6 @@ export const sel = new Interaction({
   timingEdit: (id, op) => timingEdit(id, op),
   editBitfield: (id, a, b, seed) => editBitfieldInline(id, a, b, seed),
   withDefaults: o => withDefaults(o),
-  afterMove: (d, ids) => snapMovedPorts(d, ids),
-  afterWire: (d, id) => snapNewWire(d, id),
   addPort: (id, side) => addPortInline(id, side),
   openEditor: (id, isNew) => openEditor(id, isNew),
   component: key => findDef(sync.doc, key)?.def ?? null,
@@ -169,6 +165,13 @@ export const props = new PropsPanel($("#props"), {
       if (o?.type !== "text") continue;
       const { textScale: k, ...style } = o.style;
       o.style = { ...style, textSize: typeof k === "number" ? Math.round(TEXT_SIZE * k * 10) / 10 : null };
+    }
+    // Bloc au texte grossi : il s'agrandit avec lui, sinon le texte serait réduit pour tenir et rien ne changerait.
+    if (typeof patch.textScale === "number" && patch.textScale > 1) for (const id of sel.ids) {
+      const o = d.objects[id];
+      if (o?.type !== "block") continue;
+      const n = blockNaturalSize(o, fonts!);
+      o.w = Math.max(o.w, n.w); o.h = Math.max(o.h, n.h);
     }
     for (const id of sel.ids) { const o = d.objects[id]; if (o?.type === "text") o.h = layoutTextObject(o, fonts!).height; } // corps ou police changés
   }),

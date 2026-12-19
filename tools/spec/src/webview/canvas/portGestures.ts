@@ -1,5 +1,5 @@
 import { blockProps, portRange } from "../../core/blocks/blocks.ts";
-import { alignTargets } from "../../core/blocks/align.ts";
+import { alignTargets, portSnap, sideFraction } from "../../core/blocks/align.ts";
 import type { Id } from "../../core/model/types.ts";
 import { flowPartAt } from "../../core/docs/docfields.ts";
 import type { Gesture } from "./gesture.ts";
@@ -50,7 +50,7 @@ export function portMoveMove(ix: Interaction, g: PortMove, clientX: number, clie
   if (v === g.v && side === (g.side ?? pt.side)) return;
   g.v = v;
   g.side = side;
-  const tmp = { ...o, props: { ...o.props, ports: blockProps(o).ports.map(p => (p.id === pt.id ? { ...p, side, at: v } : p)) } };
+  const tmp = { ...o, props: { ...o.props, ports: blockProps(o).ports.map(p => (p.id === pt.id ? { ...p, side, t: sideFraction(o, side, v) } : p)) } };
   ix.ctx.workspace.preview(tmp);
   ix.previewWires(new Map([[o.id, tmp]]));
   ix.draw();
@@ -61,9 +61,17 @@ export function portMoveUp(ix: Interaction, g: PortMove): void {
   if (v !== null) {
     ix.ctx.edit(d => {
       const t = d.objects[g.id]!;
-      t.props = { ...t.props, ports: blockProps(t).ports.map(p => (p.id === g.port ? { ...p, at: v, ...(side ? { side } : {}) } : p)) };
+      t.props = { ...t.props, ports: blockProps(t).ports.map(p => (p.id === g.port ? { ...p, t: sideFraction(t, side ?? p.side, v), ...(side ? { side } : {}) } : p)) };
     });
     ix.ctx.flash("Port déplacé (clic droit sur le bloc ▸ « Répartir les ports automatiquement » pour revenir).");
   }
   ix.draw();
+}
+
+/** Bloc seul déplacé : il se cale pour que ses fils soient droits. `dx`, `dy` à zéro : axe bloqué (Maj). */
+export function portMagnet(ix: Interaction, g: Extract<Gesture, { kind: "move" }>, tol: number, locked: boolean, dx: number, dy: number): void {
+  if (g.ids.length !== 1) return;
+  const p = portSnap(ix.ctx.doc()!, g.ids[0]!, g.dx, g.dy, tol);
+  if (p.gy.length && !(locked && dy === 0)) { g.dy = p.dy; g.gy = p.gy; }
+  if (p.gx.length && !(locked && dx === 0)) { g.dx = p.dx; g.gx = p.gx; }
 }

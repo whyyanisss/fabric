@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elastic Search — maquette bassin</title>
+<style>
+:root{--fg:#17171a;--mut:#8b8b92;--line:#e9e9e7;--paper:#fdfdfc;--soft:#f0f0ee;--o1:#c63d22;--o3:#d6d5d1;--yel:#dfa927;--ink:#26262a;
+ --sans:"Inter","Geist","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;--mono:"Geist Mono","Cascadia Mono",Consolas,monospace}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:14px/1.5 var(--sans);color:var(--fg);overflow:hidden;background-color:var(--paper);
+ background-image:linear-gradient(#efefed 1px,transparent 1px),linear-gradient(90deg,#efefed 1px,transparent 1px);background-size:13px 13px}
+#pond{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:.55}
+button,input,select,textarea{font:inherit;color:inherit}
+.poster{position:relative;height:100%;display:flex;flex-direction:column;padding:14px;gap:14px}
+.card,.top{background:rgba(252,252,251,.8);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:18px;box-shadow:0 8px 30px rgba(20,20,30,.05)}
+.top{flex:none;display:flex;align-items:center;gap:14px;padding:8px 10px 8px 20px}
+.top .tag{display:flex;gap:10px;align-items:baseline;white-space:nowrap;color:var(--mut);font-size:13px}
+.top .tag b{font-weight:500;font-size:19px;letter-spacing:-.02em;color:var(--fg)}
+.top .rule,.top .grow{flex:1}
+.end{display:flex;gap:6px;align-items:center}
+.btn{background:none;border:1px solid transparent;border-radius:99px;padding:5px 13px;cursor:pointer;white-space:nowrap;color:#55555c}
+.btn:hover{background:var(--soft);color:var(--fg)}
+.btn.p,.btn[aria-pressed=true]{background:var(--fg);color:#fff}
+.body{flex:1;min-height:0;display:grid;gap:14px}
+.card{min-height:0;display:flex;flex-direction:column}
+.card h3{margin:0;padding:14px 16px 4px;font:400 11px var(--mono);letter-spacing:.08em;color:var(--mut);text-transform:lowercase}
+.scroll{overflow:auto;scrollbar-width:none;min-height:0}
+.lbl{display:block;font:400 11px var(--mono);color:var(--mut);text-transform:lowercase;margin:2px 0 6px}
+kbd{font:400 11px var(--mono);color:var(--mut);border:1px solid var(--line);border-radius:6px;padding:0 6px}
+.foot{flex:none;display:flex;justify-content:space-between;gap:16px;padding:0 8px;font:400 11px var(--mono);color:var(--mut)}
+.foot .rule{display:none}
+.keys{display:flex;gap:14px;white-space:nowrap;overflow:hidden}
+.keys b{font-weight:400;color:var(--fg);margin-right:4px}
+
+.top .search{flex:1;max-width:560px;margin:0 auto;display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:99px;padding:6px 16px}
+.top .search b{display:none}.top .search input{flex:1;min-width:0;border:0;outline:0;background:none;font-size:15px;caret-color:var(--o1)}
+.top select{border:0;background:none;color:#55555c}
+.body{grid-template-columns:210px minmax(0,1fr) 330px}
+.panel .scroll{padding:6px 12px 14px}
+.check{display:flex;gap:8px;align-items:center;padding:4px 6px 10px;cursor:pointer}
+.check i{width:16px;height:16px;border:1px solid #c9c9c5;border-radius:5px;display:grid;place-items:center;font-style:normal;font-size:11px}
+details{margin-bottom:8px}
+summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;padding:4px 6px;font:400 11px var(--mono);color:var(--mut);text-transform:lowercase}
+.facet{display:flex;justify-content:space-between;width:100%;text-align:left;background:none;border:0;border-radius:9px;padding:4px 8px;cursor:pointer;font-size:13px}
+.facet em{font:400 11px var(--mono);color:var(--mut)}.facet:hover{background:var(--soft)}
+.facet[aria-pressed=true]{background:var(--fg);color:#fff}
+.main{display:flex;flex-direction:column;min-height:0;gap:8px}
+.active{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-left:8px}.active .lbl{margin:0;background:var(--paper)}
+.chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:1px 10px;font-size:12px;cursor:pointer}
+.stage{flex:1;min-height:0}
+.results{list-style:none;margin:0;padding:0;height:100%;overflow:auto;scrollbar-width:none;display:flex;flex-direction:column;gap:8px}
+.offer{display:grid;grid-template-columns:1fr auto;gap:0 12px;padding:12px 18px;cursor:pointer;background:rgba(255,255,255,.82);backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:16px}
+.offer h4{margin:0;font-weight:500;font-size:15px}
+.offer .co span,.offer .dt{color:var(--mut)}.offer .co{font-size:13px}.offer .dt{font:400 11px var(--mono);text-align:right}
+.offer .tags{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:6px}
+.tg{font:400 11px var(--mono);text-transform:lowercase;color:var(--mut)}
+.tg.new{color:var(--o1)}.tg.fu{color:#a87708}
+.score{display:flex;gap:2px;align-items:flex-end;justify-content:flex-end}
+.score i{width:7px;height:7px!important;background:var(--o3)}.score i.on{background:var(--st,var(--ink))}
+.offer[aria-selected=true]{border-color:var(--fg);box-shadow:0 10px 30px rgba(20,20,30,.1)}
+.detail .scroll{padding:8px 18px 16px;font-size:13px}
+.detail h2{margin:0 0 4px;font-weight:500;font-size:20px;letter-spacing:-.02em;line-height:1.25}
+.detail .meta{color:var(--mut);margin-bottom:14px}
+.steps{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:14px}.steps .btn{border-color:var(--line);padding:3px 11px;font-size:12px}.steps .btn[aria-pressed=true]{border-color:var(--fg)}
+.match{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}.detail p{margin:0 0 14px;line-height:1.6}
+.detail textarea{width:100%;min-height:64px;border:0;border-radius:12px;background:var(--soft);padding:10px;resize:none}
+.empty{padding:40px;text-align:center;color:var(--mut)}
+@media (max-width:1150px){.body{grid-template-columns:165px minmax(0,1fr) 250px;gap:10px}.top .end .btn:nth-child(n+3),.top .end select,.top .tag span{display:none}}
+</style>
+</head>
+<body>
+<canvas id="pond" aria-hidden="true"></canvas>
+<main class="poster">
+  <div class="top">
+    <div class="tag"><b>ELASTIC SEARCH</b> offres SESI</div>
+    <label class="search"><b>❯</b><input id="q" placeholder='fpga "linux embarqué" -senior   ( / )' spellcheck="false" autocomplete="off"><kbd>/</kbd></label>
+    <span class="grow"></span>
+    <div class="end"><select id="sort"><option>Adéquation</option><option>Pertinence</option><option>Plus récentes</option></select><button class="btn sm">★</button><button class="btn sm p">↻ Actualiser</button><button class="btn sm">Mon profil</button><button class="btn sm">+ Offre</button></div>
+  </div>
+
+  <div class="body">
+    <aside class="card panel"><h3>FILTRES</h3>
+      <div class="scroll" id="panel"></div>
+    </aside>
+
+    <section class="main">
+      <div class="active" id="active"></div>
+      <div class="stage "><ul class="results" id="results"></ul></div>
+    </section>
+
+    <aside class="card detail"><h3>DÉTAIL</h3><div class="scroll" id="detail"></div></aside>
+  </div>
+
+  <div class="foot"><span id="count"></span><div class="rule"></div>
+    <div class="keys"><span><b>/</b>chercher</span><span><b>↑↓</b>parcourir</span><span><b>i</b>intéressé</span><span><b>p</b>postulé</span><span><b>x</b>masquer</span><span><b>↵</b>ouvrir</span></div></div>
+</main>
+
+<script>
+const ST={"a-voir":"À voir",interesse:"Intéressé",postule:"Postulé",entretien:"Entretien",refuse:"Refusé"};
+const COL={"a-voir":"var(--ink)",interesse:"var(--yel)",postule:"var(--o1)",entretien:"#2e9e5b",refuse:"#8a8a8a"};
+const O=[
+ {t:"Stage — Conception FPGA temps réel",c:"Thales",l:"Gennevilliers (92)",d:"2026-12-17",k:"Stage",dom:"FPGA",s:"a-voir",n:true,sc:5,desc:"Développement VHDL d'un module de traitement radar sur FPGA Xilinx. Vérification par simulation, intégration sur carte."},
+ {t:"Ingénieur vérification ASIC junior",c:"STMicroelectronics",l:"Crolles (38)",d:"2026-12-15",k:"CDI",dom:"ASIC / microélectronique",s:"interesse",sc:4,desc:"Environnement UVM, SystemVerilog. Vous rejoignez l'équipe de vérification d'un SoC automobile."},
+ {t:"Stage — Firmware embarqué RISC-V",c:"SiFive",l:"Paris (75)",d:"2026-12-12",k:"Stage",dom:"Embarqué",s:"postule",fu:true,sc:4,desc:"Portage d'un RTOS sur cœur RISC-V, écriture de pilotes, tests sur carte d'évaluation."},
+ {t:"Ingénieur systèmes embarqués (0-2 ans)",c:"Safran Electronics",l:"Massy (91)",d:"2026-12-10",k:"CDI",dom:"Embarqué",s:"entretien",sc:3,desc:"Développement logiciel embarqué C/C++ sur calculateur de navigation inertielle."},
+ {t:"Stage — Traitement du signal, filtre de Kalman",c:"CNES",l:"Toulouse (31)",d:"2026-12-08",k:"Stage",dom:"Signal / télécom",s:"a-voir",n:true,sc:3,desc:"Étude et implémentation d'un filtre de Kalman étendu pour la navigation satellitaire."},
+ {t:"Ingénieur FPGA confirmé (5 ans)",c:"Airbus Defence",l:"Élancourt (78)",d:"2026-12-03",k:"CDI",dom:"FPGA",s:"refuse",sc:1,desc:"Poste senior : 5 ans d'expérience requis."},
+];
+const F={contrat:new Set(),dom:new Set(),suivi:new Set()};let sel=0,junior=true,view=[];
+const $=s=>document.querySelector(s);
+const fam=[["contrat","Contrat",o=>o.k],["dom","Domaine",o=>o.dom],["suivi","Suivi",o=>ST[o.s]]];
+function passes(o,except){
+  if(junior&&o.sc<2)return false;
+  const q=$("#q").value.toLowerCase().trim();
+  if(q&&!(o.t+" "+o.c+" "+o.desc).toLowerCase().split(/\s+/).length||q&&!q.split(/\s+/).filter(w=>!w.startsWith("-")).every(w=>(o.t+" "+o.c+" "+o.desc+" "+o.dom).toLowerCase().includes(w.replace(/"/g,""))))return false;
+  return fam.every(([id,,f])=>id===except||!F[id].size||F[id].has(f(o)));
+}
+function render(){
+  view=O.filter(o=>passes(o));
+  if(sel>=view.length)sel=Math.max(0,view.length-1);
+  $("#panel").innerHTML=`<label class="check" id="jr"><i>${junior?"✓":""}</i>Accessible junior</label>`+fam.map(([id,label,f])=>{
+    const vals=[...new Set(O.map(f))];
+    return `<details open><summary>${label.toUpperCase()}<span>${F[id].size||""}</span></summary>${vals.map(v=>{
+      const n=O.filter(o=>f(o)===v&&passes(o,id)).length;
+      return `<button class="facet" data-id="${id}" data-v="${v}" aria-pressed="${F[id].has(v)}">${v}<em>${n}</em></button>`}).join("")}</details>`}).join("");
+  const act=fam.flatMap(([id])=>[...F[id]].map(v=>`<span class="chip" data-id="${id}" data-v="${v}">${v} ✕</span>`));
+  $("#active").innerHTML=`<span class="lbl">${view.length} OFFRES</span>`+act.join("");
+  $("#results").innerHTML=view.map((o,i)=>`<li class="offer" role="option" data-i="${i}" aria-selected="${i===sel}" style="--st:${COL[o.s]}">
+    <h4>${o.t}</h4><span class="dt">${o.d.slice(8)}/${o.d.slice(5,7)}</span>
+    <span class="co">${o.c} <span>· ${o.l}</span></span><span class="score">${[1,2,3,4,5].map(k=>`<i class="${k<=o.sc?"on":""}" style="height:${5+k*3}px"></i>`).join("")}</span>
+    <span class="tags"><span class="tg">${o.k.toUpperCase()}</span><span class="tg">${o.dom.toUpperCase()}</span>${o.n?'<span class="tg new">NOUVEAU</span>':""}${o.fu?'<span class="tg fu">À RELANCER</span>':""}${o.s!=="a-voir"?`<span class="tg">${ST[o.s].toUpperCase()}</span>`:""}</span></li>`).join("")||'<li class="empty">AUCUNE OFFRE</li>';
+  $("#count").textContent=`${view.length} / ${O.length} offres`;
+  const o=view[sel];
+  $("#detail").innerHTML=o?`<h2>${o.t}</h2><div class="meta">${o.c} · ${o.l}<br>Publiée le ${o.d.split("-").reverse().join("/")}</div>
+    <span class="lbl">SUIVI</span><div class="steps">${Object.keys(ST).map(s=>`<button class="btn sm" data-s="${s}" aria-pressed="${o.s===s}">${ST[s]}</button>`).join("")}</div>
+    <span class="lbl">ADÉQUATION</span><div class="match">${["Master SESI","VHDL / FPGA","Junior"].map(x=>`<span class="tg">✓ ${x}</span>`).join("")}</div>
+    <span class="lbl">DESCRIPTION</span><p>${o.desc}</p>
+    <span class="lbl">NOTES</span><p><textarea placeholder="Contact, relance, remarques…"></textarea></p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p">Ouvrir l'annonce ↗</button><button class="btn">Copier un message</button></div>`:'<div class="empty">—</div>';
+}
+document.addEventListener("click",e=>{
+  const f=e.target.closest(".facet,.chip");
+  if(f){const s=F[f.dataset.id];s.has(f.dataset.v)?s.delete(f.dataset.v):s.add(f.dataset.v);sel=0;return render()}
+  if(e.target.closest("#jr")){junior=!junior;sel=0;return render()}
+  const c=e.target.closest(".offer");if(c){sel=+c.dataset.i;return render()}
+  const b=e.target.closest("[data-s]");if(b){view[sel].s=b.dataset.s;render()}
+});
+$("#q").oninput=()=>{sel=0;render()};
+addEventListener("keydown",e=>{
+  if(e.key==="/"&&document.activeElement!==$("#q")){e.preventDefault();$("#q").focus();return}
+  if(document.activeElement.tagName==="INPUT"||document.activeElement.tagName==="TEXTAREA")return;
+  if(e.key==="ArrowDown"){sel=Math.min(view.length-1,sel+1);render();e.preventDefault()}
+  if(e.key==="ArrowUp"){sel=Math.max(0,sel-1);render();e.preventDefault()}
+  const m={i:"interesse",p:"postule",x:"refuse"}[e.key];if(m&&view[sel]){view[sel].s=m;render()}
+});
+render();
+</script>
+<script>
+(()=>{
+/* ---------- Bassin : carpes dessinées en cases de caractères ---------- */
+const cv=document.getElementById("pond"),g=cv.getContext("2d"),S=13,still=matchMedia("(prefers-reduced-motion:reduce)").matches;
+let W,H;
+function size(){const r=devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*r;cv.height=H*r;g.setTransform(r,0,0,r,0,0)}
+const PAL={ink:["#26262a","#3a3a3f"],red:["#c63d22","#e05a38"],gold:["#c98f12","#dfa927"],pale:["#e4e3df","#d6d5d1"]};
+const koi=[["pale","red",.08,.8,-.6],["gold","gold",.9,.12,2.4]]
+  .map(([base,spot,x,y,a],i)=>({base,spot,fx:x,fy:y,x:null,y:null,a,v:.35+.08*i,p:i*2.1}));
+const hash=(i,j)=>{const n=Math.sin(i*127.1+j*311.7)*43758.5453;return n-Math.floor(n)};
+const CH="ZzX%#*+:;xo";
+function step(k,t){
+  k.a+=Math.sin(t*.00035+k.p*3)*.004;
+  const cx=W/2,cy=H*.52,busy=false;
+  const dx=(k.x-cx)/(busy?520:380),dy=(k.y-cy)/(busy?330:190),d=Math.hypot(dx,dy);
+  let want=null,force=0;
+  if(d<1){want=Math.atan2(dy,dx||.01);force=busy?.06:.012}
+  if(k.x<110||k.x>W-110||k.y<80||k.y>H-80){want=Math.atan2(H/2-k.y,W/2-k.x);force=.015}
+  if(want!==null)k.a+=Math.atan2(Math.sin(want-k.a),Math.cos(want-k.a))*force;
+  const v=k.v*(d<1&&busy?3.2:1);
+  k.x+=Math.cos(k.a)*v;k.y+=Math.sin(k.a)*v;
+}
+/* Cellules d'une carpe, dans son repère : u le long du corps (tête > 0), w en travers, ondulation vers la queue. */
+function fish(k,t,cells){
+  const L=95,c=Math.cos(k.a),s=Math.sin(k.a),R=L+55;
+  for(let i=Math.floor((k.x-R)/S);i<=(k.x+R)/S;i++)for(let j=Math.floor((k.y-R)/S);j<=(k.y+R)/S;j++){
+    const px=i*S+S/2-k.x,py=j*S+S/2-k.y,u=px*c+py*s;
+    let w=-px*s+py*c;
+    const q=u/L; if(q<-1.45||q>1.05)continue;
+    w-=Math.sin(t*.004+k.p-q*2.6)*14*Math.max(0,.5-q);
+    const aw=Math.abs(w);
+    let kind=null;
+    if(q>-.85&&q<=1){const half=27*Math.sqrt(Math.max(0,1-((q-.15)/.95)**2));if(aw<half)kind="body"}
+    if(!kind&&q<-.7&&aw<6+(-.7-q)*48)kind="tail";
+    if(!kind&&q>.05&&q<.4&&aw<50-(.4-q)*20&&aw>18)kind="fin";
+    if(!kind)continue;
+    const a=Math.round(q*7),b=Math.round(w/11),patch=hash(a>>1,(b>>1)+k.p*9|0),r=hash(a,b+k.p*5|0);
+    let col=PAL[kind==="body"?(patch>.55?k.spot:k.base):"pale"][r>.5?1:0];
+    cells.set(i+","+j,[i,j,col,CH[(r*CH.length)|0],kind==="body"?1:.65]);
+  }
+}
+function frame(t){
+  g.clearRect(0,0,W,H);
+  g.font="10px Consolas,monospace";g.textAlign="center";g.textBaseline="middle";
+  const cells=new Map();
+  for(const k of koi){if(k.x===null){k.x=k.fx*W;k.y=k.fy*H}if(!still)step(k,t);fish(k,t,cells)}
+  for(const [i,j,col,ch,alpha] of cells.values()){
+    g.globalAlpha=alpha;g.fillStyle=col;g.fillRect(i*S+1,j*S+1,S-1,S-1);
+    g.fillStyle=col.startsWith("#e4")||col.startsWith("#d6")?"#7d7d82":"rgba(255,255,255,.75)";g.fillText(ch,i*S+S/2+.5,j*S+S/2+1);
+  }
+  g.globalAlpha=1;
+  if(!still)requestAnimationFrame(frame);
+}
+addEventListener("resize",()=>{size();if(still)frame(0)});
+size();frame(0);
+})();
+</script>
+</body>
+</html>

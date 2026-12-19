@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Page de garde — ciel en pixels</title>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:#1b1b1c; font-family:"Helvetica Neue","Segoe UI",Helvetica,Arial,sans-serif; padding:16px; }
+  nav { display:flex; gap:8px; justify-content:center; margin-bottom:14px; }
+  button { font:inherit; font-size:13px; background:#2a2a2c; color:#eee; border:0; border-radius:99px; padding:7px 14px; cursor:pointer; }
+  button:hover { background:#3a3a3d; }
+  #page { display:block; width:min(100%, calc((100vh - 80px) * 210 / 297)); margin:0 auto; background:#fdfdfb; }
+  #page text { fill:#111; font-weight:300; }
+  #page .hair { stroke:#111; stroke-width:.18; opacity:.28; }
+  #page .soft { fill:#55534f; }
+  @page { size:A4; margin:0; }
+  @media print {
+    body { padding:0; background:none; }
+    nav { display:none; }
+    #page { width:210mm; height:297mm; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  }
+</style>
+</head>
+<body>
+<nav>
+  <button id="seed">Autre ciel</button>
+  <button onclick="print()">Imprimer / PDF</button>
+</nav>
+
+<svg id="page" viewBox="0 0 210 297" xmlns="http://www.w3.org/2000/svg">
+  <!-- Grille : une colonne large pour le titre, une étroite à droite, trois en pied de page. -->
+  <g font-size="14.5" letter-spacing="-.25">
+    <text x="13" y="31" textLength="119" lengthAdjust="spacingAndGlyphs">UNITÉ DE CALCUL,</text>
+    <text x="13" y="48">MIPS32.</text>
+  </g>
+  <line class="hair" x1="140" y1="0" x2="140" y2="62"/>
+  <g font-size="3.2" transform="translate(148 21)">
+    <text textLength="49">RAPPORT &#160; D’ARCHITECTURE</text>
+    <text y="4.6" textLength="49">ET &#160; DE &#160; VÉRIFICATION</text>
+  </g>
+  <!-- Marque : un petit motif en pixels, rappel de la bande. -->
+  <path transform="translate(148 43) scale(1.1)" fill="#111" d="M0 0h1v1H0zM4 0h1v1H4zM8 0h1v1H8zM1 1h1v1H1zM3 1h1v1H3zM5 1h1v1H5zM7 1h1v1H7zM2 2h1v1H2zM6 2h1v1H6z"/>
+
+  <g id="sky"></g>
+
+  <line class="hair" x1="0" y1="252" x2="210" y2="252"/>
+  <line class="hair" x1="76" y1="252" x2="76" y2="297"/>
+  <line class="hair" x1="140" y1="252" x2="140" y2="297"/>
+  <g font-size="2.5" letter-spacing=".5">
+    <text class="soft" x="13" y="262">AUTEUR</text>
+    <text class="soft" x="84" y="262">FORMATION</text>
+    <text class="soft" x="148" y="262">DATE</text>
+  </g>
+  <g font-size="4.4">
+    <text x="13" y="274">Yanis</text>
+    <text x="84" y="274">Master SESI</text>
+    <text x="84" y="280">Sorbonne Université</text>
+    <text x="148" y="274">19 décembre</text>
+    <text x="148" y="280">2026</text>
+  </g>
+</svg>
+
+<script>
+// Ciel en pixels : des coups de pinceau en diagonale, un soleil, un bord inférieur déchiqueté.
+const NS = "http://www.w3.org/2000/svg", CELL = 1.4, TOP = 62, BOTTOM = 188;
+const BLUE = "#4667d2", NAVY = "#2b2f45", YELLOW = "#f7c63c", RED = "#e2543b", CREAM = "#fbe86a";
+const SUN = [158, 98];
+
+function draw(seed) {
+  let s = seed;
+  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const hash = (x, y, k) => { const v = Math.sin(x * 127.1 + y * 311.7 + k * 74.7 + seed) * 43758.5453; return v - Math.floor(v); };
+  const noise = (x, y, k) => {
+    const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, f = t => t * t * (3 - 2 * t);
+    const a = hash(i, j, k) + (hash(i + 1, j, k) - hash(i, j, k)) * f(u), b = hash(i, j + 1, k) + (hash(i + 1, j + 1, k) - hash(i, j + 1, k)) * f(u);
+    return a + (b - a) * f(v);
+  };
+
+  const rects = [];
+  for (let i = 0; i * CELL < 210; i++) for (let j = 0; TOP + j * CELL < BOTTOM; j++) {
+    const x = i * CELL, y = TOP + j * CELL;
+    // u suit le coup de pinceau (montant vers la droite), v le traverse.
+    const u = x * .83 - y * .56, v = x * .56 + y * .83;
+    const brush = k => noise(u / 17, v / 3.6, k) * .7 + noise(u / 5, v / 1.8, k + 1) * .3;
+    const edge = BOTTOM - 22 + noise(x / 9, 0, 7) * 17 + noise(x / 2.6, y / 9, 8) * 9;
+    if (y > edge || (y > edge - 6 && rnd() < .12)) continue;
+    if (y < TOP + noise(x / 6, 0, 9) * 7 - 1) continue;
+
+    // Lueur chaude : une bande en diagonale dans la moitié gauche.
+    const warm = Math.max(0, 1 - Math.hypot((x - 70) / 75, (y - 150) / 46));
+    const night = Math.max(0, 1 - Math.hypot((x - 205) / 70, (y - 175) / 60), 1 - Math.hypot((x - 10) / 62, (y - 68) / 48));
+    let color = BLUE;
+    if (brush(1) + night * .42 > .71) color = NAVY;
+    if (brush(3) + warm * .5 > .7) color = YELLOW;
+    if (color === YELLOW && brush(5) + warm * .34 > .86) color = RED;
+
+    const d = Math.hypot(x - SUN[0], y - SUN[1]) + (noise(x / 3, y / 3, 11) - .5) * 4;
+    if (d < 8) color = RED; else if (d < 10.5) color = CREAM; else if (d < 14) color = rnd() < .8 ? YELLOW : BLUE;
+
+    const r = document.createElementNS(NS, "rect");
+    r.setAttribute("x", x.toFixed(2)); r.setAttribute("y", y.toFixed(2));
+    r.setAttribute("width", CELL - .16); r.setAttribute("height", CELL - .16);
+    r.setAttribute("fill", color);
+    rects.push(r);
+  }
+  document.getElementById("sky").replaceChildren(...rects);
+}
+
+let seed = 12;
+draw(seed);
+document.getElementById("seed").onclick = () => draw(seed += 31);
+</script>
+</body>
+</html>

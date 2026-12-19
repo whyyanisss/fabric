@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Page de garde — fleurs en pixels</title>
+<style>
+  :root { --bg:#4a4a4a; --ink:#ece6da; --soft:#bdb8ae; --p0:#fbe3f6; --p1:#f6cdef; --p2:#eeb6e8; --p3:#e595df; }
+  body.clair { --bg:#f3efe6; --ink:#252422; --soft:#6d6a63; --p0:#f3bfe8; --p1:#eaa3df; --p2:#df86d4; --p3:#c964c2; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:#1b1b1c; font-family:"Helvetica Neue",Helvetica,Arial,sans-serif; padding:16px; }
+  nav { display:flex; gap:8px; justify-content:center; margin-bottom:14px; }
+  button { font:inherit; font-size:13px; background:#2a2a2c; color:#eee; border:0; border-radius:99px; padding:7px 14px; cursor:pointer; }
+  button:hover { background:#3a3a3d; }
+  /* La page est dessinée en millimètres : 210 x 297 unités de viewBox. */
+  #page { display:block; width:min(100%, calc((100vh - 80px) * 210 / 297)); margin:0 auto; background:var(--bg); }
+  #page text { fill:var(--ink); }
+  #page .soft { fill:var(--soft); }
+  #page .rule { fill:var(--ink); }
+  #page [contenteditable] { outline:none; }
+  @page { size:A4; margin:0; }
+  @media print {
+    body { padding:0; background:none; }
+    nav { display:none; }
+    #page { width:210mm; height:297mm; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  }
+</style>
+</head>
+<body>
+<nav>
+  <button id="seed">Autre bouquet</button>
+  <button id="theme">Papier clair</button>
+  <button onclick="print()">Imprimer / PDF</button>
+</nav>
+
+<svg id="page" viewBox="0 0 210 297" xmlns="http://www.w3.org/2000/svg">
+  <filter id="grain" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="3" seed="4"/>
+    <feColorMatrix values="0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 .22 0"/>
+  </filter>
+  <rect width="210" height="297" filter="url(#grain)"/>
+  <g id="flowers" shape-rendering="crispEdges"></g>
+
+  <g font-size="3.5">
+    <text x="14" y="20" font-size="12" font-weight="500" letter-spacing="-.2">Unité de calcul MIPS32</text>
+    <text x="14" y="28" font-size="4.6" class="soft">Rapport de projet — architecture et vérification</text>
+
+    <rect class="rule" x="14" y="44" width="8" height=".7"/>
+    <g transform="translate(0 52)">
+      <text x="14">A1</text><text x="26">Contexte et objectifs</text><text x="142" text-anchor="end">3</text>
+      <text x="14" y="6">A2</text><text x="26" y="6">Cahier des charges</text><text x="142" y="6" text-anchor="end">5</text>
+    </g>
+    <rect class="rule" x="14" y="68" width="8" height=".7"/>
+    <g transform="translate(0 76)">
+      <text x="14">B1</text><text x="26">Chemin de données</text><text x="142" y="0" text-anchor="end">8</text>
+      <text x="14" y="6">B2</text><text x="26" y="6">Pipeline à cinq étages</text><text x="142" y="6" text-anchor="end">12</text>
+      <text x="14" y="12">B3</text><text x="26" y="12">Gestion des aléas</text><text x="142" y="12" text-anchor="end">17</text>
+    </g>
+    <rect class="rule" x="14" y="98" width="8" height=".7"/>
+    <g transform="translate(0 106)">
+      <text x="14">C1</text><text x="26">Bancs de test</text><text x="142" text-anchor="end">21</text>
+      <text x="14" y="6">C2</text><text x="26" y="6">Résultats de synthèse</text><text x="142" y="6" text-anchor="end">25</text>
+    </g>
+
+    <g font-size="2.9" transform="translate(14 262)">
+      <text>Yanis</text>
+      <text y="4.4">Master SESI — Sorbonne Université</text>
+      <text y="8.8">Année 2026 – 2027</text>
+      <text y="13.2" class="soft">Version 1 · 19 décembre 2026</text>
+    </g>
+  </g>
+</svg>
+
+<script>
+// Motif en pixels : un rameau ramifié (bleu), puis de grosses masses de fleurs qui le recouvrent en partie.
+const NS = "http://www.w3.org/2000/svg", CELL = 2.2;
+const PINK = ["var(--p0)", "var(--p1)", "var(--p2)", "var(--p3)"], BLUE = "#3b93d6";
+
+// Branches (mm) : [épaisseur en cases, points].
+const BRANCHES = [
+  [2, [[216,286],[188,270],[178,248],[182,224],[170,204],[176,184],[166,166]]],
+  [2, [[188,270],[160,262],[142,264],[124,252],[108,256],[96,250]]],
+  [2, [[182,224],[160,228],[142,214],[140,196],[122,188],[104,190]]],
+  [2, [[170,204],[192,196],[198,176],[214,168]]],
+  [2, [[176,184],[152,180],[146,164],[152,148]]],
+  [2, [[160,262],[152,280],[126,284],[118,298]]]
+];
+// Masses de fleurs : suite de lobes [x, y, rayon].
+const MASSES = [
+  [[150,148,13],[164,141,10],[140,156,9],[167,155,9]],
+  [[196,166,14],[210,157,11],[203,180,10],[186,160,8]],
+  [[104,187,14],[90,194,11],[117,178,10],[118,196,9]],
+  [[196,230,15],[208,218,12],[199,246,11],[212,240,12]],
+  [[150,237,11],[138,243,9],[160,246,8]],
+  [[98,250,13],[86,257,9],[111,261,11],[108,240,8]],
+  [[134,281,16],[118,289,11],[152,289,13],[141,265,9]],
+  [[194,284,17],[210,272,13],[178,293,13]]
+];
+
+function draw(seed) {
+  let s = seed;
+  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const jit = a => (rnd() - .5) * a;
+  // Bruit lisse : les teintes et les bords varient par zones, pas case par case.
+  const hash = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7 + seed) * 43758.5453; return v - Math.floor(v); };
+  const noise = (x, y) => {
+    const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, f = t => t * t * (3 - 2 * t);
+    const a = hash(i, j) + (hash(i + 1, j) - hash(i, j)) * f(u), b = hash(i, j + 1) + (hash(i + 1, j + 1) - hash(i, j + 1)) * f(u);
+    return a + (b - a) * f(v);
+  };
+  const cells = new Map();
+  const put = (i, j, c) => cells.set(i + "," + j, c);
+
+  // Trait brisé : on déplace les milieux, puis on remplit un carré de `w` cases le long du tracé.
+  const stroke = (a, b, w, depth) => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (depth && len > 6) {
+      const m = [(a[0] + b[0]) / 2 + jit(len * .34), (a[1] + b[1]) / 2 + jit(len * .34)];
+      stroke(a, m, w, depth - 1); stroke(m, b, w, depth - 1);
+      if (rnd() < (w > 1 ? .75 : 0)) {
+        const g = rnd() * 6.283, l = 8 + rnd() * 13;
+        stroke(m, [m[0] + Math.cos(g) * l, m[1] + Math.sin(g) * l], 1, 2);
+      }
+      return;
+    }
+    for (let t = 0, n = Math.ceil(len / CELL * 2); t <= n; t++) {
+      const i = Math.round((a[0] + (b[0] - a[0]) * t / n) / CELL), j = Math.round((a[1] + (b[1] - a[1]) * t / n) / CELL);
+      for (let di = 0; di < w; di++) for (let dj = 0; dj < w; dj++)
+        if (w < 3 || (di + dj > 0 && di + dj < 2 * w - 2) || rnd() < .4) put(i + di, j + dj, BLUE);
+      if (rnd() < .035) put(i + Math.round(jit(7)), j + Math.round(jit(7)), rnd() < .45 ? BLUE : PINK[3]);
+    }
+  };
+  for (const [w, pts] of BRANCHES) for (let k = 0; k + 1 < pts.length; k++) stroke(pts[k], pts[k + 1], w, 3);
+
+  for (const mass of MASSES) {
+    const lobes = mass.map(([x, y, r]) => [x + jit(5), y + jit(5), r * (1 + jit(.18))]);
+    const xs = lobes.flatMap(l => [l[0] - l[2] - 5, l[0] + l[2] + 5]), ys = lobes.flatMap(l => [l[1] - l[2] - 5, l[1] + l[2] + 5]);
+    for (let i = Math.floor(Math.min(...xs) / CELL); i <= Math.max(...xs) / CELL; i++)
+      for (let j = Math.floor(Math.min(...ys) / CELL); j <= Math.max(...ys) / CELL; j++) {
+        const x = i * CELL, y = j * CELL;
+        // Profondeur dans la masse (mm), bosselée par le bruit : le contour devient celui de pétales froissés.
+        const deep = Math.max(...lobes.map(([a, b, r]) => r - Math.hypot(x - a, y - b)))
+          + (noise(x / 7, y / 7) - .5) * 11 + (noise(x / 3, y / 3) - .5) * 4;
+        if (deep < 0) { if (deep > -3 && rnd() < .06) put(i, j, PINK[3]); continue; }
+        // Petits trous à travers la masse.
+        if (noise(x / 5 + 40, y / 5) > .8 && deep < 9) continue;
+        const shade = noise(x / 9 + 9, y / 9 + 9) + (noise(x / 3.5, y / 3.5 + 20) - .5) * .5 + jit(.16);
+        put(i, j, PINK[deep < 2 && rnd() < .55 ? 2 : shade < .36 ? 0 : shade < .52 ? 1 : shade < .7 ? 2 : 3]);
+      }
+  }
+
+  const g = document.getElementById("flowers");
+  g.replaceChildren(...[...cells].map(([key, color]) => {
+    const [i, j] = key.split(",").map(Number), r = document.createElementNS(NS, "rect");
+    r.setAttribute("x", (i * CELL).toFixed(2)); r.setAttribute("y", (j * CELL).toFixed(2));
+    r.setAttribute("width", CELL + .04); r.setAttribute("height", CELL + .04);
+    r.style.fill = color;
+    return r;
+  }).filter(r => r.x.baseVal.value < 210 && r.y.baseVal.value < 297));
+}
+
+let seed = 2021;
+draw(seed);
+document.getElementById("seed").onclick = () => draw(seed += 97);
+document.getElementById("theme").onclick = e => {
+  e.target.textContent = document.body.classList.toggle("clair") ? "Papier sombre" : "Papier clair";
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Pages de garde — planche</title>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:#1b1b1c; color:#ddd; font:300 13px "Segoe UI",Helvetica,Arial,sans-serif; padding:18px; }
+  main { display:grid; grid-template-columns:repeat(4,1fr); gap:18px; max-width:1500px; margin:0 auto; }
+  figure { cursor:zoom-in; }
+  canvas { display:block; width:100%; aspect-ratio:210/297; }
+  figcaption { padding-top:6px; color:#999; }
+  body.one main { display:block; }
+  body.one figure { display:none; }
+  body.one figure.on { display:block; width:min(100%, calc((100vh - 70px) * 210 / 297)); margin:0 auto; cursor:zoom-out; }
+  @page { size:A4; margin:0; }
+  @media print {
+    body { padding:0; background:none; }
+    figcaption, figure { display:none; }
+    figure.on { display:block; width:210mm !important; }
+    canvas { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  }
+</style>
+</head>
+<body>
+<main></main>
+<script>
+const K = 8; // pixels de canevas par millimètre
+const W = 210, H = 297, FONT = '"Segoe UI","Helvetica Neue",Arial,sans-serif';
+const BLUE = "#4667d2", NAVY = "#2b2f45", YELLOW = "#f7c63c", RED = "#e2543b", CREAM = "#fbe86a", PAPER = "#f6f3ec", INK = "#141414";
+
+const hash = (x, y, k) => { const v = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
+const noise = (x, y, k) => {
+  const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, f = t => t * t * (3 - 2 * t);
+  const a = hash(i, j, k) + (hash(i + 1, j, k) - hash(i, j, k)) * f(u), b = hash(i, j + 1, k) + (hash(i + 1, j + 1, k) - hash(i, j + 1, k)) * f(u);
+  return a + (b - a) * f(v);
+};
+// Coup de pinceau en diagonale : allongé selon u, serré selon v.
+const brush = (x, y, k) => {
+  const u = x * .83 - y * .56, v = x * .56 + y * .83;
+  return noise(u / 17, v / 3.6, k) * .7 + noise(u / 5, v / 1.8, k + 1) * .3;
+};
+const sky = (x, y, k = 1) => brush(x, y, k + 4) > .66 ? YELLOW : brush(x, y, k) > .66 ? NAVY : BLUE;
+
+// Peint des cases carrées : `color(x, y)` rend une couleur, ou rien pour laisser le papier.
+function cells(g, size, color, x0 = 0, y0 = 0, x1 = W, y1 = H) {
+  for (let x = x0; x < x1; x += size) for (let y = y0; y < y1; y += size) {
+    const c = color(x, y);
+    if (c) { g.fillStyle = c; g.fillRect(x, y, size - size * .11, size - size * .11); }
+  }
+}
+function text(g, str, x, y, size, o = {}) {
+  g.save();
+  g.translate(x, y); g.rotate(o.angle || 0);
+  g.font = `${o.weight || 300} ${size}px ${FONT}`;
+  g.letterSpacing = (o.track || 0) + "px";
+  g.textAlign = o.align || "left";
+  g.fillStyle = o.color || INK;
+  g.fillText(str, 0, 0);
+  g.restore();
+}
+const fill = (g, c, x = 0, y = 0, w = W, h = H) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const SIGN = "Yanis — Master SESI, Sorbonne Université — 2026";
+
+const COVERS = [
+  ["1 · Colonne", g => {
+    fill(g, PAPER);
+    cells(g, 1.6, (x, y) => x < 132 + noise(0, y / 9, 3) * 14 + noise(x / 4, y / 3, 4) * 9 ? (Math.hypot(x - 60, y - 66) < 17 ? RED : sky(x, y)) : null, 0, 0, 160);
+    text(g, "Unité de calcul", 180, 284, 17, { angle: -Math.PI / 2 });
+    text(g, "MIPS32", 197, 284, 17, { angle: -Math.PI / 2 });
+    text(g, "YANIS · 2026", 197, 16, 3, { align: "right", track: 1 });
+  }],
+  ["2 · Fenêtre", g => {
+    fill(g, PAPER);
+    cells(g, 1.8, (x, y) => brush(x, y, 9) + Math.max(0, 1 - Math.hypot(x - 40, y - 250) / 120) * .4 > .74 ? RED : sky(x, y, 8));
+    fill(g, PAPER, 21.6, 45, 118.8, 86.4);
+    text(g, "Unité de", 30, 70, 17);
+    text(g, "calcul", 30, 90, 17);
+    text(g, "MIPS32", 30, 110, 17, { color: BLUE });
+    text(g, "YANIS — MASTER SESI — 2026", 30, 123, 3, { track: .8 });
+  }],
+  ["3 · Chiffre", g => {
+    fill(g, PAPER);
+    // La peinture n'apparaît qu'à l'intérieur du grand « 32 ».
+    const o = document.createElement("canvas"); o.width = W * K; o.height = H * K;
+    const p = o.getContext("2d"); p.scale(K, K);
+    text(p, "32", 101, 212, 188, { align: "center", weight: 400, track: -9 });
+    p.globalCompositeOperation = "source-in";
+    fill(p, BLUE);
+    p.globalCompositeOperation = "source-atop";
+    cells(p, 1.4, (x, y) => brush(x, y, 15) > .62 ? RED : brush(x, y, 19) > .5 ? YELLOW : brush(x, y, 23) > .64 ? NAVY : BLUE, 0, 60, W, 220);
+    g.drawImage(o, 0, 0, W, H);
+    text(g, "Unité de calcul MIPS", 16, 32, 11);
+    g.fillStyle = INK; g.fillRect(16, 250, 178, .2);
+    text(g, "Yanis", 16, 262, 4.4);
+    text(g, "Master SESI, Sorbonne Université", 105, 262, 4.4, { align: "center" });
+    text(g, "2026", 194, 262, 4.4, { align: "right" });
+  }],
+  ["4 · Pipeline", g => {
+    fill(g, "#101012");
+    // Cinq étages en escalier, un par cycle : le chronogramme du pipeline.
+    const colors = [BLUE, "#7b8fe0", YELLOW, "#ef8a3c", RED];
+    for (let row = 0; row < 7; row++) colors.forEach((c, s) => {
+      const x0 = 14 + (row + s) * 16.5, y0 = 78 + row * 25;
+      cells(g, 1.5, (x, y) => x < W - 6 && noise(x / 2.5, y / 2.5, 31 + row) < 1.02 - row * .085 ? c : null, x0, y0, x0 + 15, y0 + 21);
+      if (row === 0) text(g, ["IFC", "DEC", "EXE", "MEM", "WBK"][s], x0, y0 - 4, 3.6, { color: PAPER, track: .6 });
+    });
+    text(g, "Unité de calcul MIPS32", 14, 34, 14.5, { color: PAPER });
+    text(g, SIGN, 14, 281, 3.4, { color: "#8d8b86" });
+  }],
+  ["5 · Marée", g => {
+    fill(g, PAPER);
+    // Les pixels se raréfient vers le haut.
+    cells(g, 2, (x, y) => {
+      const d = (y - 95) / 150 + (noise(x / 16, y / 16, 41) - .5) * .9;
+      return d > hash(x, y, 42) ? (Math.hypot(x - 150, y - 222) < 19 ? RED : sky(x, y, 40)) : null;
+    }, 0, 70);
+    text(g, "Unité de calcul", 105, 44, 15, { align: "center" });
+    text(g, "MIPS32", 105, 61, 15, { align: "center" });
+    fill(g, PAPER, 0, 283, W, 14);
+    text(g, SIGN.toUpperCase(), 105, 291, 2.7, { align: "center", track: .9 });
+  }],
+  ["6 · Disque", g => {
+    fill(g, NAVY);
+    const rings = [RED, "#ef8a3c", YELLOW, CREAM, BLUE];
+    cells(g, 1.7, (x, y) => {
+      const d = Math.hypot(x - 105, y - 118) + (brush(x, y, 51) - .5) * 34;
+      if (d < 88) return rings[Math.min(4, Math.floor(d / 17.6))];
+      return hash(x, y, 52) > .985 ? PAPER : null;
+    });
+    text(g, "MIPS32", 105, 253, 30, { align: "center", color: PAPER, track: 3 });
+    text(g, "Unité de calcul", 105, 267, 6, { align: "center", color: PAPER, track: 2 });
+    text(g, "Yanis · Master SESI · 2026", 105, 287, 3.2, { align: "center", color: "#9a9db0" });
+  }],
+  ["7 · Modules", g => {
+    fill(g, PAPER);
+    // Grille suisse de carrés de 35 mm ; la même peinture passe de l'un à l'autre.
+    const map = ["..ab..", "a...b.", "bb.a.r", ".abbb.", "a..r.a"];
+    map.forEach((line, j) => [...line].forEach((m, i) => {
+      if (m === ".") return;
+      const x0 = i * 35, y0 = 100 + j * 35;
+      cells(g, 1.75, (x, y) => m === "r" ? (brush(x, y, 61) > .6 ? YELLOW : RED) : sky(x, y, m === "a" ? 62 : 70), x0, y0, x0 + 35, y0 + 35);
+    }));
+    text(g, "Unité de calcul", 12, 30, 19);
+    text(g, "MIPS32", 12, 52, 19);
+    text(g, "Yanis", 198, 72, 4.4, { align: "right" });
+    text(g, "Master SESI · 2026", 198, 79, 4.4, { align: "right" });
+  }],
+  ["8 · Fil", g => {
+    fill(g, PAPER);
+    // Un seul ruban de peinture qui traverse la page.
+    cells(g, 1.5, (x, y) => {
+      const mid = 160 + Math.sin(x / 34 + .6) * 52 - x * .18;
+      const half = 13 + noise(x / 26, 0, 81) * 22;
+      const d = Math.abs(y - mid) + (brush(x, y, 82) - .5) * 30;
+      if (d < half) return brush(x, y, 84) > .64 ? RED : brush(x, y, 86) > .52 ? YELLOW : brush(x, y, 88) > .65 ? NAVY : BLUE;
+      return null;
+    });
+    text(g, "Unité de", 16, 35, 13);
+    text(g, "calcul MIPS32", 16, 50, 13);
+    text(g, "Yanis", 194, 262, 4.4, { align: "right" });
+    text(g, "Master SESI, Sorbonne Université", 194, 269, 4.4, { align: "right" });
+    text(g, "2026", 194, 276, 4.4, { align: "right" });
+  }]
+];
+
+const main = document.querySelector("main");
+for (const [name, paint] of COVERS) {
+  const fig = document.createElement("figure"), c = document.createElement("canvas"), cap = document.createElement("figcaption");
+  c.width = W * K; c.height = H * K; cap.textContent = name;
+  fig.append(c, cap); main.append(fig);
+  const g = c.getContext("2d"); g.scale(K, K);
+  paint(g);
+  fig.onclick = () => { fig.classList.toggle("on"); document.body.classList.toggle("one", fig.classList.contains("on")); };
+}
+</script>
+</body>
+</html>

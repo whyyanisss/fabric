@@ -645,3 +645,13 @@ body.alt-held.over-port #ws svg.page{cursor:move}
 body.nopanel #rsz-lw,body.noprops #rsz-rw{display:none}
 /* Les vignettes suivent la largeur du panneau. */
 #panel .pthumb svg{width:calc(var(--lw,var(--lw-user,196px)) - 46px);height:auto}
+
+/* Choix d'une page de garde. */
+dialog.covers{margin:auto;width:min(760px,92vw);max-height:92vh;padding:16px;background:var(--surface);color:var(--fg);border:1px solid var(--line2);border-radius:var(--r-l);box-shadow:var(--shadow)}
+dialog.covers::backdrop{background:rgba(0,0,0,.45)}
+dialog.covers header{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+dialog.covers header b{margin-right:auto;font-weight:600}
+dialog.covers .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+dialog.covers .grid button{display:block;padding:0;border:0;background:none;text-align:left;color:var(--mut)}
+dialog.covers .grid svg{display:block;width:100%;aspect-ratio:210/297;background:#fff;margin-bottom:4px}
+dialog.covers .grid button:hover svg,dialog.covers .grid button:focus-visible svg{outline:2px solid var(--sel);outline-offset:2px}

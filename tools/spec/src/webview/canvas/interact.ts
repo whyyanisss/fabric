@@ -1,6 +1,6 @@
 import { cycleAt, cyclesOf, timingProps } from "../../core/timing/timing.ts";
 import { bitfieldDown, bitfieldHandle, bitfieldMove, bitfieldUp } from "./bitfieldGestures.ts";
-import { flowDown, portMoveDown, portMoveMove, portMoveUp } from "./portGestures.ts";
+import { flowDown, portMagnet, portMoveDown, portMoveMove, portMoveUp } from "./portGestures.ts";
 import { bitfieldProps, layoutBitfield, sizeBitfield } from "../../core/bitfield/bitfield.ts";
 import type { Id, SpecObject } from "../../core/model/types.ts";
 import {
@@ -432,6 +432,7 @@ export class Interaction {
       g.dx = r.dx; g.dy = r.dy; g.gx = r.gx; g.gy = r.gy;
       // Position d'arrivée en millimètres entiers (Alt : libre).
       if (!e.altKey && !g.target) { g.dx = Math.round(g.start.x + g.dx) - g.start.x; g.dy = Math.round(g.start.y + g.dy) - g.start.y; }
+      if (!e.altKey && !g.target) portMagnet(this, g, SNAP_PX / k, e.shiftKey, dx, dy);
       W.dragTo(g.dx, g.dy);
       // Les fils reliés aux objets déplacés les suivent en direct.
       if (this.wires.length && !g.copy && !g.target) {
@@ -590,7 +591,7 @@ export class Interaction {
         this.ctx.edit(d => { copies = duplicateObjects(d, ids, dx, dy); });
         this.select(copies);
       } else if (dx !== 0 || dy !== 0) {
-        this.ctx.edit(d => { moveObjects(d, ids, dx, dy); this.ctx.afterMove(d, ids); });
+        this.ctx.edit(d => moveObjects(d, ids, dx, dy));
       }
       this.draw();
       return;
@@ -688,7 +689,7 @@ export class Interaction {
     this.ctx.edit(d => {
       const c = from.kind === "state" && to.kind === "state" ? createTransition(d, id, g.pageId, from.obj!, to.obj!) : createConnectorFor(d, id, g.pageId, from, to);
       d.objects[id] = this.ctx.withDefaults(c);
-      d.pages.find(p => p.id === g.pageId)!.order.push(id); this.ctx.afterWire(d, id);
+      d.pages.find(p => p.id === g.pageId)!.order.push(id); 
     });
     this.select([id]);
     if (from.kind === "state" && to.kind === "state") this.ctx.flash(loop ? "Boucle créée." : "Transition créée.");

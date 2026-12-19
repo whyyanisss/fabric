@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fabric — maquette affiche vintage</title>
+<style>
+:root{--paper:#fbe2bd;--o1:#e8570f;--o2:#f08a4b;--o3:#f4a971;--ink:#17110e;--cream:#fff1c9;--yel:#f7d777;
+  --head:"Arial Black","Impact","Segoe UI Black",sans-serif;--body:"Segoe UI","Helvetica Neue",Arial,sans-serif}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:#d9b98e;display:grid;place-items:center;font-family:var(--body);color:var(--ink)}
+.poster{position:relative;width:min(1000px,96vw,calc(96vh*1.28));aspect-ratio:1.28;background:var(--paper);overflow:hidden;
+  box-shadow:0 20px 60px rgba(60,25,5,.35);display:flex;flex-direction:column;padding:0 4.5% 3%}
+/* Grain papier */
+.poster::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:9;opacity:.22;mix-blend-mode:multiply;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .15 0 0 0 0 .05 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E")}
+
+/* Bandeau haut */
+.top{display:flex;align-items:center;gap:3%;height:9%;margin:0 -5.2% 0 -4.5%;font-weight:600;font-size:clamp(11px,1.5vw,16px)}
+.top .tag{background:var(--o2);height:100%;display:flex;align-items:center;padding:0 3% 0 4.5%;min-width:34%;position:relative}
+.top .tag::after{content:"";position:absolute;right:-44px;top:0;bottom:0;width:90px;transform:skewX(-24deg);
+  background:linear-gradient(90deg,var(--o2) 0 38%,transparent 38% 52%,var(--o2) 52% 78%,transparent 78% 90%,var(--o2) 90%);z-index:-1}
+.top .rule{flex:1;height:5px;background:var(--o2);margin-left:70px}
+.top .no{padding-right:5.2%}
+
+/* Titre extrudé */
+h1{margin:1.2% 0 0;text-align:center;font:400 clamp(44px,9.4vw,112px)/1 var(--head);color:var(--o1);letter-spacing:.02em;position:relative;z-index:3;
+  text-shadow:1px 1px 0 var(--ink),2px 2px 0 var(--ink),3px 3px 0 var(--ink),4px 4px 0 var(--ink),5px 5px 0 var(--ink),6px 6px 0 var(--ink),7px 7px 0 var(--ink),8px 8px 0 var(--ink),9px 9px 0 var(--ink),10px 10px 0 var(--ink)}
+h1 small{font:900 .3em/1 var(--head);color:var(--ink);text-shadow:none;margin-left:.3em;letter-spacing:.1em}
+
+/* Panneau rayons */
+.panel{position:relative;flex:1;min-height:0;margin-top:-3.2%;display:grid;grid-template-columns:1.05fr 1fr;gap:2.5%;padding:5% 3% 3%;
+  background:repeating-conic-gradient(from -4deg at 62% 62%,var(--o1) 0 8deg,var(--o2) 8deg 16deg,var(--o3) 16deg 24deg,var(--o2) 24deg 32deg)}
+
+/* Colonne liste */
+.col{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative;z-index:2}
+.search{display:flex;align-items:center;gap:10px;background:var(--cream);border:3px solid var(--ink);padding:6px 12px;box-shadow:5px 5px 0 var(--ink);font-weight:700}
+.search b{color:var(--o1);font-family:var(--head)}
+.search input{flex:1;min-width:0;border:0;outline:0;background:none;font:700 clamp(12px,1.4vw,15px) var(--body);color:var(--ink)}
+.search input::placeholder{color:#a38468}
+.search kbd{font:900 10px var(--head);background:var(--ink);color:var(--cream);padding:3px 7px}
+.list{list-style:none;margin:3% 0 0;padding:0 6px 6px 0;overflow:auto;flex:1;min-height:0;scrollbar-width:none;display:flex;flex-direction:column;gap:7px}
+.grp{font:900 10px var(--head);letter-spacing:.2em;color:var(--ink);background:var(--yel);align-self:flex-start;padding:2px 8px;margin-top:4px;border:2px solid var(--ink)}
+.row{display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center;background:var(--paper);border:3px solid var(--ink);padding:5px 10px 5px 6px;cursor:pointer;
+  box-shadow:4px 4px 0 var(--ink);transition:transform .08s,box-shadow .08s}
+.row .ic{width:34px;height:34px;background:var(--ink);display:grid;place-items:center}
+.row .ic svg{width:20px;height:20px;fill:var(--cream)}
+.row .n{font:900 clamp(13px,1.6vw,17px) var(--head);letter-spacing:.04em}
+.row .d{display:block;font:500 11px var(--body);color:#6a4a32;letter-spacing:0;margin-top:1px;font-family:var(--body)}
+.row .r{font:900 11px var(--head);color:var(--o1)}
+.row.file .n{font:700 13px var(--body);letter-spacing:0}
+.row.file .r{color:#6a4a32;font:600 11px var(--body)}
+.row[aria-selected=true]{background:var(--cream);transform:translate(-4px,-4px);box-shadow:8px 8px 0 var(--ink)}
+.row[aria-selected=true] .ic{background:var(--o1)}
+.row[aria-selected=true]::before{content:"";position:absolute}
+.row[aria-selected=true] .r{background:var(--o1);color:var(--cream);padding:2px 8px}
+
+/* Illustration */
+.art{position:relative;display:grid;place-items:center;z-index:2;min-width:0}
+.art svg{width:100%;height:auto;max-height:100%;overflow:visible;filter:drop-shadow(0 0 0 #000)}
+.art .cap{position:absolute;bottom:2%;right:0;background:var(--ink);color:var(--cream);font:900 clamp(11px,1.4vw,15px) var(--head);letter-spacing:.14em;padding:5px 12px;transform:rotate(-2deg);box-shadow:4px 4px 0 var(--o1)}
+
+/* Pied */
+.foot{display:flex;align-items:center;gap:3%;margin-top:2.4%;font-weight:600;font-size:clamp(11px,1.4vw,15px);position:relative;z-index:3}
+.foot .rule{flex:1;height:5px;background:var(--o2)}
+.foot #info{white-space:nowrap}
+.keys{display:flex;gap:10px;font-size:10px;font-weight:700;margin-top:6px;color:#6a4a32}
+.keys b{background:var(--ink);color:var(--cream);padding:1px 6px;margin-right:3px;font-family:var(--head);font-size:9px}
+@media (max-width:700px){.panel{grid-template-columns:1fr}.art{display:none}}
+</style>
+</head>
+<body>
+<main class="poster">
+  <div class="top"><div class="tag">@fabric — lanceur</div><div class="rule"></div><div class="no">v1.0.3</div></div>
+
+  <h1>ファブリック<small>FABRIC</small></h1>
+
+  <section class="panel">
+    <div class="col">
+      <label class="search"><b>❯</b><input id="cmd" placeholder="Taper pour chercher" autocomplete="off" spellcheck="false"><kbd>↵</kbd></label>
+      <ul class="list" id="list" role="listbox"></ul>
+    </div>
+    <div class="art">
+      <svg id="art" viewBox="0 0 400 360"></svg>
+      <div class="cap" id="cap">SPEC</div>
+    </div>
+  </section>
+
+  <div class="foot"><span>Outil du jour</span><div class="rule"></div><span id="info">Schémas, tableaux, documents</span></div>
+  <div class="keys"><span><b>↑↓</b>choisir</span><span><b>←→</b>modèle</span><span><b>↵</b>ouvrir</span><span><b>^↵</b>VS Code</span><span><b>esc</b>annuler</span></div>
+</main>
+
+<script>
+const glyph={
+  spec:'<path d="M3 3h14v3H3zM3 8h14v3H3zM3 13h9v3H3z"/>',
+  cmos:'<path d="M2 4h6v4H2zM12 4h6v4h-6zM2 12h6v4H2zM12 12h6v4h-6zM8 5h4v2H8zM8 13h4v2H8z"/>',
+  mips:'<path d="M2 2h4v16H2zM8 6h4v12H8zM14 10h4v8h-4z"/>',
+  code:'<path d="M7 4 1 10l6 6 2-2-4-4 4-4zM13 4l-2 2 4 4-4 4 2 2 6-6z"/>',
+  file:'<path d="M4 2h8l4 4v12H4zM11 3v4h4z"/>'
+};
+const items=[
+  {g:"Outils",n:"SPEC",d:"Schémas, tableaux, documents",ic:"spec",r:"5/5",art:"spec"},
+  {g:"Outils",n:"CMOS",d:"Transistors, layout, DRC, SPICE",ic:"cmos",r:"4/5",art:"cmos"},
+  {g:"Outils",n:"MIPS32",d:"Pipeline, chronogrammes, registres",ic:"mips",r:"3/5",art:"mips"},
+  {g:"Extensions",n:"VS CODE",d:"Ouvrir · installer SPEC 1.0.3",ic:"code",r:"1.0.3",art:"spec"},
+  {g:"Récents",file:1,n:"alu-4bits.cell.json",d:"cmos · cellule",ic:"file",r:"2 min",art:"cmos"},
+  {g:"Récents",file:1,n:"pipeline-tp3.mips.json",d:"mips · programme",ic:"file",r:"1 h",art:"mips"},
+  {g:"Récents",file:1,n:"rapport-ss2.spec.json",d:"spec · diagramme",ic:"file",r:"hier",art:"spec"},
+];
+const screens={
+  spec:'<rect x="14" y="14" width="86" height="12" fill="#fff1c9"/><rect x="14" y="34" width="60" height="12" fill="#fff1c9"/><rect x="14" y="54" width="74" height="12" fill="#e8570f"/>',
+  cmos:'<path d="M18 14h30v16H18zM60 14h30v16H60zM18 44h30v16H18zM60 44h30v16H60z" fill="#fff1c9"/><path d="M48 22h12M48 52h12" stroke="#e8570f" stroke-width="5"/>',
+  mips:'<rect x="14" y="14" width="18" height="52" fill="#fff1c9"/><rect x="40" y="30" width="18" height="36" fill="#e8570f"/><rect x="66" y="44" width="18" height="22" fill="#fff1c9"/>'
+};
+function art(k){return `
+ <g transform="translate(18 14)">
+  <polygon points="18,60 60,24 330,24 330,60" fill="#17110e" opacity="0"/>
+  <!-- ombre dure -->
+  <path d="M60 52h250v190H60z" fill="#17110e" transform="translate(20 20)"/>
+  <!-- boîtier -->
+  <rect x="50" y="40" width="250" height="190" fill="#fff1c9" stroke="#17110e" stroke-width="7"/>
+  <rect x="50" y="40" width="250" height="26" fill="#f7d777" stroke="#17110e" stroke-width="7"/>
+  <rect x="72" y="80" width="206" height="124" fill="#17110e"/>
+  <g transform="translate(86 92) scale(1.8 1.5)">${screens[k]}</g>
+  <rect x="62" y="214" width="90" height="8" fill="#17110e"/><rect x="236" y="212" width="40" height="12" fill="#e8570f" stroke="#17110e" stroke-width="3"/>
+  <!-- socle -->
+  <rect x="90" y="236" width="170" height="38" fill="#f4a971" stroke="#17110e" stroke-width="7"/>
+  <rect x="106" y="252" width="80" height="6" fill="#17110e"/>
+  <!-- chrono -->
+  <circle cx="290" cy="70" r="42" fill="#17110e" transform="translate(7 7)"/>
+  <circle cx="290" cy="70" r="42" fill="#f08a4b" stroke="#17110e" stroke-width="7"/>
+  <circle cx="290" cy="70" r="26" fill="#fff1c9" stroke="#17110e" stroke-width="4"/>
+  <path d="M290 70 304 52" stroke="#e8570f" stroke-width="5" stroke-linecap="square"/>
+  <rect x="282" y="18" width="16" height="10" fill="#17110e"/>
+  <!-- éclair -->
+  <path d="M0 150 56 118 40 156 82 148 20 214 40 170z" fill="#f7d777" stroke="#17110e" stroke-width="5" stroke-linejoin="round"/>
+  <!-- curseur -->
+  <path d="M250 270 340 300 304 312 322 346 302 356 284 322 262 344z" fill="#fff" stroke="#17110e" stroke-width="6" stroke-linejoin="round" transform="translate(6 6)"/>
+ </g>`}
+const list=document.getElementById("list"),cmd=document.getElementById("cmd");
+let sel=0,shown=items;
+function draw(){
+  let h="",last="";
+  shown.forEach((it,i)=>{
+    if(it.g!==last){h+=`<li class="grp">${it.g.toUpperCase()}</li>`;last=it.g}
+    h+=`<li class="row ${it.file?"file":""}" role="option" data-i="${i}" aria-selected="${i===sel}">
+      <span class="ic"><svg viewBox="0 0 20 20">${glyph[it.ic]}</svg></span>
+      <span class="n">${it.n}<span class="d">${it.d}</span></span><span class="r">${it.r}</span></li>`;
+  });
+  list.innerHTML=h||'<li class="grp">AUCUN RÉSULTAT</li>';
+  const it=shown[sel];if(!it)return;
+  document.getElementById("art").innerHTML=art(it.art);
+  document.getElementById("cap").textContent=it.file?it.n.split(".")[0].toUpperCase():it.n;
+  document.getElementById("info").textContent=it.d;
+  list.querySelector("[aria-selected=true]")?.scrollIntoView({block:"nearest"});
+}
+list.onclick=e=>{const r=e.target.closest(".row");if(r){sel=+r.dataset.i;draw()}};
+cmd.oninput=()=>{const q=cmd.value.toLowerCase();shown=items.filter(i=>i.n.toLowerCase().includes(q));sel=0;draw()};
+addEventListener("keydown",e=>{
+  if(e.key==="ArrowDown"){sel=Math.min(shown.length-1,sel+1);draw();e.preventDefault()}
+  if(e.key==="ArrowUp"){sel=Math.max(0,sel-1);draw();e.preventDefault()}
+});
+draw();cmd.focus();
+</script>
+</body>
+</html>

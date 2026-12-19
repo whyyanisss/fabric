@@ -219,7 +219,7 @@ export function flipAnalog(o: SpecObject): void {
 }
 
 /** Applique une transformation aux couples de coordonnées d'un tracé M/L/C/Z. */
-const mapPath = (d: string, map: (x: number, y: number) => [number, number]) =>
+export const mapPath = (d: string, map: (x: number, y: number) => [number, number]) =>
   d.replace(/(-?[\d.]+) (-?[\d.]+)/g, (_, x, y) => map(Number(x), Number(y)).map(v => +v.toFixed(3)).join(" "));
 
 const path = (d: string, fill: string | null, stroke: string | null, extra: Partial<ScenePath> = {}): ScenePath =>

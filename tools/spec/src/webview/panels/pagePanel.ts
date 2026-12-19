@@ -22,6 +22,8 @@ export interface PagePanelContext {
   setMaster(pageIds: string[], masterId: string | null): void;
   /** Nouvelle page modèle standard, aux dimensions de la page donnée, appliquée aux pages qui n'en ont pas. */
   newMaster(likeId: string): void;
+  /** Choix d'une page de garde, ajoutée en tête du document. */
+  cover(): void;
   /** Plan : montre et sélectionne la zone de texte d'un titre. */
   reveal(objId: string): void;
   /** Plan : replie ou déplie la section d'un titre (bloc `block` du texte `objId`). */
@@ -194,6 +196,7 @@ export class PagePanel {
     ];
     showMenu(x, y, [
       ...masters,
+      { label: "Page de garde…", disabled: ro, run: () => this.ctx.cover() },
       { label: "Nouvelle page modèle (en-tête, pied numéroté)", disabled: ro, run: () => this.ctx.newMaster(id) },
       "-",
       { label: "Aller à la page", run: () => this.ctx.goTo(id) },

@@ -1,14 +1,12 @@
 import { alignPorts, blockShift, resetPorts, straightenWire } from "../../core/blocks/align.ts";
-import type { Id, SpecDocument } from "../../core/model/types.ts";
 import { blockProps } from "../../core/blocks/blocks.ts";
 import type { SpecObject } from "../../core/model/types.ts";
 import { edit, flash, sel, sync } from "../app/context.ts";
-import { autoHelp } from "./help.ts";
 
 /** Fils droits (clic droit sur des blocs ou des fils) : chaque action est une étape d'annulation. */
 
 const blocksOf = (objs: SpecObject[]) => objs.filter(o => o.type === "block");
-export const hasManualPorts = (objs: SpecObject[]) => blocksOf(objs).some(o => blockProps(o).ports.some(p => p.at !== undefined));
+export const hasManualPorts = (objs: SpecObject[]) => blocksOf(objs).some(o => blockProps(o).ports.some(p => p.t !== undefined));
 
 /** Déplace les ports des blocs sélectionnés en face des fils qui leur font face. */
 export function straightenByPorts(): void {
@@ -39,24 +37,4 @@ export function autoPorts(): void {
   let n = 0;
   edit(d => { for (const o of blocksOf(sel.selectedObjects())) n += resetPorts(d.objects[o.id]!); });
   flash(`${n} port${n > 1 ? "s" : ""} replacé${n > 1 ? "s" : ""} automatiquement.`);
-}
-
-/**
- * Fil tout juste tiré : si ses deux ports se font face avec un petit décalage, le port d'arrivée (ou de départ) vient
- * en face de l'autre. Sans cela, chaque connexion faite à la main garde son petit Z et il faut redresser fil par fil.
- */
-export function snapNewWire(d: SpecDocument, id: Id): void {
-  if (autoHelp() && straightenWire(d, id)) setTimeout(() => flash("Port aligné : fil droit (Ctrl+Z pour annuler l'alignement)."), 0);
-}
-
-/**
- * Aimant des ports (après un déplacement à la souris) : les ports des blocs déplacés se mettent en face des fils qui
- * leur font face, quand c'est possible ; un fil qui pouvait être droit le devient. Seuls les fils vers des objets
- * restés en place comptent.
- */
-export function snapMovedPorts(d: SpecDocument, ids: Id[]): void {
-  if (!autoHelp()) return; // aide automatique coupée (barre d'état)
-  let n = 0;
-  for (const id of ids) if (d.objects[id]?.type === "block") n += alignPorts(d, id);
-  if (n) setTimeout(() => flash(`${n} port${n > 1 ? "s alignés" : " aligné"} sur ${n > 1 ? "leurs fils" : "son fil"} (Ctrl+Z pour annuler).`), 0);
 }

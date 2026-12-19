@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fabric — maquette bassin 2</title>
+<style>
+:root{--fg:#17171a;--mut:#9a9aa0;--line:#e9e9e7;--sans:"Inter","Geist","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;--mono:"Geist Mono","Cascadia Mono",Consolas,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font:15px/1.5 var(--sans);color:var(--fg);background:#fdfdfc;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+main{position:relative;height:100%;display:flex;flex-direction:column;align-items:center;padding:clamp(60px,26vh,260px) 20px 20px;pointer-events:none}
+main>*{pointer-events:auto}
+h1{font-weight:400;font-size:clamp(40px,6vw,66px);letter-spacing:-.025em;line-height:1.1;margin-bottom:34px;text-align:center}
+.box{width:min(680px,100%);background:rgba(252,252,251,.74);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:22px;box-shadow:0 10px 40px rgba(20,20,30,.07);padding:20px 22px 14px}
+input{width:100%;border:0;outline:0;background:none;font:400 18px var(--sans);color:var(--fg);caret-color:#d24a2c}
+input::placeholder{color:#b6b6ba}
+ul{list-style:none;margin-top:10px}
+li{display:flex;gap:14px;align-items:baseline;padding:6px 10px;margin:0 -10px;border-radius:10px;cursor:pointer}
+li b{font-weight:500;font-size:14px}
+li span{color:var(--mut);font-size:13px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+li em{font:400 11px var(--mono);font-style:normal;color:var(--mut)}
+li[aria-selected=true]{background:#f0f0ee}
+.foot{display:flex;justify-content:space-between;align-items:center;margin-top:18px;font:400 12px var(--mono);color:var(--mut)}
+.send{width:36px;height:36px;border-radius:50%;border:0;background:#eeeeec;cursor:pointer;font-size:17px;color:var(--fg);transition:background .2s,color .2s}
+.send.on{background:var(--fg);color:#fff}
+.pills{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:24px}
+.pill{border:1px solid var(--line);background:rgba(252,252,251,.8);backdrop-filter:blur(10px);border-radius:99px;padding:8px 18px;font:400 14px var(--sans);color:#6b6b72;cursor:pointer}
+.pill:hover,.pill:focus-visible{border-color:#cfcfcb;color:var(--fg)}
+.note{margin-top:auto;font:400 11px var(--mono);color:var(--mut)}
+h1{font-weight:300;letter-spacing:-.035em}
+body{background:#fcfcfb}
+main::before{content:"";position:absolute;left:50%;top:44%;width:900px;height:420px;transform:translate(-50%,-50%);background:radial-gradient(closest-side,rgba(232,232,229,.75),transparent);z-index:-1}
+.history{position:absolute;top:16px;left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center;background:#f4f4f2;border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(20,20,30,.08);padding:9px 16px;font:400 15px var(--sans);color:#6b6b72;cursor:pointer}
+.box{background:rgba(248,248,246,.66);border-radius:14px;padding:18px 20px 12px}
+.foot{justify-content:flex-start;gap:18px}
+.foot .hints{margin-left:auto}
+.ico{border:0;background:none;color:#6b6b72;font:300 22px var(--sans);cursor:pointer;width:26px;height:30px;display:grid;place-items:center}
+.ico svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6}
+.send{border-radius:9px}
+</style>
+</head>
+<body>
+<canvas id="pond" aria-hidden="true"></canvas>
+<main>
+  <button class="history" id="history">◷ Récents ⌄</button>
+  <h1>qu’est-ce qu’on ouvre ?</h1>
+  <div class="box">
+    <input id="cmd" placeholder="Demande à Fabric…" autocomplete="off" spellcheck="false" aria-label="Commande">
+    <ul id="list" role="listbox" hidden></ul>
+    <div class="foot"><button class="ico" title="Nouveau document" aria-label="Nouveau document">+</button><button class="ico" title="Ouvrir un fichier" aria-label="Ouvrir un fichier"><svg viewBox="0 0 20 20"><path d="M2 5h6l2 2h8v9H2z"/></svg></button><span class="hints">↵ ouvrir · ^↵ VS Code</span><button class="send" id="send" aria-label="Ouvrir">↗</button></div>
+  </div>
+  <div class="pills" id="pills"></div>
+  <p class="note" id="note">fabric · v1.0.3</p>
+</main>
+<script>
+/* ---------- Lanceur ---------- */
+const items=[
+  {n:"SPEC",d:"Schémas, tableaux, documents",t:"outil"},
+  {n:"CMOS",d:"Transistors, layout, DRC, SPICE",t:"outil"},
+  {n:"MIPS32",d:"Pipeline, chronogrammes, registres",t:"outil"},
+  {n:"Elastic Search",d:"Stages et CDI junior",t:"outil"},
+  {n:"alu-4bits.cell.json",d:"CMOS",t:"2 min"},
+  {n:"pipeline-tp3.mips.json",d:"MIPS32",t:"1 h"},
+  {n:"rapport-ss2.spec.json",d:"SPEC",t:"hier"},
+];
+const $=s=>document.querySelector(s),cmd=$("#cmd"),list=$("#list");
+let sel=0,view=[];
+$("#pills").innerHTML=items.slice(0,4).map(i=>`<button class="pill">${i.n}</button>`).join("");
+function draw(all){
+  const q=cmd.value.toLowerCase().trim();
+  view=q?items.filter(i=>(i.n+" "+i.d).toLowerCase().includes(q)):all?items.slice(4):[];
+  sel=Math.min(sel,Math.max(0,view.length-1));
+  list.hidden=!view.length&&!q;$("#pills").style.visibility=list.hidden?"":"hidden";
+  list.innerHTML=view.map((i,k)=>`<li role="option" data-k="${k}" aria-selected="${k===sel}"><b>${i.n}</b><span>${i.d}</span><em>${i.t}</em></li>`).join("")||(q?"<li><span>Rien dans le bassin.</span></li>":"");
+  $("#send").classList.toggle("on",!!view.length);
+}
+const open=i=>{if(i)$("#note").textContent="ouvrirait : "+i.n};
+cmd.oninput=()=>{sel=0;draw()};
+list.onclick=e=>{const li=e.target.closest("li[data-k]");if(li)open(view[+li.dataset.k])};
+$("#send").onclick=()=>open(view[sel]);
+$("#history").onclick=()=>{cmd.value="";sel=0;draw(list.hidden);cmd.focus()};
+$("#pills").onclick=e=>{const p=e.target.closest(".pill");if(!p)return;
+  open(items.find(i=>i.n===p.textContent));cmd.focus()};
+addEventListener("keydown",e=>{
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();if(!view.length){draw(true);return}
+    sel=(sel+(e.key==="ArrowDown"?1:view.length-1))%view.length;[...list.children].forEach((li,k)=>li.setAttribute("aria-selected",k===sel))}
+  else if(e.key==="Enter"&&e.target===cmd){open(view[sel])}
+  else if(e.key==="Escape"){cmd.value="";draw()}
+});
+
+/* ---------- Bassin : longues carpes en caractères, dont le corps suit la trace de la tête ---------- */
+const cv=document.getElementById("pond"),g=cv.getContext("2d"),S=13,still=matchMedia("(prefers-reduced-motion:reduce)").matches;
+let W,H;
+function size(){const r=devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*r;cv.height=H*r;g.setTransform(r,0,0,r,0,0)}
+const hash=(i,j)=>{const n=Math.sin(i*127.1+j*311.7)*43758.5453;return n-Math.floor(n)};
+const CH="tXS%#8@$;o:";
+/* Cinq variétés, en teintes éteintes : Kohaku, Ogon, Sanke, Showa, Tancho. [fond, tache, part de tache] */
+const G=["#c9c9c6","#b4b4b1","#dcdcd9"];
+const KINDS=[
+  [G,["#b0705c","#c08a76"],.38],
+  [["#a08a55","#8c7a4c","#c2ae7c"],["#6f6444","#7d7150"],.3],
+  [G,["#4c4c52","#a86a5a"],.32],
+  [["#6e6e74","#8a8a90","#57575d"],["#b9b9b6","#9c6c60"],.3],
+  [["#dcdcd9","#cfcfcc","#e6e6e3"],["#a35f4e","#a35f4e"],0]];
+const koi=[[.3,.2,.2],[.82,.36,2.6],[.17,.68,-.5],[.7,.82,-2.3],[.5,.94,3.3]].map(([fx,fy,a],i)=>({fx,fy,a,i,v:.55+.07*i,p:i*2.3,trail:null}));
+const LEN=230;
+function advance(k,t,busy){
+  const head=k.trail[0];
+  k.a+=Math.sin(t*.0006+k.p*3)*.011+Math.sin(t*.0017+k.p)*.006;
+  const dx=(head.x-W/2)/(busy?500:330),dy=(head.y-H*.52)/(busy?330:170),d=Math.hypot(dx,dy);
+  let want=null,force=0;
+  if(d<1&&busy){want=Math.atan2(dy,dx||.01);force=.06}
+  if(head.x<130||head.x>W-130||head.y<100||head.y>H-100){want=Math.atan2(H/2-head.y,W/2-head.x);force=.014}
+  if(want!==null)k.a+=Math.atan2(Math.sin(want-k.a),Math.cos(want-k.a))*force;
+  const v=k.v*(d<1&&busy?3:1);
+  k.trail.unshift({x:head.x+Math.cos(k.a)*v,y:head.y+Math.sin(k.a)*v});
+  let run=0;
+  for(let n=1;n<k.trail.length;n++){run+=Math.hypot(k.trail[n].x-k.trail[n-1].x,k.trail[n].y-k.trail[n-1].y);if(run>LEN){k.trail.length=n+1;break}}
+}
+function spawn(k){
+  k.trail=[];let x=k.fx*W,y=k.fy*H,a=k.a+Math.PI;
+  for(let n=0;n<=LEN/2;n++){k.trail.push({x,y});a+=Math.sin(n*.045+k.p)*.028;x+=Math.cos(a)*2;y+=Math.sin(a)*2}
+}
+function put(cells,x,y,k,soft){
+  const i=Math.floor(x/S),j=Math.floor(y/S),key=i+","+j;
+  if(soft&&cells.has(key))return;
+  cells.set(key,[i,j,k,soft]);
+}
+function disc(cells,x,y,r,k,s,soft){
+  for(let i=-r;i<=r;i+=S*.7)for(let j=-r;j<=r;j+=S*.7)if(i*i+j*j<=r*r)put(cells,x+i,y+j,{k,s},soft);
+}
+function fish(k,cells){
+  let run=0,next=0;
+  for(let n=1;n<k.trail.length;n++){
+    const p=k.trail[n],q=k.trail[n-1],step=Math.hypot(p.x-q.x,p.y-q.y);run+=step;
+    if(run<next)continue;next+=6;
+    const u=run/LEN,nx=-(p.y-q.y)/(step||1),ny=(p.x-q.x)/(step||1);
+    const r=u<.12?10+u*90:u<.82?21*(1-(u-.12)/.82)+4:5;
+    disc(cells,p.x,p.y,r,k,run,false);
+    if(u>.22&&u<.34)for(const side of [-1,1])for(let f=r;f<r+26;f+=7){const back=(f-r)*.8;put(cells,p.x+nx*side*f-(q.x-p.x)/(step||1)*back,p.y+ny*side*f-(q.y-p.y)/(step||1)*back,{k,s:run},true)}
+    if(u>.84){const spread=(u-.84)*190;for(const side of [-1,-.5,.5,1])put(cells,p.x+nx*side*spread,p.y+ny*side*spread,{k,s:run},true)}
+  }
+}
+function frame(t){
+  g.clearRect(0,0,W,H);
+  g.strokeStyle="#f0f0ee";g.lineWidth=1;g.beginPath();
+  for(let x=.5;x<W;x+=S){g.moveTo(x,0);g.lineTo(x,H)}
+  for(let y=.5;y<H;y+=S){g.moveTo(0,y);g.lineTo(W,y)}
+  g.stroke();
+  /* courant : tirets qui dérivent sur les côtés */
+  g.fillStyle="#a9a9ad";
+  for(let n=0;n<170;n++){const side=n%2?0:1,x=((hash(n,1)**2)*W*.24+t*.004*(1+hash(n,3)))%(W*.24),y=Math.floor(hash(n,2)*H/S)*S+6;
+    g.fillRect(Math.floor((side?W-x:x)/S)*S+4,y,4,1.5)}
+  g.font="bold 10px Consolas,monospace";g.textAlign="center";g.textBaseline="middle";
+  const busy=!!cmd.value||!list.hidden,cells=new Map();
+  for(const k of koi){if(!k.trail)spawn(k);if(!still)advance(k,t,busy);fish(k,cells)}
+  for(const [i,j,{k,s},soft] of cells.values()){
+    const [base,spot,share]=KINDS[k.i],seg=Math.floor(s/S),lane=(i*7+j*13)%97;
+    const r=hash(lane,k.i*31+i-j),patch=hash(seg>>2,k.i*17+((i+j)&6));
+    let col=(patch<share?spot[r>.5?1:0]:base[(r*base.length)|0]);
+    if(k.i===4&&s>12&&s<46)col=spot[0];
+    g.globalAlpha=soft?.45:.92;g.fillStyle=col;g.fillRect(i*S+1,j*S+1,S-1.5,S-1.5);
+    g.fillStyle=r>.55?"#fff":"#3f3f45";g.fillText(CH[(hash(i+k.i,j)*CH.length)|0],i*S+S/2+.5,j*S+S/2+1);
+  }
+  g.globalAlpha=1;
+  if(!still)requestAnimationFrame(frame);
+}
+addEventListener("resize",()=>{size();koi.forEach(k=>k.trail=null);if(still)frame(0)});
+size();draw();frame(0);cmd.focus();
+</script>
+</body>
+</html>

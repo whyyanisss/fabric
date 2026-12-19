@@ -247,3 +247,18 @@ test("routage par points de passage : un bloc déplacé ne laisse pas de décroc
   const p = orthogonalVia({ x: 0, y: 0, nx: 1, ny: 0 }, { x: 40, y: 25, nx: -1, ny: 0 }, [{ x: 20, y: 0 }, { x: 20, y: 20 }]);
   assert.equal(p.length, 4, JSON.stringify(p));
 });
+
+test("routage stable : les coudes restent en place tant que le tracé reste valable", () => {
+  const a = { x: 0, y: 0, nx: 1, ny: 0 }, b = { x: 60, y: 30, nx: -1, ny: 0 };
+  const first = [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 30 }, { x: 60, y: 30 }];
+  const moved = { ...b, x: 75, y: 40 };
+  const next = orthogonal(a, moved, [], first);
+  assert.deepEqual(next, [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 40 }, { x: 75, y: 40 }], "le coude reste à 30");
+  assert.deepEqual(orthogonal(a, moved, [], next), next, "recalculer ne change rien");
+  // Les deux bouts déplacés ensemble : tout le tracé suit.
+  assert.deepEqual(orthogonal({ ...a, x: 10, y: 5 }, { ...moved, x: 85, y: 45 }, [], next).map(p => p.x), [10, 40, 40, 85]);
+  // Un bloc posé sur le coude : le fil le contourne ; une arrivée passée derrière le coude : tracé neuf.
+  const wall = { x: 25, y: 10, w: 10, h: 20 };
+  assert.notDeepEqual(orthogonal(a, moved, [wall], next), next);
+  assert.notEqual(orthogonal(a, { ...moved, x: 20 }, [], next)[1]!.x, 30);
+});

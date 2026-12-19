@@ -188,6 +188,42 @@ function startRename(e: folder.Entry): void {
   draw();
 }
 
+/** Ligne dont on tape le nom avant de créer (clé), et ce qui est déjà tapé. */
+let naming: string | null = null;
+let namingText = "";
+
+/** Nom d'un nouveau document, saisi dans sa ligne : Entrée crée (vide : nom proposé), Échap ou clic ailleurs abandonne. */
+function nameField(item: Item, make: (name: string) => Promise<unknown>): HTMLInputElement {
+  const field = document.createElement("input");
+  field.className = "rename";
+  field.value = namingText;
+  field.placeholder = "nom du document (Entrée)";
+  field.spellcheck = false;
+  field.setAttribute("aria-label", "Nom du document");
+  const stop = () => { naming = null; namingText = ""; draw(); };
+  field.oninput = () => { namingText = field.value; };
+  field.onkeydown = ev => {
+    ev.stopPropagation();
+    if (ev.key === "Escape") { ev.preventDefault(); stop(); input().focus(); return; }
+    if (ev.key !== "Enter") return;
+    ev.preventDefault();
+    const name = field.value.trim(), go = () => guard(() => make(name));
+    stop();
+    void (ev.shiftKey ? inNewWindow(go) : go());
+  };
+  field.onblur = () => { if (naming === item.key && field.isConnected) stop(); };
+  field.onclick = ev => ev.stopPropagation();
+  setTimeout(() => field.focus());
+  return field;
+}
+
+/** Montre le champ de nom sur cette ligne. */
+function askName(item: Item): void {
+  naming = item.key;
+  namingText = "";
+  draw();
+}
+
 /** Champ de saisie à la place du nom : Entrée valide, Échap abandonne. */
 function renameField(e: folder.Entry): HTMLInputElement {
   const field = document.createElement("input");
@@ -367,7 +403,7 @@ function row(item: Item, n: number): HTMLLIElement {
     const t = item.tool!;
     const typed = input().value.trim();
     const template = t.templates?.[chosen.get(t.id) ?? 0];
-    const name = span("name", typed ? `+ nouveau « ${typed} »` : "+ nouveau");
+    const name = span("name", naming === item.key ? nameField(item, createHere) : typed ? `+ nouveau « ${typed} »` : "+ nouveau");
     name.style.gridColumn = "2 / 5";
     const opt = span("opt");
     if (template) {
@@ -395,9 +431,13 @@ function row(item: Item, n: number): HTMLLIElement {
       if (n === index) opt.append(tag("b", "⇥ "), template.label);
       else opt.append(template.label);
     }
-    li.append(mark, span("name", item.name), span("meter", "■".repeat(used), tag("i", "■".repeat(5 - used))), span("what", t.name), opt);
+    if (naming === item.key) {
+      const name = span("name", nameField(item, n => create(t, n)));
+      name.style.gridColumn = "2 / 5";
+      li.append(mark, name, opt);
+    } else li.append(mark, span("name", item.name), span("meter", "■".repeat(used), tag("i", "■".repeat(5 - used))), span("what", t.name), opt);
   }
-  li.onclick = () => { if (editing) return; select(n); void run(); };
+  li.onclick = () => { if (editing || naming) return; select(n); void run(); };
   dragAndDrop(li, item);
   return li;
 }
@@ -563,7 +603,7 @@ async function run(): Promise<void> {
     await guard(async () => {
       if (item?.entry) await openEntry(item.entry);
       else if (item?.row === "up") await go(folder.parent());
-      else if (item?.row === "new") await createHere(line);
+      else if (item?.row === "new") { if (line) await createHere(line); else askName(item); }
       else if (item?.row === "mkdir") {
         const target = await folder.newFolder();
         renderAt(target);
@@ -585,11 +625,11 @@ async function run(): Promise<void> {
       await openTool(spec, { action: "new", template: cmd.template, name: cmd.name, dir });
     }
   }
-  else if (cmd.type === "tool" && (cmd.name || !desktop)) await create(tools.find(t => t.id === cmd.tool)!, cmd.name);
+  else if (cmd.type === "tool" && (cmd.name || (!desktop && item?.tool?.id !== cmd.tool))) await create(tools.find(t => t.id === cmd.tool)!, cmd.name);
   else if (item?.ext) await runExtension(item.ext);
   else if (item?.file) await openFile(item.file);
   else if (item?.tool?.single && desktop) await guard(() => openSingle(item.tool!));
-  else if (item?.tool) await (desktop ? guard(() => go(alias(item.tool!))) : create(item.tool));
+  else if (item?.tool) { if (desktop) await guard(() => go(alias(item.tool!))); else askName(item); }
 }
 
 /** Outil à fichier unique (« single » dans tool.json) : s'ouvre directement dessus, créé au premier lancement, sans liste de fichiers. */

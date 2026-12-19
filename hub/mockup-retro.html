@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fabric — maquette rétro spatial</title>
+<style>
+@import url("https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Michroma&family=IBM+Plex+Mono:wght@400;600&display=swap");
+:root{
+  --cream:#fff1cf;--amber:#ffb41f;--orange:#ff6a1a;--red:#f2403a;--blue:#9db6ff;--ink:#0b0a0c;--dim:#6b5a4c;--faint:#2a211c;
+  --disp:"Orbitron","Michroma","Eurostile","Bahnschrift","Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono","Cascadia Mono",Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:radial-gradient(120% 90% at 30% 10%,#d9531a 0%,#8e2e10 45%,#3a1208 100%);display:grid;place-items:center;font-family:var(--mono);color:var(--cream);overflow:hidden}
+
+/* Châssis du téléviseur */
+.bezel{width:min(1180px,96vw);aspect-ratio:3/2;max-height:96vh;border-radius:9% / 13%;padding:3.6%;
+  background:linear-gradient(145deg,#ff9a4a,#c8461a 40%,#7a230c 100%);
+  box-shadow:inset 0 0 0 3px rgba(255,220,180,.35),inset 0 -30px 60px rgba(60,10,0,.55),0 30px 80px rgba(0,0,0,.6)}
+.screen{position:relative;height:100%;border-radius:7% / 10%;background:radial-gradient(90% 90% at 50% 40%,#1b1512 0%,#0b0a0c 75%);overflow:hidden;
+  box-shadow:inset 0 0 0 2px #000,inset 0 0 60px rgba(255,106,26,.12);padding:3.2% 3.4%;display:grid;grid-template-columns:1.05fr 1fr;gap:3%}
+/* Lignes de balayage + reflet */
+.screen::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:5;background:repeating-linear-gradient(to bottom,rgba(0,0,0,0) 0 2px,rgba(0,0,0,.28) 2px 3px);mix-blend-mode:multiply}
+.screen::after{content:"";position:absolute;left:4%;top:2%;width:46%;height:22%;border-radius:50%;pointer-events:none;z-index:6;
+  background:radial-gradient(closest-side,rgba(255,255,255,.16),transparent);transform:rotate(-12deg)}
+
+.glow{text-shadow:0 0 6px rgba(255,150,40,.7),0 0 18px rgba(255,100,20,.35)}
+
+/* Colonne gauche */
+.left{display:flex;flex-direction:column;min-width:0;z-index:2}
+.top{display:flex;align-items:center;gap:12px;font:600 10px var(--disp);letter-spacing:.22em;color:var(--amber)}
+.top .dots{flex:1;height:10px;background:radial-gradient(circle,var(--amber) 1.2px,transparent 1.6px) 0 0/6px 5px;opacity:.7;
+  -webkit-mask:linear-gradient(90deg,#000,transparent);mask:linear-gradient(90deg,#000,transparent)}
+.top .led{width:11px;height:11px;border-radius:50%;background:var(--red);box-shadow:0 0 10px var(--red)}
+h1{margin:2.2% 0 0;font:900 clamp(34px,6.4vw,76px)/.92 var(--disp);letter-spacing:.04em;color:var(--cream)}
+h1 span{display:block;color:var(--amber)}
+.sub{margin:1.6% 0 2.2%;font:500 clamp(9px,1.05vw,12px) var(--disp);letter-spacing:.3em;color:var(--orange)}
+
+/* Invite de commande */
+.prompt{display:flex;align-items:center;gap:10px;border:1.5px solid var(--amber);border-radius:999px;padding:6px 14px;
+  box-shadow:0 0 14px rgba(255,150,40,.25),inset 0 0 12px rgba(255,150,40,.12)}
+.prompt b{color:var(--orange);font:700 14px var(--disp)}
+.prompt input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--cream);font:500 13px var(--mono);caret-color:var(--amber)}
+.prompt input::placeholder{color:var(--dim)}
+.prompt kbd{font:600 9px var(--disp);letter-spacing:.15em;color:var(--ink);background:var(--amber);padding:2px 7px;border-radius:99px}
+
+/* Liste */
+.list{margin:2.4% 0 0;padding:0;list-style:none;flex:1;min-height:0;overflow:auto;scrollbar-width:none}
+.grp{font:600 9px var(--disp);letter-spacing:.3em;color:var(--dim);margin:10px 0 4px;display:flex;align-items:center;gap:10px}
+.grp::after{content:"";flex:1;height:5px;background:repeating-linear-gradient(90deg,var(--dim) 0 3px,transparent 3px 6px);opacity:.6}
+.row{display:grid;grid-template-columns:30px 1fr auto;align-items:center;gap:12px;padding:5px 10px 5px 6px;border-radius:999px;cursor:pointer;color:var(--cream);position:relative}
+.row .chip{width:24px;height:24px;border-radius:50%;background:var(--c);position:relative;overflow:hidden;box-shadow:0 0 0 1.5px rgba(255,255,255,.12)}
+.row .chip::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(to bottom,transparent 0 2px,rgba(0,0,0,.55) 2px 3px)}
+.row .n{font:700 13px var(--disp);letter-spacing:.14em}
+.row .d{font-size:11px;color:var(--dim);display:block;letter-spacing:0;font-family:var(--mono);font-weight:400;margin-top:1px}
+.row .meter{display:flex;gap:2px}
+.row .meter i{width:4px;height:12px;background:var(--faint)}
+.row .meter i.on{background:var(--amber);box-shadow:0 0 6px rgba(255,180,30,.7)}
+.row.file .n{font:500 12px var(--mono);letter-spacing:0;color:var(--cream)}
+.row.file .chip{border-radius:5px;width:24px}
+.row.file .ago{font-size:10px;color:var(--dim)}
+.row[aria-selected=true]{background:linear-gradient(90deg,var(--amber),var(--orange));color:var(--ink);box-shadow:0 0 20px rgba(255,110,20,.55)}
+.row[aria-selected=true] .d,.row[aria-selected=true] .ago{color:#3a1d08}
+.row[aria-selected=true] .meter i{background:rgba(0,0,0,.25)}
+.row[aria-selected=true] .meter i.on{background:var(--ink);box-shadow:none}
+.row[aria-selected=true] .chip{box-shadow:0 0 0 2px var(--ink)}
+
+/* Colonne droite : système orbital */
+.right{position:relative;z-index:2;display:grid;grid-template-rows:auto 1fr auto;min-width:0}
+.tools-top{display:flex;justify-content:flex-end;gap:14px;align-items:center}
+.pill{width:56px;height:10px;border-radius:99px;background:linear-gradient(90deg,var(--amber) 0 60%,var(--faint) 60%)}
+.pill.r{background:linear-gradient(90deg,var(--red) 0 35%,var(--faint) 35%)}
+.cluster{display:grid;gap:5px;width:130px}
+.orbit{position:relative;display:grid;place-items:center;min-height:0}
+.orbit svg.rings{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.planet{position:relative;width:56%;aspect-ratio:1;border-radius:50%;background:var(--grad);transition:background .4s;
+  box-shadow:0 0 50px color-mix(in srgb,var(--glow) 55%,transparent),inset -18px -18px 40px rgba(0,0,0,.45)}
+.planet::after{content:"";position:absolute;inset:0;border-radius:50%;background:repeating-linear-gradient(to bottom,transparent 0 5px,#0b0a0c 5px 7px)}
+.moon{position:absolute;border-radius:50%;background:var(--m);}
+.moon::after{content:"";position:absolute;inset:0;border-radius:50%;background:repeating-linear-gradient(to bottom,transparent 0 3px,#0b0a0c 3px 4px)}
+.m1{width:22%;aspect-ratio:1;right:8%;bottom:14%;--m:radial-gradient(circle at 35% 35%,#fff3a0,#ffb41f 55%,#ff6a1a);box-shadow:0 0 30px rgba(255,170,30,.7);animation:float 6s ease-in-out infinite}
+.m2{width:9%;aspect-ratio:1;left:13%;bottom:20%;--m:radial-gradient(circle at 35% 35%,#ff9a8a,#f2403a);animation:float 7s ease-in-out -2s infinite}
+.m3{width:8%;aspect-ratio:1;left:30%;top:6%;--m:radial-gradient(circle at 35% 35%,#fff,#9db6ff);animation:float 5s ease-in-out -1s infinite}
+@keyframes float{50%{transform:translateY(-6px)}}
+.label{position:absolute;left:0;right:0;bottom:0;text-align:center;font:900 clamp(16px,2.2vw,26px) var(--disp);letter-spacing:.18em;color:var(--amber)}
+
+.info{margin-top:4%;border-top:1.5px dashed var(--orange);padding-top:8px;font-size:11px;line-height:1.55;min-height:62px;color:var(--cream)}
+.info .k{color:var(--dim);display:inline-block;width:11ch;font-family:var(--disp);font-size:9px;letter-spacing:.2em}
+.keys{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px 10px;font:600 9px var(--disp);letter-spacing:.12em;color:var(--dim)}
+.keys b{color:var(--ink);background:var(--amber);border-radius:4px;padding:1px 5px;margin-right:4px}
+
+/* Bandeau bas */
+.bar{position:absolute;left:3.4%;right:3.4%;bottom:2.6%;height:14px;border-radius:99px;border:1.5px solid var(--cream);z-index:2;opacity:.85}
+.bar i{position:absolute;left:3px;top:3px;bottom:3px;width:42%;border-radius:99px;background:linear-gradient(90deg,var(--orange),var(--amber));box-shadow:0 0 10px var(--orange)}
+.screen .left{padding-bottom:26px}.screen .right{padding-bottom:26px}
+@media (max-width:760px){.screen{grid-template-columns:1fr}.right{display:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<div class="bezel"><div class="screen">
+
+  <section class="left">
+    <div class="top"><span class="led"></span>FABRIC / HUB<span class="dots"></span>V1.0.3</div>
+    <h1 class="glow">FABRIC<span>LAUNCHER</span></h1>
+    <p class="sub">OUTILS · DOCUMENTS · SIGNAL</p>
+
+    <label class="prompt"><b>❯</b><input id="cmd" placeholder="TAPER POUR CHERCHER…" autocomplete="off" spellcheck="false"><kbd>↵</kbd></label>
+
+    <ul class="list" id="list" role="listbox"></ul>
+  </section>
+
+  <section class="right">
+    <div class="tools-top"><div class="cluster"><div class="pill"></div><div class="pill r"></div></div></div>
+    <div class="orbit">
+      <svg class="rings" viewBox="0 0 400 400" fill="none">
+        <circle cx="200" cy="200" r="196" stroke="#ff8a3a" stroke-width="1.2" stroke-dasharray="3 5" opacity=".7"/>
+        <circle cx="200" cy="200" r="168" stroke="#ffe3b0" stroke-width="1" opacity=".55"/>
+        <circle cx="200" cy="200" r="140" stroke="#ff8a3a" stroke-width="1" stroke-dasharray="2 4" opacity=".6"/>
+        <circle cx="200" cy="30" r="4" fill="#ffb41f"/><circle cx="46" cy="268" r="3" fill="#ff6a1a"/><circle cx="352" cy="300" r="3.5" fill="#fff1cf"/>
+      </svg>
+      <div class="planet" id="planet"></div>
+      <div class="moon m1"></div><div class="moon m2"></div><div class="moon m3"></div>
+      <div class="label glow" id="label">SPEC</div>
+    </div>
+    <div>
+      <div class="info" id="info"></div>
+      <div class="keys"><span><b>↑↓</b>CHOISIR</span><span><b>←→</b>MODÈLE</span><span><b>↵</b>OUVRIR</span><span><b>^↵</b>VS CODE</span><span><b>ESC</b>ANNULER</span></div>
+    </div>
+  </section>
+
+  <div class="bar"><i></i></div>
+</div></div>
+
+<script>
+const items=[
+  {g:"OUTILS",n:"SPEC",d:"Schémas, tableaux, documents",c:"#ffb41f",grad:"radial-gradient(circle at 30% 28%,#fff3c4,#ffb41f 40%,#ff6a1a 85%)",glow:"#ff9a2a",lvl:5,
+    info:["Type|diagramme · .spec.json","Modèles|vide ◂ rapport ▸ TD","Dossier|data/spec"]},
+  {g:"OUTILS",n:"CMOS",d:"Transistors, layout, DRC, SPICE",c:"#9db6ff",grad:"radial-gradient(circle at 30% 28%,#ffffff,#9db6ff 38%,#4a5fb8 85%)",glow:"#7d97ff",lvl:4,
+    info:["Type|cellule · .cell.json","Modèles|vide ◂ INV ▸ NAND ▸ NOR","Dossier|data/cmos-cells"]},
+  {g:"OUTILS",n:"MIPS32",d:"Pipeline, chronogrammes, registres",c:"#f2403a",grad:"radial-gradient(circle at 30% 28%,#ffd0c8,#f2403a 42%,#8e1a18 88%)",glow:"#f2403a",lvl:3,
+    info:["Type|programme · .mips.json","Modèles|vide ◂ boucle ▸ aléas","Dossier|data/mips"]},
+  {g:"EXTENSIONS",n:"VS CODE",d:"Ouvrir · installer SPEC 1.0.3",c:"#fff1cf",grad:"radial-gradient(circle at 30% 28%,#fff,#d8c8a8 45%,#6b5a4c 90%)",glow:"#ffe3b0",lvl:2,
+    info:["Action|ouvrir VS Code ◂ installer ▸","Version|1.0.3","Dossier|data/spec"]},
+  {g:"RÉCENTS",file:1,n:"alu-4bits.cell.json",d:"cmos",ago:"2 min",c:"#9db6ff",ref:1},
+  {g:"RÉCENTS",file:1,n:"pipeline-tp3.mips.json",d:"mips",ago:"1 h",c:"#f2403a",ref:2},
+  {g:"RÉCENTS",file:1,n:"rapport-ss2.spec.json",d:"spec",ago:"hier",c:"#ffb41f",ref:0},
+];
+const list=document.getElementById("list"),cmd=document.getElementById("cmd");
+let sel=0,shown=items;
+function draw(){
+  let h="",last="";
+  shown.forEach((it,i)=>{
+    if(it.g!==last){h+=`<li class="grp">${it.g}</li>`;last=it.g}
+    const meter=it.file?`<span class="ago">${it.ago}</span>`:`<span class="meter">${[1,2,3,4,5].map(k=>`<i class="${k<=it.lvl?"on":""}"></i>`).join("")}</span>`;
+    h+=`<li class="row ${it.file?"file":""}" role="option" data-i="${i}" aria-selected="${i===sel}" style="--c:${it.c}">
+      <span class="chip"></span><span class="n">${it.n}<span class="d">${it.d}</span></span>${meter}</li>`;
+  });
+  list.innerHTML=h||'<li class="grp">AUCUN SIGNAL</li>';
+  const it=shown[sel]; if(!it)return;
+  const t=it.file?items[it.ref]:it;
+  const p=document.getElementById("planet");
+  p.style.setProperty("--grad",t.grad);p.style.setProperty("--glow",t.glow);
+  document.getElementById("label").textContent=(it.file?it.n.split(".")[0]:it.n).toUpperCase();
+  const lines=it.file?["Fichier|"+it.n,"Outil|"+t.n,"Modifié|il y a "+it.ago]:it.info;
+  document.getElementById("info").innerHTML=lines.map(l=>{const[a,b]=l.split("|");return `<div><span class="k">${a.toUpperCase()}</span>${b}</div>`}).join("");
+}
+list.onclick=e=>{const r=e.target.closest(".row");if(r){sel=+r.dataset.i;draw()}};
+cmd.oninput=()=>{const q=cmd.value.toLowerCase();shown=items.filter(i=>i.n.toLowerCase().includes(q));sel=0;draw()};
+addEventListener("keydown",e=>{
+  if(e.key==="ArrowDown"){sel=Math.min(shown.length-1,sel+1);draw();e.preventDefault()}
+  if(e.key==="ArrowUp"){sel=Math.max(0,sel-1);draw();e.preventDefault()}
+});
+draw();cmd.focus();
+</script>
+</body>
+</html>

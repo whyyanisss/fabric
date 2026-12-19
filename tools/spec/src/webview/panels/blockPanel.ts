@@ -29,7 +29,6 @@ export function blockSections(objs: SpecObject[], dis: string, swatches: (key: s
     <label class="pp-text"><span>Valeur</span><input data-b="subtitle" value="${esc(p.subtitle ?? "")}" placeholder="(aucune)"${dis}></label>` : ""}
     ${single && symbolVariants(p.symbol) ? `<label><span>Symbole</span>${sel("symbol", symbolVariants(p.symbol)!.map(v => [v.id, v.label] as [string, string]), p.symbol!)}</label>` : ""}
     ${single && isAmp ? `<label class="pp-chk2"><input type="checkbox" data-b="supply"${p.hideSupply ? "" : " checked"}${dis}> Alimentations VCC / VSS</label>` : ""}
-    ${single ? `<label class="pp-chk2"><input type="checkbox" data-b="auto"${p.pinned ? "" : " checked"}${dis}> Redressement automatique</label>` : ""}
     ${single ? `<div class="pp-row"><button data-pa="flip"${dis}>${isAmp ? "Inverser − et +" : "Inverser les bornes"}</button></div>` : ""}
     <p class="pp-desc"><kbd>R</kbd> : tourner · <kbd>X</kbd> : inverser.</p>
     <div class="pp-field"><span>Couleur <button class="pp-auto${color ? "" : " on"}" data-s="color" data-v=""${dis}>Noir</button></span>
@@ -99,7 +98,6 @@ export function blockChange(t: HTMLInputElement | HTMLSelectElement, o: SpecObje
       return { title: joinFormula(next.lhs, next.num, next.den) };
     }
     if (k === "symbol") { const next = { ...o, props: { ...o.props } }; setSymbol(next, v as AnalogKind); return { ...next.props }; }
-    if (k === "auto") return { pinned: (t as HTMLInputElement).checked ? undefined : true };
     if (k === "supply") return { hideSupply: (t as HTMLInputElement).checked ? undefined : true };
     if (k === "portNames") return { hidePortNames: (t as HTMLInputElement).checked ? undefined : true };
     if (k === "glyph") return { glyph: v.trim() ? v.trim() : undefined };

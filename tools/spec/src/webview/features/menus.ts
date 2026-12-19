@@ -13,6 +13,7 @@ import { $, currentPage, flash, pointer, sel, sync, vscode, workspace } from "..
 import { openFonts } from "./docFonts.ts";
 import { requestImage } from "./images.ts";
 import { gridCtx, newMaster, setupCtx } from "./pages.ts";
+import { openCoverPicker } from "./cover.ts";
 import { openTables } from "./tables.ts";
 import { addText, editor } from "./text.ts";
 import { anchorSelection, detachSelection, insertTableInText } from "./embed.ts";
@@ -109,6 +110,7 @@ export function openDocumentMenu(el: HTMLElement = $("#docbtn")): void {
     fonts: () => openFonts(),
     pageSetup: () => { const p = currentPage(); if (p) openPageSetup($("#pagefmt"), p.id, setupCtx); },
     grid: () => openGrid($("#gridbtn"), gridCtx),
+    cover: () => openCoverPicker(),
     newMaster: () => newMaster(currentPage()?.id ?? sync.doc?.pages[0]?.id ?? ""),
     viewJson: () => actions.viewJson!(el),
     find: openFind, copyMarkdown: () => void copyMarkdown(), pasteMarkdown: () => void pasteMarkdown(), revision: makeRevisionSheet,

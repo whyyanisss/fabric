@@ -29,20 +29,16 @@ test("une résistance entre deux nœuds superposés se dresse seule", () => {
   assert.equal(blockProps(r).turn ?? 0, 0);
   assert.ok(uprightAnalog(d) >= 1);
   assert.equal(blockProps(r).turn, 90);
-  assert.equal(blockProps(r).pinned, undefined);
   assert.equal(uprightAnalog(d), 0, "stable : un second passage ne change plus rien");
 });
 
-test("tourner à la main ne fige rien : le composant reprend la meilleure orientation ; la case du panneau le fige", () => {
+test("à la demande : seuls les composants choisis sont tournés", () => {
   const { d, r } = circuit(40, 40, [0, 45], [100, 45]);
   turnAnalog(r);
-  assert.equal(blockProps(r).pinned, undefined);
-  assert.ok(uprightAnalog(d) >= 1);
+  assert.equal(uprightAnalog(d, new Set()), 0);
+  assert.equal(blockProps(r).turn, 90, "non choisi : n'est pas touché");
+  assert.ok(uprightAnalog(d, new Set([r.id])) >= 1);
   assert.equal(blockProps(r).turn ?? 0, 0, "recouchée");
-  turnAnalog(r);
-  r.props = { ...r.props, pinned: true };
-  uprightAnalog(d);
-  assert.equal(blockProps(r).turn, 90, "figé : n'est pas touché");
   relayoutConnectors(d);
 });
 
@@ -98,7 +94,7 @@ test("alignement : les bornes d'un symbole analogique ne sont jamais déplacées
   const { alignPorts } = await import("../src/core/blocks/align.ts");
   const { d, r } = circuit(40, 40, [0, 42], [100, 47]);
   assert.equal(alignPorts(d, r.id), 0);
-  assert.ok(blockProps(r).ports.every(p => p.at === undefined));
+  assert.ok(blockProps(r).ports.every(p => p.t === undefined));
 });
 
 test("catalogue sans doublons : une entrée par fonction, variantes dans le panneau", async () => {

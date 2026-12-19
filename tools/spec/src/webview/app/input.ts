@@ -1,3 +1,4 @@
+import { blockProps } from "../../core/blocks/blocks.ts";
 import { rowAt } from "../../core/filetree/filetree.ts";
 import { renameTreeRow } from "../features/filetree.ts";
 import { selectionImageItems } from "../features/export.ts";
@@ -23,7 +24,7 @@ import { $, edit, flash, fonts, props, sel, sync, workspace, ws, pointer } from 
 import { armCutFallback, armPasteFallback, copySelection, hasClip, pasteFrom } from "../features/clipboard.ts";
 import { createComponent, dissociate } from "../features/componentOps.ts";
 import { openBlockMenu, openQuickAdd, toggleShapeTool } from "../features/menus.ts";
-import { flipSelection, turnSelection } from "../features/analog.ts";
+import { flipSelection, turnSelection, orientSelection } from "../features/analog.ts";
 import { cycle, deleteSelection, duplicateSelection, editSelection, editableText, groupSelection, nudge, redo, selectAll, toggleLock, undo } from "../features/objects.ts";
 import { goRelative, setupCtx } from "../features/pages.ts";
 import { openTables, runTableOp } from "../features/tables.ts";
@@ -87,7 +88,7 @@ export function install(): void {
     const wp = under.closest?.("[data-handle^='wp:']")?.getAttribute("data-handle");
     if (wp && sel.ids.length === 1 && sync.editable) {
       const i = Number(wp.slice(3)), id = sel.ids[0]!;
-      edit(d => { const o = d.objects[id]; if (!o) return; const w = [...(connectorProps(o).waypoints ?? [])]; w.splice(i, 1); setProps(d, [id], { waypoints: w.length ? w : undefined }); });
+      edit(d => { const o = d.objects[id]; if (!o) return; const w = [...(connectorProps(o).waypoints ?? [])]; w.splice(i, 1); setProps(d, [id], w.length ? { waypoints: w } : { waypoints: undefined, points: [] }); });
       return;
     }
     const g = under.closest?.("svg.page g.obj.text, svg.page g.obj.shape, svg.page g.obj.block, svg.page g.obj.connector, svg.page g.obj.state, svg.page g.obj.table, svg.page g.obj.code, svg.page g.obj.math, svg.page g.obj.caption, svg.page g.obj.timing, svg.page g.obj.bitfield, svg.page g.obj.asmpipe, svg.page g.obj.filetree, svg.page g.obj.plot");
@@ -176,6 +177,12 @@ export function install(): void {
       { label: "Copier", hint: "Ctrl+C", run: () => copySelection(false, null) },
       { label: "Coller ici", hint: "Ctrl+V", disabled: ro || !hasClip(), run: () => pasteFrom(null) },
       { label: "Dupliquer", hint: "Ctrl+D", disabled: ro, run: duplicateSelection },
+      "-"
+    );
+    if (objs.length && blocks.length === objs.length) items.push(
+      { label: "Retourner (entrée ↔ sortie)", hint: "X", disabled: ro, run: () => { flipSelection(); } },
+      { label: "Pivoter d'un quart de tour", hint: "R", disabled: ro, run: () => { turnSelection(); } },
+      ...(blocks.some(o => blockProps(o).symbol) ? [{ label: "Orienter selon les fils", disabled: ro, run: orientSelection }] : []),
       "-"
     );
     items.push(...anchorMenuItems(ro));

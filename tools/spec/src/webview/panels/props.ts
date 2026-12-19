@@ -171,7 +171,7 @@ function textScaleSection(objs: SpecObject[], dis: string): string {
   if (!withText.length || (objs.length === 1 && objs[0]!.type === "text")) return "";
   const of = (o: SpecObject) => Math.round((o.type === "text" ? ((o.style.textSize as number | null) ?? TEXT_SIZE) / TEXT_SIZE : textScale(o)) * 100) / 100;
   const cur = new Set(withText.map(of)), one = cur.size === 1 ? [...cur][0]! : null;
-  const steps = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5];
+  const steps = [0.35, 0.5, 0.6, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
   return `<section><h5>Texte</h5><label class="pp-line"><span>Taille</span><select data-s="textScale"${dis}>`
     + (one !== null && steps.includes(one) ? "" : `<option selected disabled>—</option>`)
     + steps.map(v => `<option value="${v}"${v === one ? " selected" : ""}>${v * 100} %</option>`).join("")

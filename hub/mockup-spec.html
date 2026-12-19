@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SPEC — maquette affiche vintage</title>
+<style>
+/* Thème « affiche vintage » partagé par les maquettes des applications. Orange par défaut, violet avec data-theme="violet". */
+:root{--paper:#fbe2bd;--o1:#e8570f;--o2:#f08a4b;--o3:#f4a971;--ink:#17110e;--cream:#fff1c9;--yel:#f7d777;--mut:#6a4a32;--bg:#d9b98e;--rays:rgba(255,255,255,0);
+  --head:"Arial Black","Impact","Segoe UI Black",sans-serif;--body:"Segoe UI","Helvetica Neue",Arial,sans-serif;--mono:"Cascadia Mono",Consolas,monospace}
+[data-theme=violet]{--paper:#e9e2ff;--o1:#7a4cff;--o2:#9a7dff;--o3:#c4b0ff;--ink:#130b24;--cream:#f4f1fc;--yel:#d9ccff;--mut:#4f4180;--bg:#b9acea}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);display:grid;place-items:center;font-family:var(--body);color:var(--ink);overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+.poster{position:relative;width:min(1500px,98vw);height:min(940px,96vh);background:var(--paper);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(40,20,5,.35)}
+.poster::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:50;opacity:.2;mix-blend-mode:multiply;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .15 0 0 0 0 .05 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E")}
+
+/* Bandeau */
+.top{flex:none;display:flex;align-items:center;gap:18px;height:54px;font-weight:600;font-size:14px}
+.top .tag{height:100%;background:var(--o2);display:flex;align-items:center;gap:12px;padding:0 26px 0 28px;min-width:360px;position:relative;font-weight:700}
+.top .tag b{font:900 15px var(--head);letter-spacing:.12em}
+.top .tag::after{content:"";position:absolute;right:-70px;top:0;bottom:0;width:80px;transform:skewX(-24deg);z-index:1;
+  background:linear-gradient(90deg,var(--o2) 0 38%,transparent 38% 52%,var(--o2) 52% 78%,transparent 78% 90%,var(--o2) 90%)}
+.top .rule{flex:1;height:5px;background:var(--o2);margin-left:70px}
+.top .end{display:flex;gap:10px;align-items:center;padding-right:24px}
+.halftone::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle,rgba(0,0,0,.13) 0 3.5px,transparent 4px) 0 0/20px 20px}
+
+/* Boutons à ombre dure */
+.btn{background:var(--cream);border:3px solid var(--ink);padding:5px 12px;font-weight:800;font-size:13px;cursor:pointer;box-shadow:3px 3px 0 var(--ink);display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+.btn:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 var(--ink)}
+.btn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--ink)}
+.btn.p,.btn[aria-pressed=true]{background:var(--o1);color:var(--cream)}
+.btn.sm{padding:2px 8px;font-size:12px;border-width:2px;box-shadow:2px 2px 0 var(--ink)}
+kbd{font:900 10px var(--head);background:var(--ink);color:var(--cream);padding:1px 5px}
+.lbl{font:900 10px var(--head);letter-spacing:.2em;background:var(--yel);border:2px solid var(--ink);padding:2px 8px;display:inline-block}
+
+/* Corps */
+.body{flex:1;min-height:0;display:grid;gap:14px;padding:0 24px 0}
+.card{background:var(--paper);border:3px solid var(--ink);box-shadow:5px 5px 0 var(--ink);position:relative}
+.card h3{margin:0;padding:6px 12px;background:var(--ink);color:var(--cream);font:900 11px var(--head);letter-spacing:.22em}
+.scroll{overflow:auto;scrollbar-width:none}
+.stage{position:relative;overflow:hidden;border:3px solid var(--ink);background:repeating-conic-gradient(from -4deg at 50% 50%,var(--o1) 0 8deg,var(--o2) 8deg 16deg,var(--o3) 16deg 24deg,var(--o2) 24deg 32deg)}
+
+/* Pied */
+.foot{flex:none;display:flex;align-items:center;gap:16px;height:44px;padding:0 24px;font-weight:600;font-size:13px}
+.foot .rule{flex:1;height:5px;background:var(--o2)}
+.keys{display:flex;gap:10px;color:var(--mut);font-size:11px;font-weight:700;white-space:nowrap}
+.keys b{background:var(--ink);color:var(--cream);padding:1px 6px;font:900 9px var(--head);margin-right:3px}
+.theme{position:absolute;left:50%;bottom:7px;transform:translateX(-50%);z-index:60;white-space:nowrap}
+@media (max-width:1250px){.top .tag{min-width:260px}.top .rule{margin-left:50px}.foot .keys span:nth-child(n+5){display:none}}
+</style>
+<style>
+.body{grid-template-columns:210px minmax(0,1fr) 250px;grid-template-rows:auto minmax(0,1fr);padding-bottom:6px}
+.tools{grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tools .sep{width:5px;height:26px;background:var(--o2);margin:0 4px}
+.tool{width:42px;height:42px;padding:0;flex-direction:column;gap:0;justify-content:center;line-height:1}
+.tool svg{width:18px;height:18px;fill:currentColor}
+.tool small{font:900 8px var(--head);opacity:.7;margin-top:2px}
+.tools .spacer{flex:1}
+
+.plan{display:flex;flex-direction:column;min-height:0}
+.plan ul{list-style:none;margin:0;padding:8px 8px 10px;font-size:13px;font-weight:600}
+.plan li{padding:4px 8px;display:flex;gap:6px;cursor:pointer;border:2px solid transparent}
+.plan li.h2{margin-left:14px;font-weight:500}
+.plan li.h3{margin-left:28px;font-weight:500;color:var(--mut)}
+.plan li.on{background:var(--cream);border-color:var(--ink);box-shadow:3px 3px 0 var(--ink)}
+.plan li i{font-style:normal;color:var(--o1)}
+.pages{display:flex;gap:6px;padding:8px;border-top:3px solid var(--ink);margin-top:auto}
+.pages .pg{width:34px;height:46px;background:var(--cream);border:2px solid var(--ink);box-shadow:2px 2px 0 var(--ink);display:grid;place-items:end center;font:900 9px var(--head);padding-bottom:2px}
+.pages .pg.on{outline:3px solid var(--o1);outline-offset:2px}
+
+.stage{display:grid;place-items:center}
+.sheet{position:relative;height:calc(100% - 36px);aspect-ratio:1/1.414;background:#fffdf7;border:3px solid var(--ink);box-shadow:10px 10px 0 var(--ink);color:#111;padding:6% 7%;overflow:hidden;transform:rotate(-1deg)}
+.sheet h2{margin:0 0 .2em;font:900 clamp(14px,2.2vh,22px) var(--head);letter-spacing:.04em;color:var(--o1)}
+.sheet p{margin:.3em 0 .8em;font-size:clamp(8px,1.15vh,11px);line-height:1.5;color:#444}
+.sheet svg{width:100%;height:auto;display:block}
+.sheet .fig{font-size:clamp(7px,1vh,10px);color:#555;text-align:center;margin-top:3px}
+.sheet table{width:100%;border-collapse:collapse;font-size:clamp(7px,1vh,10px);margin-top:8px}
+.sheet th{background:var(--ink);color:var(--cream);text-align:left;padding:2px 6px}
+.sheet td{border:1px solid #bbb;padding:2px 6px}
+.zoom{position:absolute;left:12px;bottom:10px;display:flex;gap:6px;z-index:3}
+.hint{position:absolute;right:12px;bottom:10px;z-index:3;background:var(--ink);color:var(--cream);font:900 11px var(--head);letter-spacing:.12em;padding:4px 10px;box-shadow:3px 3px 0 var(--o1)}
+
+.props{display:flex;flex-direction:column;min-height:0}
+.props .grp{padding:10px 12px;border-bottom:2px dashed var(--ink);font-size:12px}
+.props .grp:last-child{border:0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:5px 0}
+.row label{font-weight:700;color:var(--mut)}
+.row input[type=text],.row input[type=number]{width:96px;border:2px solid var(--ink);background:var(--cream);padding:2px 6px;font:600 12px var(--mono);box-shadow:2px 2px 0 var(--ink)}
+.sw{display:flex;gap:6px}.sw i{width:22px;height:22px;border:2px solid var(--ink);cursor:pointer;box-shadow:2px 2px 0 var(--ink)}
+.sw i.on{outline:3px solid var(--ink);outline-offset:2px}
+.port{display:flex;justify-content:space-between;font:600 12px var(--mono);padding:2px 0}
+.port span:last-child{color:var(--o1);font-weight:700}
+@media (max-width:1250px){.body{grid-template-columns:170px minmax(0,1fr) 210px;gap:10px;padding:0 14px}.tool{width:36px;height:38px}.tools{gap:5px;flex-wrap:nowrap}.tools .btn:not(.tool){padding:4px 8px}.row input[type=text],.row input[type=number]{width:78px}}
+</style>
+<style id="calm">
+/* Version allégée : peu de cadres, l'ombre dure et le contour noir sont réservés à ce qui est actif. */
+.btn{background:none;border:2px solid transparent;box-shadow:none;padding:4px 10px}
+.btn:hover{background:var(--cream);border-color:var(--ink);transform:none;box-shadow:none}
+.btn:active{transform:none}
+.btn.p,.btn[aria-pressed=true]{background:var(--o1);border-color:var(--o1);color:var(--cream);box-shadow:none}
+.btn.sm{border-width:2px;box-shadow:none;padding:2px 8px}
+.btn.tool{border-color:transparent}
+.card{background:none;border:0;border-top:3px solid var(--ink);box-shadow:none}
+.card h3{background:none;color:var(--o1);padding:8px 0 4px;letter-spacing:.26em}
+.lbl{background:none;border:0;padding:0;color:var(--o1);display:block;margin:2px 0 4px}
+.body{gap:22px;padding:0 28px 4px}
+.stage{border:0}
+.halftone::before{opacity:.5}
+.theme{box-shadow:none;background:var(--paper);border-color:var(--ink)}
+.top .search{box-shadow:none;border-width:2px;background:var(--cream)}
+.top select{box-shadow:none;border-width:2px;background:none}
+.foot .keys b{background:none;color:var(--o1);padding:0 4px 0 0}
+.props .grp{border-bottom:1px solid rgba(0,0,0,.2);padding:12px 2px}
+.row input[type=text],.row input[type=number]{border:0;border-bottom:2px solid var(--ink);background:none;box-shadow:none;border-radius:0}
+.sw i{box-shadow:none;border-width:2px}
+.plan li{border:0}
+.plan li.on{background:var(--yel);box-shadow:none}
+.pages{border-top:1px solid rgba(0,0,0,.2)}
+.pages .pg{box-shadow:none;background:var(--paper)}
+.hint{bottom:auto;top:10px;background:var(--paper);color:var(--ink);box-shadow:none;padding:3px 8px;border:2px solid var(--ink)}
+.zoom .btn{background:var(--paper);border-color:var(--ink)}
+.sheet{box-shadow:12px 12px 0 var(--ink)}
+/* Elastic Search */
+.check{border-bottom:1px solid rgba(0,0,0,.2)}
+summary{background:none;border:0;border-bottom:3px solid var(--ink);padding:3px 0;color:var(--o1)}
+.facet{border-bottom:1px solid rgba(0,0,0,.12)}
+.chip{background:var(--yel);color:var(--ink)}
+.stage:has(.results){padding:0}
+.results{padding:0 6px 16px 0;gap:0}
+.offer{background:none;border:0;border-bottom:1px solid rgba(0,0,0,.18);box-shadow:none;padding:12px 14px 12px 20px}
+.offer::before{border:0;width:6px}
+.offer[aria-selected=true]{background:var(--cream);transform:none;box-shadow:inset 0 0 0 3px var(--ink),6px 6px 0 var(--o1)}
+.offer .tags{gap:12px}
+.tg{background:none;border:0;padding:0;color:var(--mut);letter-spacing:.14em}
+.tg.new{background:var(--o1);color:var(--cream);padding:1px 6px}
+.tg.fu{background:var(--yel);color:var(--ink);padding:1px 6px}
+.detail textarea{box-shadow:none;border-width:2px;background:none}
+.steps .btn{border-color:var(--ink)}
+.steps .btn[aria-pressed=true]{border-color:var(--o1)}
+.match .tg{color:var(--ink)}
+</style>
+</head>
+<body>
+<main class="poster">
+  <div class="top">
+    <div class="tag"><b>SPEC</b> rapport-ss2.spec.json <span style="margin-left:auto;color:var(--ink);opacity:.6">●</span></div>
+    <div class="rule"></div>
+    <div class="end"><button class="btn sm">Document ▾</button><button class="btn sm">Exporter ▾</button><button class="btn sm p">Enregistrer</button></div>
+  </div>
+
+  <div class="body">
+    <div class="tools" id="tools"></div>
+
+    <aside class="card plan"><h3>PLAN</h3>
+      <ul class="scroll">
+        <li class="on"><i>▾</i>1. Architecture</li>
+        <li class="h2">1.1 Chemin de données</li>
+        <li class="h2">1.2 Contrôle</li>
+        <li class="h3">Machine à états</li>
+        <li><i>▾</i>2. Registres</li>
+        <li class="h2">2.1 Format MIPS</li>
+        <li><i>▸</i>3. Annexes</li>
+      </ul>
+      <div class="pages"><div class="pg on">1</div><div class="pg">2</div><div class="pg">3</div><div class="pg" style="background:var(--o2)">+</div></div>
+    </aside>
+
+    <section class="stage halftone">
+      <div class="sheet">
+        <h2>1. Architecture</h2>
+        <p>Le chemin de données exécute une instruction par cycle. L'unité de contrôle décode le champ <b>opcode</b> et pilote le multiplexeur de l'opérande B.</p>
+        <svg viewBox="0 0 400 190" fill="none" stroke="#111" stroke-width="2">
+          <path d="M70 60H110M70 130H110M190 95H245M310 95H360" stroke-width="2.2"/>
+          <path d="M0 60H30M0 130H30" />
+          <rect x="30" y="40" width="40" height="40" fill="#fff1c9"/><text x="50" y="65" font-size="11" font-weight="700" text-anchor="middle" fill="#111" stroke="none">PC</text>
+          <rect x="30" y="110" width="40" height="40" fill="#f7d777"/><text x="50" y="135" font-size="11" font-weight="700" text-anchor="middle" fill="#111" stroke="none">IMM</text>
+          <rect x="110" y="40" width="80" height="110" fill="#e8570f" stroke-width="3"/><text x="150" y="100" font-size="15" font-weight="900" text-anchor="middle" fill="#fff1c9" stroke="none">REGS</text>
+          <path d="M245 60 310 80V110L245 130z" fill="#fff1c9" stroke-width="3"/><text x="275" y="100" font-size="12" font-weight="800" text-anchor="middle" fill="#111" stroke="none">ALU</text>
+          <rect x="360" y="75" width="36" height="40" fill="#f4a971"/><text x="378" y="99" font-size="10" font-weight="700" text-anchor="middle" fill="#111" stroke="none">RES</text>
+          <path d="M150 150V175H340V95" stroke-dasharray="5 4" stroke="#e8570f"/>
+          <circle cx="204" cy="95" r="3.5" fill="#111"/>
+        </svg>
+        <div class="fig">Figure 1 — Chemin de données simplifié</div>
+        <table><tr><th>Signal</th><th>Dir.</th><th>Description</th></tr>
+          <tr><td>clk</td><td>E</td><td>Horloge système</td></tr><tr><td>alu_op</td><td>E</td><td>Opération [3:0]</td></tr><tr><td>res</td><td>S</td><td>Résultat 32 bits</td></tr></table>
+      </div>
+      <div class="zoom"><button class="btn sm">−</button><button class="btn sm">100 %</button><button class="btn sm">+</button><button class="btn sm">Ajuster</button></div>
+      <div class="hint">PAGE 1 / 3 · A4</div>
+    </section>
+
+    <aside class="card props"><h3>PROPRIÉTÉS</h3>
+      <div class="scroll">
+        <div class="grp"><span class="lbl">BLOC</span>
+          <div class="row"><label>Nom</label><input type="text" value="REGS"></div>
+          <div class="row"><label>Type</label><input type="text" value="Registre"></div>
+          <div class="row"><label>Largeur</label><input type="number" value="80"></div>
+          <div class="row"><label>Hauteur</label><input type="number" value="110"></div>
+        </div>
+        <div class="grp"><span class="lbl">COULEUR</span>
+          <div class="row"><div class="sw" id="sw"><i style="background:#e8570f" class="on"></i><i style="background:#f7d777"></i><i style="background:#fff1c9"></i><i style="background:#f4a971"></i><i style="background:#17110e"></i></div></div>
+        </div>
+        <div class="grp"><span class="lbl">PORTS</span>
+          <div class="port"><span>→ ra</span><span>[4:0]</span></div><div class="port"><span>→ rb</span><span>[4:0]</span></div>
+          <div class="port"><span>→ wd</span><span>[31:0]</span></div><div class="port"><span>← qa</span><span>[31:0]</span></div>
+          <button class="btn sm" style="margin-top:6px">+ port</button>
+        </div>
+        <div class="grp"><span class="lbl">ACTIONS</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn sm">★ Style par défaut</button><button class="btn sm">▦ Signaux</button><button class="btn sm">Redresser fils</button></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="foot"><span>Sélection : 1 bloc</span><div class="rule"></div>
+    <div class="keys"><span><b>T</b>texte</span><span><b>B</b>blocs</span><span><b>C</b>fil</span><span><b>S</b>état</span><span><b>G</b>tableau</span><span><b>Ctrl+1</b>ajuster</span><span><b>Ctrl+Z</b>annuler</span></div></div>
+  <button class="btn sm theme" id="theme">Thème : orange</button>
+</main>
+<script>
+const I={
+ sel:'<path d="M4 2l12 8-5 1 3 6-3 1-3-6-4 3z"/>',txt:'<path d="M3 3h14v4h-2V5h-4v10h2v2H7v-2h2V5H5v2H3z"/>',blk:'<path d="M2 4h16v12H2zm3 3v6h10V7z"/>',
+ shp:'<path d="M2 11h9v7H2zM12 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"/>',wire:'<path d="M2 14h6V6h10v2H10v8H2z"/>',st:'<path d="M10 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm0 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/>',
+ tab:'<path d="M2 3h16v14H2zm2 4v3h5V7zm7 0v3h5V7zm-7 5v3h5v-3zm7 0v3h5v-3z"/>',code:'<path d="M7 4 1 10l6 6 2-2-4-4 4-4zM13 4l-2 2 4 4-4 4 2 2 6-6z"/>',sum:'<path d="M3 3h14v3h-2V5H7l5 5-5 5h8v-1h2v3H3v-2l5-5-5-5z"/>',bits:'<path d="M2 6h4v8H2zM7 6h4v8H7zM12 6h6v8h-6z"/>'
+};
+const T=[["sel","V"],["txt","T"],["blk","B"],["shp","R"],["wire","C"],["st","S"],["tab","G"],["code","K"],["sum","M"],["bits","F"]];
+const tools=document.getElementById("tools");
+tools.innerHTML=T.map(([k,l],i)=>`<button class="btn tool" aria-pressed="${i===0}" data-i="${i}"><svg viewBox="0 0 20 20">${I[k]}</svg><small>${l}</small></button>`).join("")+'<span class="sep"></span><button class="btn">Blocs ▾</button><button class="btn">Formes ▾</button><button class="btn">Insérer ▾</button><span class="spacer"></span><button class="btn sm">↶</button><button class="btn sm">↷</button>';
+tools.onclick=e=>{const b=e.target.closest(".tool");if(!b)return;tools.querySelectorAll(".tool").forEach(x=>x.setAttribute("aria-pressed",x===b))};
+document.getElementById("sw").onclick=e=>{if(e.target.tagName==="I"){document.querySelectorAll("#sw i").forEach(i=>i.classList.toggle("on",i===e.target))}};
+const th=document.getElementById("theme");
+th.onclick=()=>{const v=document.documentElement.dataset.theme==="violet";document.documentElement.dataset.theme=v?"":"violet";th.textContent="Thème : "+(v?"orange":"violet")};
+</script>
+</body>
+</html>

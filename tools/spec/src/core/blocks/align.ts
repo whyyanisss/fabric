@@ -1,6 +1,7 @@
 import type { Id, SpecDocument, SpecObject } from "../model/types.ts";
 import { blockProps, portPlaces, portRange, type Port } from "./blocks.ts";
 import { connectorProps, resolveEnd } from "../connectors/connectors.ts";
+import type { Guide as Level } from "../geometry/geometry.ts";
 
 /**
  * Fils droits : aligner les ports reliés pour éviter les coudes inutiles. Deux moyens, au choix du concepteur :
@@ -55,6 +56,12 @@ function targets(o: SpecObject, links: Link[]): Map<string, number> {
   return want;
 }
 
+/** Position (mm) le long d'un côté → fraction enregistrée dans le port. */
+export function sideFraction(o: { w: number; h: number }, side: Port["side"], v: number): number {
+  const len = side === "left" || side === "right" ? o.h : o.w;
+  return Math.max(0, Math.min(1, Math.round((v / len) * 1e6) / 1e6));
+}
+
 /** Positions qui rendraient droits les fils des ports d'un bloc (aimant quand on glisse un port à la main). */
 export function alignTargets(doc: SpecDocument, blockId: Id): Map<string, number> {
   const o = doc.objects[blockId];
@@ -75,7 +82,7 @@ export function alignPorts(doc: SpecDocument, blockId: Id, onlyWire?: Id): numbe
     // Déjà en face : rien à fixer (le port garde sa répartition automatique).
     if (Math.abs((pt.side === "left" || pt.side === "right" ? pl.y : pl.x) - v) < 0.01) return pt;
     n++;
-    return { ...pt, at: v };
+    return { ...pt, t: sideFraction(o, pt.side, v) };
   });
   if (n) o.props = { ...o.props, ports };
   return n;
@@ -113,7 +120,38 @@ export function straightenWire(doc: SpecDocument, wireId: Id): boolean {
 
 /** Revient à la répartition automatique des ports d'un bloc ; renvoie le nombre de ports concernés. */
 export function resetPorts(o: SpecObject): number {
-  const p = blockProps(o), n = p.ports.filter(pt => pt.at !== undefined).length;
-  if (n) o.props = { ...o.props, ports: p.ports.map(({ at: _a, ...pt }) => pt) };
+  const p = blockProps(o), n = p.ports.filter(pt => pt.t !== undefined).length;
+  if (n) o.props = { ...o.props, ports: p.ports.map(({ t: _t, ...pt }) => pt) };
   return n;
+}
+
+/**
+ * Aimant des fils pendant le déplacement d'un bloc : quand un de ses fils est presque droit, le bloc se cale pour qu'il
+ * le soit et un trait le montre. Seuls ses propres fils comptent ; à écart égal, le décalage qui en redresse le plus
+ * l'emporte. Rien d'autre que le bloc glissé ne bouge.
+ */
+export function portSnap(doc: SpecDocument, blockId: Id, dx: number, dy: number, tol: number): { dx: number; dy: number; gx: Level[]; gy: Level[] } {
+  const out = { dx, dy, gx: [] as Level[], gy: [] as Level[] };
+  const o = doc.objects[blockId];
+  if (!o || o.type !== "block" || o.rot) return out;
+  const moved = { ...o, x: o.x + dx, y: o.y + dy }, places = portPlaces(o);
+  const best: Record<"x" | "y", { delta: number; count: number; at: number; from: number; to: number } | null> = { x: null, y: null };
+  const links = facingLinks({ ...doc, objects: { ...doc.objects, [o.id]: moved } }, moved)
+    .map(l => {
+      const pl = places.find(q => q.port.id === l.port.id)!, vertical = l.port.side === "left" || l.port.side === "right";
+      const px = moved.x + pl.x, py = moved.y + pl.y;
+      return vertical
+        ? { axis: "y" as const, delta: r2(l.other.y - py), at: l.other.y, a: px, b: l.other.x }
+        : { axis: "x" as const, delta: r2(l.other.x - px), at: l.other.x, a: py, b: l.other.y };
+    });
+  for (const l of links) {
+    if (Math.abs(l.delta) > tol) continue;
+    const count = links.filter(q => q.axis === l.axis && Math.abs(q.delta - l.delta) < 0.005).length;
+    const cur = best[l.axis];
+    if (cur && (cur.count > count || (cur.count === count && Math.abs(cur.delta) <= Math.abs(l.delta)))) continue;
+    best[l.axis] = { delta: l.delta, count, at: l.at, from: Math.min(l.a, l.b), to: Math.max(l.a, l.b) };
+  }
+  if (best.y) { out.dy = r2(dy + best.y.delta); out.gy = [{ at: best.y.at, from: best.y.from, to: best.y.to, kind: "center" }]; }
+  if (best.x) { out.dx = r2(dx + best.x.delta); out.gx = [{ at: best.x.at, from: best.x.from, to: best.x.to, kind: "center" }]; }
+  return out;
 }

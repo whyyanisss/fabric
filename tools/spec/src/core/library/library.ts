@@ -6,6 +6,7 @@ import {
   BLOCK_FORMS, CATEGORY_KEYS, SIDES, blockMinSize, blockNaturalSize, type BlockForm, type BlockProps, type Category, type Port, type PortDir, type Side, type Variant
 } from "../blocks/blocks.ts";
 import { PITCH } from "../blocks/blocks.ts";
+import { upgradeBlockPorts } from "../model/legacyPorts.ts";
 import { nextInstanceName } from "../blocks/catalog.ts";
 
 /** Bloc compact dont le titre est un simple préfixe (« r », « a ») : nom d'instance numéroté (r1, r2…), comme Venturi. */
@@ -143,7 +144,11 @@ export function resolveBlock(def: ComponentDef, given: Values = {}): BlockProps 
 }
 
 /** Objets d'un composite, liaisons appliquées (repère de l'instance). */
-export const resolveComposite = (def: ComponentDef, given: Values = {}): SpecObject[] => bindDeep(clone(def.composite!.objects), { name: def.name, ...paramValues(def, given) });
+export const resolveComposite = (def: ComponentDef, given: Values = {}): SpecObject[] => {
+  const objects = bindDeep(clone(def.composite!.objects), { name: def.name, ...paramValues(def, given) });
+  for (const o of objects) upgradeBlockPorts(o, false); // composant enregistré avant la version 2 : positions en mm
+  return objects;
+};
 
 /**
  * Nouvelle instance d'un composant, posée en (x, y) (arrondis au pas). Copie la définition dans le document si elle

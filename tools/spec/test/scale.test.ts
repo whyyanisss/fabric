@@ -7,8 +7,8 @@ const obj = (type: string, props: Record<string, unknown> = {}) => ({ type, x: 2
 const anchor = { x: 10, y: 10 };
 
 test("agrandir une sélection : positions et tailles suivent autour du coin fixe", () => {
-  const b = scaledObject(obj("block", { ports: [{ id: "p", name: "a", dir: "in", width: 1, side: "left", at: 4 }] }), anchor, 2);
-  assert.deepEqual([b.x, b.y, b.w, b.h, (b.props.ports as { at: number }[])[0]!.at], [30, 50, 40, 20, 8]);
+  const b = scaledObject(obj("block", { ports: [{ id: "p", name: "a", dir: "in", width: 1, side: "left", t: 0.4 }] }), anchor, 2);
+  assert.deepEqual([b.x, b.y, b.w, b.h, (b.props.ports as { t: number }[])[0]!.t], [30, 50, 40, 20, 0.4]);
   const t = scaledObject(obj("text"), anchor, 2);
   assert.deepEqual([t.x, t.w, t.h], [30, 40, 10]);
   const w = scaledObject(obj("connector", { from: { x: 20, y: 20 }, to: { obj: "o", port: "p" }, waypoints: [[15, 10]] }), anchor, 2);

@@ -38,7 +38,7 @@ app.innerHTML = `
   <span class="pnav"><button data-a="prevPage" class="icon" title="Page précédente (Page préc.)" aria-label="Page précédente">${icon("prev", 14)}</button>Page <input id="pgnum" type="number" min="1" aria-label="Aller à la page"> / <span id="pgcount"></span><button data-a="nextPage" class="icon" title="Page suivante (Page suiv.)" aria-label="Page suivante">${icon("next", 14)}</button></span>
   <button data-a="pageSetup" id="pagefmt" class="stb" title="Mise en page de la page courante" aria-haspopup="dialog">A4 portrait ▾</button>
   <button data-a="grid" id="gridbtn" class="stb" title="Grille et magnétisme" aria-haspopup="dialog">Grille ▾</button>
-  <button data-a="autoHelp" id="autobtn" class="stb" title="Aide automatique : aligner les ports reliés quand on lâche un bloc, écarter les textes des fils qui chevauchent" aria-pressed="true">${icon("magnet", 13)}<span>Aide auto</span></button>
+  <button data-a="autoHelp" id="autobtn" class="stb" title="Aide automatique : écarter les textes des fils qui chevauchent" aria-pressed="true">${icon("magnet", 13)}<span>Aide auto</span></button>
   <span id="st-cursor"></span>
   <span class="grow" id="st-hint"></span>
   <span id="st-sync"></span>

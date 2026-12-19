@@ -22,11 +22,6 @@ export interface InteractContext {
   timingEdit(id: Id, e: TimingEdit): void;
   /** « + » d'un côté d'un bloc sélectionné : un port de plus, à nommer aussitôt. */
   addPort(id: Id, side: "left" | "right" | "top" | "bottom"): void;
-  /** Après un déplacement d'objets (même étape d'annulation) : leurs ports reliés s'alignent sur leurs fils. */
-  afterMove(d: SpecDocument, ids: Id[]): void;
-  /** Fil créé : le port d'arrivée vient en face du départ (fil droit, sans coudes pour rien). */
-  afterWire(d: SpecDocument, id: Id): void;
-  /** Style par défaut de son genre appliqué à un objet qu'on crée (renvoie l'objet). */
   withDefaults(o: SpecObject): SpecObject;
   /** Champs de bits : nommer sur place les bits a..b (petit champ de saisie posé sur la case). */
   editBitfield(id: Id, a: number, b: number, seed?: string): void;

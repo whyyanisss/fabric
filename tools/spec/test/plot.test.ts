@@ -77,3 +77,56 @@ test("une division écrite dans le numérateur ou le dénominateur devient une p
   assert.deepEqual(parts("(p/ω_0)^2"), [{ text: "(" }, { num: "p", den: "ω_0" }, { text: ")^2" }]);
   assert.deepEqual(parts("1 + τ p"), [{ text: "1 + τ p" }]);
 });
+
+test("gain : une formule est composée comme dans la fonction de transfert, un mot reste un mot", async () => {
+  const { blockNaturalSize, blockScene } = await import("../src/core/blocks/blocks.ts");
+  const o = createBlock("gain", "p", 0, 0, FONTS);
+  const draw = (title: string) => { o.props = { ...o.props, title }; Object.assign(o, blockNaturalSize(o, FONTS)); return blockScene(o, FONTS).fragments.map(f => f.text); };
+  assert.ok(draw("K").includes("K"));
+  assert.equal(o.w, 10);
+  const texts = draw("A0/(1+jf/f0)");
+  assert.ok(texts.includes("A") && !texts.some(t => t.includes("/")), texts.join("|"));
+  assert.ok(o.w > 10 && o.w === o.h);
+});
+
+test("un texte grossi agrandit la taille confortable du bloc", async () => {
+  const { blockNaturalSize } = await import("../src/core/blocks/blocks.ts");
+  const o = createBlock("tf", "p", 0, 0, FONTS);
+  const n = blockNaturalSize(o, FONTS), big = blockNaturalSize({ ...o, style: { textScale: 3 } }, FONTS);
+  assert.ok(big.h > n.h && big.w >= n.w);
+});
+
+test("un gain se retourne et pivote : le triangle pointe vers sa sortie", async () => {
+  const { blockNaturalSize, blockScene, portPlaces } = await import("../src/core/blocks/blocks.ts");
+  const { mirrorBlock, quarterTurn } = await import("../src/core/blocks/orient.ts");
+  const o = createBlock("gain", "p", 20, 20, FONTS);
+  const side = () => Object.fromEntries(portPlaces(o).map(p => [p.port.name, p.port.side]));
+  const shape = () => blockScene(o, FONTS).paths[0]!.d;
+  const right = shape();
+  mirrorBlock(o);
+  assert.deepEqual(side(), { in: "right", out: "left" });
+  assert.notEqual(shape(), right);
+  mirrorBlock(o);
+  assert.equal(shape(), right);
+  quarterTurn(o);
+  assert.deepEqual(side(), { in: "top", out: "bottom" });
+  assert.deepEqual(blockNaturalSize(o, FONTS), { w: o.w, h: o.h });
+});
+
+test("aimant de port à port : le bloc déplacé se cale au niveau du port voisin", async () => {
+  const { portSnap } = await import("../src/core/blocks/align.ts");
+  const { createDocument } = await import("../src/core/model/index.ts");
+  const doc = createDocument("t"), page = doc.pages[0]!.id;
+  const a = createBlock("gain", page, 20, 20, FONTS), b = createBlock("tf", page, 60, 40, FONTS);
+  for (const o of [a, b]) { doc.objects[o.id] = o; doc.pages[0]!.order.push(o.id); }
+  const want = a.y + a.h / 2 - (b.y + b.h / 2);
+  assert.equal(portSnap(doc, b.id, 0, want + 0.7, 1.5).gy.length, 0, "sans fil : pas d'aimant");
+  const { createConnector } = await import("../src/core/connectors/connectors.ts");
+  const port = (o: typeof a, dir: string) => (o.props.ports as { id: string; dir: string }[]).find(p => p.dir === dir)!.id;
+  doc.objects.w = createConnector(doc, "w", page, { obj: a.id, port: port(a, "out") }, { obj: b.id, port: port(b, "in") });
+  doc.pages[0]!.order.push("w");
+  const s = portSnap(doc, b.id, 0, want + 0.7, 1.5);
+  assert.equal(s.dy, want);
+  assert.equal(s.gy.length, 1);
+  assert.equal(portSnap(doc, b.id, 0, want + 4, 1.5).gy.length, 0);
+});

@@ -67,6 +67,7 @@ export interface DocumentMenuContext {
   fonts(): void;
   grid(): void;
   newMaster(): void;
+  cover(): void;
   viewJson(): void;
   find(): void;
   copyMarkdown(): void;
@@ -83,6 +84,7 @@ export function documentMenuItems(c: DocumentMenuContext): (MenuItem | "-")[] {
     { label: "Polices du document…", hint: `${f?.sans ?? "IBM Plex Sans"} · ${f?.mono ?? "IBM Plex Mono"}`, disabled: !c.editable, run: () => c.fonts() },
     { label: "Mise en page de la page…", disabled: !c.editable, run: () => c.pageSetup() },
     { label: "Grille et magnétisme…", run: () => c.grid() },
+    { label: "Page de garde…", disabled: !c.editable, run: () => c.cover() },
     { label: "Nouvelle page modèle (en-tête, pied numéroté)", disabled: !c.editable, run: () => c.newMaster() },
     "-",
     { label: "Rechercher dans le document…", hint: "Ctrl+F", run: () => c.find() },

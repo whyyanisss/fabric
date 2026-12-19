@@ -1,4 +1,5 @@
 import type { Id, SpecDocument, SpecObject } from "../model/types.ts";
+import { KEEP_SLACK, follow } from "./follow.ts";
 import { junctionDots, type WireEnd } from "./junctions.ts";
 import type { FontKey, FontSet } from "../text/fonts.ts";
 import type { TextFragment } from "../text/layout.ts";
@@ -194,8 +195,10 @@ function joint(k: "x" | "y", a: EndPoint, b: EndPoint, A: Pt, B: Pt, A2: Pt, B2:
  * Fil orthogonal automatique de A à B. A et B partent perpendiculairement à leur bord (départ de 5 mm) ; on essaie
  * les tracés en L, en Z et en U, et l'on garde le plus court qui ne revient pas dans un bloc relié, avec le moins de
  * coudes. Deux ports face à face à la même hauteur donnent un fil droit.
+ * `prev` : le tracé actuel. Il est GARDÉ tant qu'il reste valable et à peu près aussi bon qu'un neuf : un fil ne
+ * change pas de chemin parce qu'un bloc a bougé à côté.
  */
-export function orthogonal(a: EndPoint, b: EndPoint, avoid: Rect[] = []): Pt[] {
+export function orthogonal(a: EndPoint, b: EndPoint, avoid: Rect[] = [], prev: Pt[] = []): Pt[] {
   const A: Pt = { x: a.x, y: a.y }, B: Pt = { x: b.x, y: b.y };
   const A2: Pt = { x: a.x + a.nx * STUB, y: a.y + a.ny * STUB }, B2: Pt = { x: b.x + b.nx * STUB, y: b.y + b.ny * STUB };
   // Face à face, alignés : fil direct (sauf s'il traverserait un bloc : on le contourne).
@@ -235,6 +238,20 @@ export function orthogonal(a: EndPoint, b: EndPoint, avoid: Rect[] = []): Pt[] {
     for (let i = 1; i < pts.length; i++) if (Math.abs(pts[i]!.x - pts[i - 1]!.x) + Math.abs(pts[i]!.y - pts[i - 1]!.y) < 2 - 1e-6) tiny++;
     const score = len + (pts.length - 2) * 2 + back * 1000 + hit * 200 + tiny * 3;
     if (score < bestScore) { bestScore = score; best = pts; }
+  }
+  const kept = follow(prev, a, b);
+  if (kept) {
+    const measure = (pts: Pt[]) => {
+      let len = 0, hit = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const p = pts[i - 1]!, q = pts[i]!;
+        len += Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
+        for (const r of avoid) if (crosses(p, q, r)) hit++;
+      }
+      return { len, hit };
+    };
+    const old = measure(kept), neu = measure(best!);
+    if (old.hit <= neu.hit && kept.length <= best!.length && old.len <= neu.len + KEEP_SLACK) return kept;
   }
   return best!;
 }
@@ -298,7 +315,7 @@ export function curve(a: EndPoint, b: EndPoint): Pt[] {
 }
 
 /** Tracé (repère de la page) d'une connexion. */
-export function routePoints(get: (id: Id) => SpecObject | undefined, c: ConnectorProps, obstacles: Rect[] = []): { pts: Pt[]; a: EndPoint; b: EndPoint } | null {
+export function routePoints(get: (id: Id) => SpecObject | undefined, c: ConnectorProps, obstacles: Rect[] = [], prev: Pt[] = []): { pts: Pt[]; a: EndPoint; b: EndPoint } | null {
   const a = resolveEnd(get, c.from), b = resolveEnd(get, c.to);
   if (!a || !b) return null;
   const wps = (c.waypoints ?? []).map(([x, y]) => ({ x, y }));
@@ -314,9 +331,10 @@ export function routePoints(get: (id: Id) => SpecObject | undefined, c: Connecto
     const avoid: Rect[] = [];
     for (const e of [c.from, c.to]) { const id = endObject(e), o = id ? get(id) : undefined; if (o && !o.rot) avoid.push({ x: o.x, y: o.y, w: o.w, h: o.h }); }
     // Obstacles voisins : seulement ceux qui touchent la zone entre les deux extrémités (coût borné).
-    const m = 2 * STUB, x0 = Math.min(a.x, b.x) - m, x1 = Math.max(a.x, b.x) + m, y0 = Math.min(a.y, b.y) - m, y1 = Math.max(a.y, b.y) + m;
+    const m = 2 * STUB, xs = [a.x, b.x, ...prev.map(p => p.x)], ys = [a.y, b.y, ...prev.map(p => p.y)];
+    const x0 = Math.min(...xs) - m, x1 = Math.max(...xs) + m, y0 = Math.min(...ys) - m, y1 = Math.max(...ys) + m;
     for (const r of obstacles) if (r.x < x1 && r.x + r.w > x0 && r.y < y1 && r.y + r.h > y0 && !avoid.some(q => q.x === r.x && q.y === r.y && q.w === r.w && q.h === r.h)) avoid.push(r);
-    pts = orthogonal(a, b, avoid);
+    pts = orthogonal(a, b, avoid, prev);
   }
   return { pts, a, b };
 }
@@ -383,7 +401,8 @@ export function relayoutConnector(doc: SpecDocument, o: SpecObject, get: (id: Id
     c = { ...c, [k]: { x: r4(o.x + p[0]), y: r4(o.y + p[1]) } };
     changed = true;
   }
-  const r = routePoints(onPage, c, obstacles ?? obstaclesOf(doc, o.page, get));
+  const prev = c.points.map(([x, y]) => ({ x: o.x + x, y: o.y + y }));
+  const r = routePoints(onPage, c, obstacles ?? obstaclesOf(doc, o.page, get), prev);
   if (!r) return false;
   const xs = r.pts.map(p => p.x), ys = r.pts.map(p => p.y);
   const x = r4(Math.min(...xs)), y = r4(Math.min(...ys));

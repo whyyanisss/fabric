@@ -4,14 +4,11 @@ import { analogPlaces, orientAnalog, type Turn } from "./analog.ts";
 import { blockProps } from "./blocks.ts";
 
 /**
- * Redressement automatique des composants analogiques : chacun se tourne (ou se retourne) seul pour que ses bornes
- * câblées regardent leurs fils. Sans lui, il faudrait faire pivoter chaque résistance, chaque transistor à la main
- * après avoir tiré les fils.
+ * Orientation des composants analogiques sur leurs fils, à la demande (clic droit ▸ Orienter selon les fils) : chaque
+ * composant choisi se tourne ou se retourne pour que ses bornes câblées regardent leurs fils. Jamais de lui-même.
  *
  * Critère : la somme des distances (en L) entre chaque borne câblée et l'autre bout de son fil. À longueur égale, on
- * préfère la position d'origine (sans quart de tour ni miroir), d'où « redresser » : le composant revient droit dès que
- * rien ne le justifie autrement. La case « Redressement automatique » du panneau (`pinned`) le coupe pour un composant.
- * Tourner ou retourner à la main n'y change rien : le composant reprend aussitôt la meilleure orientation.
+ * préfère la position d'origine (sans quart de tour ni miroir).
  */
 
 /** Symboles qui ne se tournent jamais : la masse pend, l'alimentation se dresse. */
@@ -23,13 +20,13 @@ const TURNS: Turn[] = [0, 90, 180, 270];
 const movable = (o: SpecObject | undefined): o is SpecObject => {
   if (!o || o.type !== "block" || o.locked || o.rot !== 0) return false;
   const p = blockProps(o);
-  return !!p.symbol && !p.pinned && !UPRIGHT_ONLY.has(p.symbol);
+  return !!p.symbol && !UPRIGHT_ONLY.has(p.symbol);
 };
 
 const penalty = (turn: Turn, flip: boolean) => Math.min(turn / 90, 4 - turn / 90) % 4 * TURN_COST + (flip ? FLIP_COST : 0);
 
-/** Redresse les composants du document ; renvoie le nombre de composants tournés. */
-export function uprightAnalog(doc: SpecDocument): number {
+/** Oriente les composants `only` (tous par défaut) ; renvoie le nombre de composants tournés. */
+export function uprightAnalog(doc: SpecDocument, only?: ReadonlySet<Id>): number {
   const connectors = Object.values(doc.objects).filter(o => o.type === "connector");
   if (!connectors.length) return 0;
   const get = (id: Id) => doc.objects[id];
@@ -40,7 +37,7 @@ export function uprightAnalog(doc: SpecDocument): number {
     for (const c of connectors) {
       const cp = connectorProps(c);
       for (const [mine, other] of [[cp.from, cp.to], [cp.to, cp.from]] as const) {
-        if (isFree(mine) || !("port" in mine) || !movable(get(mine.obj))) continue;
+        if (isFree(mine) || !("port" in mine) || (only && !only.has(mine.obj)) || !movable(get(mine.obj))) continue;
         if (!isFree(other) && "obj" in other && other.obj === mine.obj) continue;
         const at = resolveEnd(get, other);
         if (!at) continue;

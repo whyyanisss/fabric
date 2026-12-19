@@ -1,4 +1,5 @@
 import { CURRENT_VERSION, FORMAT } from "./types.ts";
+import { upgradeDocumentPorts } from "./legacyPorts.ts";
 
 /**
  * Cadre de migration du format.
@@ -7,12 +8,11 @@ import { CURRENT_VERSION, FORMAT } from "./types.ts";
  * jamais qu'en version courante ; on lit toutes les versions passées. Une migration est une fonction pure qui
  * reçoit une copie (elle peut donc la modifier) et ne doit jamais supprimer d'information sans équivalent.
  *
- * Pour ajouter la version 2 : passer CURRENT_VERSION à 2, ajouter `1: d => { … ; d.version = 2; return d; }`
- * ci-dessous, et un test qui charge un fichier v1 réel.
+ * Version 2 : la place d'un port est une fraction de son côté (voir legacyPorts.ts).
  */
 export type Migration = (doc: Record<string, unknown>) => Record<string, unknown>;
 
-export const MIGRATIONS: Readonly<Record<number, Migration>> = {};
+export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: upgradeDocumentPorts };
 
 export type MigrateResult =
   | { status: "ok"; doc: Record<string, unknown>; from: number }

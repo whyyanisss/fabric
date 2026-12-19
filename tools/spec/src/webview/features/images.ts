@@ -1,5 +1,5 @@
 import type { HostMessage } from "../../shared/protocol.ts";
-import type { SpecDocument } from "../../core/model/types.ts";
+import type { Asset, SpecDocument } from "../../core/model/types.ts";
 import { fontEpoch } from "../../core/text/fonts.ts";
 import { createImage, imageSize, isImageMime } from "../../core/images/image.ts";
 import { setAssetResolver } from "../canvas/render.ts";
@@ -64,8 +64,21 @@ export async function sendImageFile(file: File, at: { pageId: string; x: number;
   vscode.postMessage({ type: "saveAsset", req, mime: file.type, data: btoa(bin) });
 }
 
+/** Ressources demandées par une autre fonction (page de garde) : rendues à l'appelant au lieu d'être posées. */
+const waiting = new Map<number, (asset: Asset) => void>();
+
+export function saveAssetText(mime: string, text: string): Promise<Asset> {
+  const buf = new TextEncoder().encode(text);
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  const req = ++imageReq;
+  return new Promise(res => { waiting.set(req, res); vscode.postMessage({ type: "saveAsset", req, mime, data: btoa(bin) }); });
+}
+
 export async function onAssetSaved(m: Extract<HostMessage, { type: "assetSaved" }>): Promise<void> {
   assetUrls.set(m.asset.path, m.dataUrl);
+  const caller = waiting.get(m.req);
+  if (caller) { waiting.delete(m.req); caller(m.asset); return; }
   const at0 = pendingImages.get(m.req);
   pendingImages.delete(m.req);
   const size = await new Promise<{ w: number; h: number }>(res => {

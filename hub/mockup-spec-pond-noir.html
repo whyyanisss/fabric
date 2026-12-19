@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SPEC — maquette bassin noir</title>
+<style>
+:root{--fg:#17171a;--mut:#8b8b92;--line:#e9e9e7;--paper:#fdfdfc;--soft:#f0f0ee;--o1:#a8705f;--o3:#d6d5d1;--yel:#b9a676;--ink:#26262a;
+ --sans:"Inter","Geist","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;--mono:"Geist Mono","Cascadia Mono",Consolas,monospace}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:14px/1.5 var(--sans);color:var(--fg);overflow:hidden;background-color:var(--paper);
+ background-image:linear-gradient(#efefed 1px,transparent 1px),linear-gradient(90deg,#efefed 1px,transparent 1px);background-size:13px 13px}
+#pond{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:.55}
+button,input,select,textarea{font:inherit;color:inherit}
+.poster{position:relative;height:100%;display:flex;flex-direction:column;padding:14px;gap:14px}
+.card,.top{background:rgba(252,252,251,.8);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:18px;box-shadow:0 8px 30px rgba(20,20,30,.05)}
+.top{flex:none;display:flex;align-items:center;gap:14px;padding:8px 10px 8px 20px}
+.top .tag{display:flex;gap:10px;align-items:baseline;white-space:nowrap;color:var(--mut);font-size:13px}
+.top .tag b{font-weight:500;font-size:19px;letter-spacing:-.02em;color:var(--fg)}
+.top .rule,.top .grow{flex:1}
+.end{display:flex;gap:6px;align-items:center}
+.btn{background:none;border:1px solid transparent;border-radius:99px;padding:5px 13px;cursor:pointer;white-space:nowrap;color:#55555c}
+.btn:hover{background:var(--soft);color:var(--fg)}
+.btn.p,.btn[aria-pressed=true]{background:var(--fg);color:#fff}
+.body{flex:1;min-height:0;display:grid;gap:14px}
+.card{min-height:0;display:flex;flex-direction:column}
+.card h3{margin:0;padding:14px 16px 4px;font:400 11px var(--mono);letter-spacing:.08em;color:var(--mut);text-transform:lowercase}
+.scroll{overflow:auto;scrollbar-width:none;min-height:0}
+.lbl{display:block;font:400 11px var(--mono);color:var(--mut);text-transform:lowercase;margin:2px 0 6px}
+kbd{font:400 11px var(--mono);color:var(--mut);border:1px solid var(--line);border-radius:6px;padding:0 6px}
+.foot{flex:none;display:flex;justify-content:space-between;gap:16px;padding:0 8px;font:400 11px var(--mono);color:var(--mut)}
+.foot .rule{display:none}
+.keys{display:flex;gap:14px;white-space:nowrap;overflow:hidden}
+.keys b{font-weight:400;color:var(--fg);margin-right:4px}
+
+.body{grid-template-columns:200px minmax(0,1fr) 240px;grid-template-rows:auto minmax(0,1fr)}
+.tools{grid-column:1/-1;justify-self:center;display:flex;gap:2px;align-items:center;padding:5px 10px;background:rgba(252,252,251,.85);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:99px;box-shadow:0 8px 30px rgba(20,20,30,.07)}
+.tools .sep{width:1px;height:20px;background:var(--line);margin:0 6px}.tools .spacer{width:10px}
+.tool{width:34px;height:34px;padding:0;display:grid;place-items:center;position:relative}
+.tool svg{width:16px;height:16px;fill:currentColor}.tool small{display:none}
+.plan ul{list-style:none;margin:0;padding:6px 8px}
+.plan li{padding:5px 8px;border-radius:9px;display:flex;gap:6px;cursor:pointer;font-size:13px}
+.plan li i{font-style:normal;color:var(--mut)}.plan li.h2{margin-left:14px}.plan li.h3{margin-left:28px;color:var(--mut)}
+.plan li.on,.plan li:hover{background:var(--soft)}
+.pages{display:flex;gap:6px;padding:12px 16px;margin-top:auto}
+.pg{width:30px;height:42px;background:#fff;border:1px solid var(--line);border-radius:5px;display:grid;place-items:end center;font:400 10px var(--mono);color:var(--mut)}
+.pg.on{border-color:var(--fg);color:var(--fg)}
+.stage{position:relative;display:grid;place-items:center;min-height:0;overflow:hidden}
+.sheet{height:calc(100% - 50px);aspect-ratio:1/1.414;max-width:100%;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 18px 50px rgba(20,20,30,.1);padding:6% 7%;overflow:hidden;margin-bottom:40px}
+.sheet h2{margin:0 0 .3em;font-weight:500;letter-spacing:-.02em;font-size:clamp(15px,2.4vh,24px)}
+.sheet p,.sheet table{font-size:clamp(8px,1.15vh,11px);color:#55555c}
+.sheet svg{width:100%;height:auto;display:block}
+.sheet .fig{font:400 clamp(7px,1vh,10px) var(--mono);color:var(--mut);text-align:center}
+.sheet table{width:100%;border-collapse:collapse;margin-top:10px}.sheet th,.sheet td{text-align:left;padding:3px 6px;border-bottom:1px solid var(--line)}.sheet th{font-weight:500;color:var(--fg)}
+.zoom{position:absolute;bottom:0;left:50%;transform:translateX(-50%);display:flex;gap:2px;background:#fff;border:1px solid var(--line);border-radius:99px;padding:2px;white-space:nowrap}
+.hint{position:absolute;top:0;right:0;font:400 11px var(--mono);color:var(--mut)}
+.props .grp{padding:10px 16px}
+.row{display:flex;justify-content:space-between;align-items:center;margin:4px 0;gap:8px}.row label{color:var(--mut)}
+.row input{width:96px;border:0;border-radius:8px;background:var(--soft);padding:3px 8px;font:400 12px var(--mono)}
+.sw{display:flex;gap:8px}.sw i{width:20px;height:20px;border-radius:5px;border:1px solid var(--line);cursor:pointer}.sw i.on{outline:2px solid var(--fg);outline-offset:2px}
+.port{display:flex;justify-content:space-between;font:400 12px var(--mono);padding:2px 0}.port span:last-child{color:var(--mut)}
+@media (max-width:1150px){.body{grid-template-columns:165px minmax(0,1fr) 205px;gap:10px}.tool{width:28px}.tools .btn:not(.tool){padding:5px 8px}.row input{width:78px}}
+
+/* variante 2 : teintes éteintes, graisses fines, une seule zone d'action en bas */
+body{background:#fcfcfb;background-image:linear-gradient(#f0f0ee 1px,transparent 1px),linear-gradient(90deg,#f0f0ee 1px,transparent 1px)}
+#pond{opacity:.55}
+.foot{background:var(--paper);border-radius:8px;padding:2px 8px}
+.poster{padding:14px 18px 8px;gap:8px}
+.top{background:none;border:0;box-shadow:none;backdrop-filter:none;padding:0;display:grid;grid-template-columns:1fr auto 1fr}
+.top .tag{grid-column:2;grid-row:1;background:#f4f4f2;border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(20,20,30,.08);padding:7px 18px}
+.top .tag b{font-weight:300;font-size:18px}
+.top .rule{display:none}.top .end{grid-column:3;grid-row:1;justify-self:end}
+.body{grid-template-columns:200px minmax(0,1fr) 240px;grid-template-rows:minmax(0,1fr)}
+.card{background:rgba(248,248,246,.6);box-shadow:none;border-radius:14px}
+.stage::before{content:"";position:absolute;inset:8% 0;background:radial-gradient(closest-side,rgba(228,228,225,.8),transparent);z-index:-1}
+.sheet{height:calc(100% - 8px);margin:0}
+.sheet h2{font-weight:300;font-size:clamp(17px,2.8vh,28px)}
+.zoom{left:auto;right:0;bottom:8px;transform:none;flex-direction:column;border-radius:14px}
+.zoom .btn:last-child{display:none}
+.hint{left:0;right:auto}
+.composer{align-self:center;width:min(640px,100%);background:rgba(248,248,246,.72);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 40px rgba(20,20,30,.1);padding:12px 14px 8px}
+.composer input{width:100%;border:0;outline:0;background:none;font-size:16px;padding:0 4px 8px}
+.composer .line{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.tools{grid-column:auto;justify-self:start;background:none;border:0;box-shadow:none;padding:0;flex-wrap:wrap}
+.tools .spacer,.tools .btn:not(.tool){display:none}
+.tool{border-radius:9px;color:#6b6b72}
+.send{border-radius:9px;background:var(--soft);width:36px;height:34px;padding:0}
+@media (max-width:1150px){.body{grid-template-columns:160px minmax(0,1fr) 200px;gap:10px}.tool{width:30px;height:30px}}
+
+/* noir */
+:root{color-scheme:dark;--fg:#e8e8e6;--mut:#7d7d85;--line:#27272b;--paper:#0a0a0b;--soft:#202023;--o1:#c07a68;--o3:#3a3a40}
+body{background-color:#0a0a0b;background-image:linear-gradient(#141416 1px,transparent 1px),linear-gradient(90deg,#141416 1px,transparent 1px)}
+#pond{opacity:.6}
+.top .tag,.card,.composer{background:rgba(20,20,22,.74);border-color:var(--line);box-shadow:0 14px 40px rgba(0,0,0,.55)}
+.stage::before{background:radial-gradient(closest-side,rgba(48,48,54,.6),transparent)}
+.sheet{background:#111113;border-color:var(--line);box-shadow:0 24px 60px rgba(0,0,0,.7)}
+.sheet p,.sheet table{color:#a3a3a9}
+.zoom,.pg{background:#141416}
+.btn{color:#b4b4ba}
+.btn:hover{color:var(--fg)}
+.btn.p,.btn[aria-pressed=true]{background:var(--fg);color:#0a0a0b}
+.sw i{border-color:#3a3a40}
+</style>
+</head>
+<body>
+<canvas id="pond" aria-hidden="true"></canvas>
+<main class="poster">
+  <div class="top">
+    <div class="tag"><b>SPEC</b> rapport-ss2.spec.json <span style="margin-left:auto;color:var(--ink);opacity:.6">●</span></div>
+    <div class="rule"></div>
+    <div class="end"><button class="btn sm">Document ▾</button><button class="btn sm">Exporter ▾</button><button class="btn sm p">Enregistrer</button></div>
+  </div>
+
+  <div class="body">
+    
+
+    <aside class="card plan"><h3>PLAN</h3>
+      <ul class="scroll">
+        <li class="on"><i>▾</i>1. Architecture</li>
+        <li class="h2">1.1 Chemin de données</li>
+        <li class="h2">1.2 Contrôle</li>
+        <li class="h3">Machine à états</li>
+        <li><i>▾</i>2. Registres</li>
+        <li class="h2">2.1 Format MIPS</li>
+        <li><i>▸</i>3. Annexes</li>
+      </ul>
+      <div class="pages"><div class="pg on">1</div><div class="pg">2</div><div class="pg">3</div><div class="pg" style="background:var(--o2)">+</div></div>
+    </aside>
+
+    <section class="stage ">
+      <div class="sheet">
+        <h2>1. Architecture</h2>
+        <p>Le chemin de données exécute une instruction par cycle. L'unité de contrôle décode le champ <b>opcode</b> et pilote le multiplexeur de l'opérande B.</p>
+        <svg viewBox="0 0 400 190" fill="none" stroke="#d8d8d4" stroke-width="2">
+          <path d="M70 60H110M70 130H110M190 95H245M310 95H360" stroke-width="2.2"/>
+          <path d="M0 60H30M0 130H30" />
+          <rect x="30" y="40" width="40" height="40" fill="#222225"/><text x="50" y="65" font-size="11" font-weight="700" text-anchor="middle" fill="#e8e8e6" stroke="none">PC</text>
+          <rect x="30" y="110" width="40" height="40" fill="#8a7a4e"/><text x="50" y="135" font-size="11" font-weight="700" text-anchor="middle" fill="#e8e8e6" stroke="none">IMM</text>
+          <rect x="110" y="40" width="80" height="110" fill="#8e5546" stroke-width="3"/><text x="150" y="100" font-size="15" font-weight="900" text-anchor="middle" fill="#222225" stroke="none">REGS</text>
+          <path d="M245 60 310 80V110L245 130z" fill="#222225" stroke-width="3"/><text x="275" y="100" font-size="12" font-weight="800" text-anchor="middle" fill="#e8e8e6" stroke="none">ALU</text>
+          <rect x="360" y="75" width="36" height="40" fill="#34343a"/><text x="378" y="99" font-size="10" font-weight="700" text-anchor="middle" fill="#e8e8e6" stroke="none">RES</text>
+          <path d="M150 150V175H340V95" stroke-dasharray="5 4" stroke="#a8705f"/>
+          <circle cx="204" cy="95" r="3.5" fill="#e8e8e6"/>
+        </svg>
+        <div class="fig">Figure 1 — Chemin de données simplifié</div>
+        <table><tr><th>Signal</th><th>Dir.</th><th>Description</th></tr>
+          <tr><td>clk</td><td>E</td><td>Horloge système</td></tr><tr><td>alu_op</td><td>E</td><td>Opération [3:0]</td></tr><tr><td>res</td><td>S</td><td>Résultat 32 bits</td></tr></table>
+      </div>
+      <div class="zoom"><button class="btn sm">−</button><button class="btn sm">100 %</button><button class="btn sm">+</button><button class="btn sm">Ajuster</button></div>
+      <div class="hint">PAGE 1 / 3 · A4</div>
+    </section>
+
+    <aside class="card props"><h3>PROPRIÉTÉS</h3>
+      <div class="scroll">
+        <div class="grp"><span class="lbl">BLOC</span>
+          <div class="row"><label>Nom</label><input type="text" value="REGS"></div>
+          <div class="row"><label>Type</label><input type="text" value="Registre"></div>
+          <div class="row"><label>Largeur</label><input type="number" value="80"></div>
+          <div class="row"><label>Hauteur</label><input type="number" value="110"></div>
+        </div>
+        <div class="grp"><span class="lbl">COULEUR</span>
+          <div class="row"><div class="sw" id="sw"><i style="background:#a8705f" class="on"></i><i style="background:#b9a676"></i><i style="background:#f4f3ef"></i><i style="background:#d6d5d1"></i><i style="background:#26262a"></i></div></div>
+        </div>
+        <div class="grp"><span class="lbl">PORTS</span>
+          <div class="port"><span>→ ra</span><span>[4:0]</span></div><div class="port"><span>→ rb</span><span>[4:0]</span></div>
+          <div class="port"><span>→ wd</span><span>[31:0]</span></div><div class="port"><span>← qa</span><span>[31:0]</span></div>
+          <button class="btn sm" style="margin-top:6px">+ port</button>
+        </div>
+        <div class="grp"><span class="lbl">ACTIONS</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn sm">★ Style par défaut</button><button class="btn sm">▦ Signaux</button><button class="btn sm">Redresser fils</button></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="composer">
+    <label><input id="find" placeholder="Poser un bloc… (A)" autocomplete="off" spellcheck="false" aria-label="Chercher un bloc"></label>
+    <div class="line"><div class="tools" id="tools"></div><button class="btn send" aria-label="Insérer">↗</button></div>
+  </div>
+
+  <div class="foot"><span>Sélection : 1 bloc</span><div class="rule"></div>
+    <div class="keys"><span><b>T</b>texte</span><span><b>B</b>blocs</span><span><b>C</b>fil</span><span><b>S</b>état</span><span><b>G</b>tableau</span><span><b>Ctrl+1</b>ajuster</span><span><b>Ctrl+Z</b>annuler</span></div></div>
+</main>
+<script>
+const I={
+ sel:'<path d="M4 2l12 8-5 1 3 6-3 1-3-6-4 3z"/>',txt:'<path d="M3 3h14v4h-2V5h-4v10h2v2H7v-2h2V5H5v2H3z"/>',blk:'<path d="M2 4h16v12H2zm3 3v6h10V7z"/>',
+ shp:'<path d="M2 11h9v7H2zM12 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"/>',wire:'<path d="M2 14h6V6h10v2H10v8H2z"/>',st:'<path d="M10 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm0 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/>',
+ tab:'<path d="M2 3h16v14H2zm2 4v3h5V7zm7 0v3h5V7zm-7 5v3h5v-3zm7 0v3h5v-3z"/>',code:'<path d="M7 4 1 10l6 6 2-2-4-4 4-4zM13 4l-2 2 4 4-4 4 2 2 6-6z"/>',sum:'<path d="M3 3h14v3h-2V5H7l5 5-5 5h8v-1h2v3H3v-2l5-5-5-5z"/>',bits:'<path d="M2 6h4v8H2zM7 6h4v8H7zM12 6h6v8h-6z"/>'
+};
+const T=[["sel","V"],["txt","T"],["blk","B"],["shp","R"],["wire","C"],["st","S"],["tab","G"],["code","K"],["sum","M"],["bits","F"]];
+const tools=document.getElementById("tools");
+addEventListener("keydown",e=>{if(e.key.toLowerCase()==="a"&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();document.getElementById("find").focus()}});
+tools.innerHTML=T.map(([k,l],i)=>`<button class="btn tool" aria-pressed="${i===0}" data-i="${i}"><svg viewBox="0 0 20 20">${I[k]}</svg><small>${l}</small></button>`).join("")+'<span class="sep"></span><button class="btn">Blocs ▾</button><button class="btn">Formes ▾</button><button class="btn">Insérer ▾</button><span class="spacer"></span><button class="btn sm">↶</button><button class="btn sm">↷</button>';
+tools.onclick=e=>{const b=e.target.closest(".tool");if(!b)return;tools.querySelectorAll(".tool").forEach(x=>x.setAttribute("aria-pressed",x===b))};
+document.getElementById("sw").onclick=e=>{if(e.target.tagName==="I"){document.querySelectorAll("#sw i").forEach(i=>i.classList.toggle("on",i===e.target))}};
+</script>
+<script>
+(()=>{
+/* ---------- Bassin : longues carpes en caractères, dont le corps suit la trace de la tête ---------- */
+const cv=document.getElementById("pond"),g=cv.getContext("2d"),S=13,still=matchMedia("(prefers-reduced-motion:reduce)").matches;
+let W,H;
+function size(){const r=devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*r;cv.height=H*r;g.setTransform(r,0,0,r,0,0)}
+const hash=(i,j)=>{const n=Math.sin(i*127.1+j*311.7)*43758.5453;return n-Math.floor(n)};
+const CH="tXS%#8@$;o:";
+/* Cinq variétés, en teintes éteintes : Kohaku, Ogon, Sanke, Showa, Tancho. [fond, tache, part de tache] */
+const G=["#4a4a50","#5a5a61","#3a3a40"];
+const KINDS=[
+  [G,["#b0705c","#c08a76"],.38],
+  [["#a08a55","#8c7a4c","#c2ae7c"],["#6f6444","#7d7150"],.3],
+  [G,["#26262b","#8e5546"],.32],
+  [["#6e6e74","#8a8a90","#57575d"],["#b9b9b6","#9c6c60"],.3],
+  [["#55555c","#4a4a50","#63636a"],["#a35f4e","#a35f4e"],0]];
+const koi=[[.17,.2,1.9],[.83,.5,-1.4],[.2,.75,-.6],[.7,.86,3.2],[.66,.12,.4]].map(([fx,fy,a],i)=>({fx,fy,a,i,v:.55+.07*i,p:i*2.3,trail:null}));
+const LEN=230;
+function advance(k,t,busy){
+  const head=k.trail[0];
+  k.a+=Math.sin(t*.0006+k.p*3)*.011+Math.sin(t*.0017+k.p)*.006;
+  const dx=(head.x-W/2)/(busy?500:330),dy=(head.y-H*.52)/(busy?330:170),d=Math.hypot(dx,dy);
+  let want=null,force=0;
+  if(d<1&&busy){want=Math.atan2(dy,dx||.01);force=.06}
+  if(head.x<130||head.x>W-130||head.y<100||head.y>H-100){want=Math.atan2(H/2-head.y,W/2-head.x);force=.014}
+  if(want!==null)k.a+=Math.atan2(Math.sin(want-k.a),Math.cos(want-k.a))*force;
+  const v=k.v*(d<1&&busy?3:1);
+  k.trail.unshift({x:head.x+Math.cos(k.a)*v,y:head.y+Math.sin(k.a)*v});
+  let run=0;
+  for(let n=1;n<k.trail.length;n++){run+=Math.hypot(k.trail[n].x-k.trail[n-1].x,k.trail[n].y-k.trail[n-1].y);if(run>LEN){k.trail.length=n+1;break}}
+}
+function spawn(k){
+  k.trail=[];let x=k.fx*W,y=k.fy*H,a=k.a+Math.PI;
+  for(let n=0;n<=LEN/2;n++){k.trail.push({x,y});a+=Math.sin(n*.045+k.p)*.028;x+=Math.cos(a)*2;y+=Math.sin(a)*2}
+}
+function put(cells,x,y,k,soft){
+  const i=Math.floor(x/S),j=Math.floor(y/S),key=i+","+j;
+  if(soft&&cells.has(key))return;
+  cells.set(key,[i,j,k,soft]);
+}
+function disc(cells,x,y,r,k,s,soft){
+  for(let i=-r;i<=r;i+=S*.7)for(let j=-r;j<=r;j+=S*.7)if(i*i+j*j<=r*r)put(cells,x+i,y+j,{k,s},soft);
+}
+function fish(k,cells){
+  let run=0,next=0;
+  for(let n=1;n<k.trail.length;n++){
+    const p=k.trail[n],q=k.trail[n-1],step=Math.hypot(p.x-q.x,p.y-q.y);run+=step;
+    if(run<next)continue;next+=6;
+    const u=run/LEN,nx=-(p.y-q.y)/(step||1),ny=(p.x-q.x)/(step||1);
+    const r=u<.12?10+u*90:u<.82?21*(1-(u-.12)/.82)+4:5;
+    disc(cells,p.x,p.y,r,k,run,false);
+    if(u>.22&&u<.34)for(const side of [-1,1])for(let f=r;f<r+26;f+=7){const back=(f-r)*.8;put(cells,p.x+nx*side*f-(q.x-p.x)/(step||1)*back,p.y+ny*side*f-(q.y-p.y)/(step||1)*back,{k,s:run},true)}
+    if(u>.84){const spread=(u-.84)*190;for(const side of [-1,-.5,.5,1])put(cells,p.x+nx*side*spread,p.y+ny*side*spread,{k,s:run},true)}
+  }
+}
+function frame(t){
+  g.clearRect(0,0,W,H);
+  g.strokeStyle="#141416";g.lineWidth=1;g.beginPath();
+  for(let x=.5;x<W;x+=S){g.moveTo(x,0);g.lineTo(x,H)}
+  for(let y=.5;y<H;y+=S){g.moveTo(0,y);g.lineTo(W,y)}
+  g.stroke();
+  /* courant : tirets qui dérivent sur les côtés */
+  g.fillStyle="#46464d";
+  for(let n=0;n<170;n++){const side=n%2?0:1,x=((hash(n,1)**2)*W*.24+t*.004*(1+hash(n,3)))%(W*.24),y=Math.floor(hash(n,2)*H/S)*S+6;
+    g.fillRect(Math.floor((side?W-x:x)/S)*S+4,y,4,1.5)}
+  g.font="bold 10px Consolas,monospace";g.textAlign="center";g.textBaseline="middle";
+  const busy=false,cells=new Map();
+  for(const k of koi){if(!k.trail)spawn(k);if(!still)advance(k,t,busy);fish(k,cells)}
+  for(const [i,j,{k,s},soft] of cells.values()){
+    const [base,spot,share]=KINDS[k.i],seg=Math.floor(s/S),lane=(i*7+j*13)%97;
+    const r=hash(lane,k.i*31+i-j),patch=hash(seg>>2,k.i*17+((i+j)&6));
+    let col=(patch<share?spot[r>.5?1:0]:base[(r*base.length)|0]);
+    if(k.i===4&&s>12&&s<46)col=spot[0];
+    g.globalAlpha=soft?.45:.92;g.fillStyle=col;g.fillRect(i*S+1,j*S+1,S-1.5,S-1.5);
+    g.fillStyle=r>.55?"#f0f0ee":"#0e0e10";g.fillText(CH[(hash(i+k.i,j)*CH.length)|0],i*S+S/2+.5,j*S+S/2+1);
+  }
+  g.globalAlpha=1;
+  if(!still)requestAnimationFrame(frame);
+}
+addEventListener("resize",()=>{size();koi.forEach(k=>k.trail=null);if(still)frame(0)});
+size();frame(0);
+})();
+</script>
+</body>
+</html>

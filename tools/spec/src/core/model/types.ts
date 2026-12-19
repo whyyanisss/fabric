@@ -1,12 +1,12 @@
 /**
- * Modèle de données SPEC, format version 1.
+ * Modèle de données SPEC, format version 2.
  *
  * Toutes les longueurs sont en millimètres, dans le repère local de la page (origine en haut à gauche).
  * Ce module est PUR : aucune dépendance au DOM ni à VS Code.
  */
 
 export const FORMAT = "spec";
-export const CURRENT_VERSION = 1;
+export const CURRENT_VERSION = 2;
 
 export type Id = string;
 

@@ -24,11 +24,11 @@ test("redresser par le port : le port d'arrivée vient en face, le fil devient d
   assert.equal(alignPorts(d, b.id), 1);
   relayoutConnectors(d);
   assert.equal(bends(d.objects[w.id]!), 0, "aligné : droit");
-  assert.equal(blockProps(d.objects[b.id]!).ports.find(p => p.id === i0.id)!.at !== undefined, true);
+  assert.equal(blockProps(d.objects[b.id]!).ports.find(p => p.id === i0.id)!.t !== undefined, true);
   assert.deepEqual(validateDocument(JSON.parse(JSON.stringify(d))), []);
   // Retour à l'automatique.
   assert.equal(resetPorts(d.objects[b.id]!), 1);
-  assert.equal(blockProps(d.objects[b.id]!).ports.some(p => p.at !== undefined), false);
+  assert.equal(blockProps(d.objects[b.id]!).ports.some(p => p.t !== undefined), false);
 });
 
 test("redresser par le bloc : décalage qui rend le fil droit ; redresser un fil", () => {

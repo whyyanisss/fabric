@@ -67,7 +67,7 @@ export function connectorSections(doc: SpecDocument | null, objs: SpecObject[], 
     </div>`;
   if (c.route === "orthogonal" || c.route === "straight") s += `<div class="pp-field"><span>Angles</span><div class="pp-seg" role="group" aria-label="Angles">${([["", "Vifs"], ["round", "Arrondis"], ["smooth", "Lissés"]] as const).map(([v, l]) => `<button data-ccor="${v}" class="${(c.corners ?? "") === v ? "on" : ""}"${dis}>${l}</button>`).join("")}</div></div>`;
   if (c.route === "orthogonal" || c.route === "straight") s += `<label class="pp-chk2" title="Petit pont là où ce fil croise un fil placé dessous"><input type="checkbox" data-cj${c.noJumps ? "" : " checked"}${dis}> Sauts aux croisements</label>`;
-  if (single && (c.waypoints?.length || c.ctrl)) s += `<button data-cx="straighten" class="pp-add"${dis} title="Oublier les coudes déplacés à la main : routage automatique">⇉ Redresser (tracé automatique)</button>`;
+  if (single && (c.waypoints?.length || c.ctrl || (c.route === "orthogonal" && c.points.length > 3))) s += `<button data-cx="straighten" class="pp-add"${dis} title="Oublier le tracé actuel et les coudes déplacés à la main : routage automatique">⇉ Redresser (tracé automatique)</button>`;
   return s + `</section>`;
 }
 
@@ -101,7 +101,7 @@ export function reversedConnector(o: SpecObject): Record<string, unknown> {
 
 export function connectorAction(b: HTMLButtonElement): Record<string, unknown> | null {
   if (b.dataset.ccor !== undefined) return { corners: b.dataset.ccor || undefined };
-  if (b.dataset.cr) return { route: b.dataset.cr, waypoints: undefined, ctrl: undefined };
-  if (b.dataset.cx === "straighten") return { waypoints: undefined, ctrl: undefined };
+  if (b.dataset.cr) return { route: b.dataset.cr, waypoints: undefined, ctrl: undefined, points: [] };
+  if (b.dataset.cx === "straighten") return { waypoints: undefined, ctrl: undefined, points: [] };
   return null;
 }

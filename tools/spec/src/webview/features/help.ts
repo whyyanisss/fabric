@@ -2,7 +2,7 @@ import { flash } from "../app/context.ts";
 
 /**
  * Aide intégrée (V1) :
- * - « Aide automatique » (barre d'état) : aimant des ports et écartement des textes des fils, coupables ;
+ * - « Aide automatique » (barre d'état) : écartement des textes des fils, coupable ;
  * - aide-mémoire des gestes et raccourcis (bouton ? ou touche ?) ;
  * - aide d'une ligne dans la barre d'état selon ce qui est survolé.
  */
@@ -15,7 +15,7 @@ export function toggleAutoHelp(el?: HTMLElement): void {
   auto = !auto;
   try { localStorage.setItem(AUTO_KEY, auto ? "on" : "off"); } catch { /* le temps de la session */ }
   syncAutoButton(el);
-  flash(auto ? "Aide automatique activée : ports alignés sur les fils, textes des fils écartés." : "Aide automatique coupée : les ports et les textes ne bougent plus d'eux-mêmes.");
+  flash(auto ? "Aide automatique activée : textes des fils écartés." : "Aide automatique coupée : les textes des fils ne bougent plus d'eux-mêmes.");
 }
 
 export function syncAutoButton(el: HTMLElement | null = document.getElementById("autobtn")): void {

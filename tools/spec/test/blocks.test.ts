@@ -1,3 +1,4 @@
+import { migrate } from "../src/core/model/migrate.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -52,16 +53,12 @@ test("grille : un bloc posé sur la grille a tous ses ports sur la grille (pas d
   }
 });
 
-test("ports répartis régulièrement sur toute la hauteur, sur la grille ; côté le moins chargé centré", () => {
+test("redimensionner garde chaque port à la même fraction de son côté, sans saut", () => {
   const o = createBlock("custom", "", 0, 0, FONTS);
   setPorts(o, [0, 1].map(i => newPort({ name: `i${i}`, dir: "in", width: 1, side: "left" })).concat([newPort({ name: "y", dir: "out", width: 1, side: "right" })]));
-  const n = blockNaturalSize(o, FONTS);
-  for (const h of [n.h, n.h + 15, n.h + 40]) {
-    const pl = portPlaces({ ...o, w: n.w, h }), ins = pl.filter(p => p.port.side === "left").map(p => p.y), out = pl.find(p => p.port.side === "right")!.y;
-    assert.ok([...ins, out].every(v => Math.abs(v / 5 - Math.round(v / 5)) < 1e-6), `h=${h} : sur la grille`);
-    const top = ins[0]!, bottom = h - ins[1]!; // marges en haut et en bas : groupe centré
-    assert.ok(Math.abs(top - bottom) <= 5 + 1e-6, `h=${h} : marges équilibrées (${top} / ${bottom})`);
-    assert.ok(Math.abs(out - (ins[0]! + ins[1]!) / 2) <= 2.5 + 1e-6, `h=${h} : sortie au milieu`);
+  for (let h = 60; h >= 4; h -= 1) {
+    const pl = portPlaces({ ...o, w: 20, h });
+    [0.25, 0.75, 0.5].forEach((f, i) => assert.ok(Math.abs(pl[i]!.y - f * h) <= 0.005 + 1e-9, `h=${h}, port ${i} : ${pl[i]!.y}`));
   }
   // Deux blocs identiques alignés : fils droits.
   const a = createBlock("alu", "", 20, 40, FONTS), b = createBlock("alu", "", 100, 40, FONTS);
@@ -74,7 +71,7 @@ test("bloc compact : côtés opposés de parités différentes, chacun centré",
   const n = blockNaturalSize(o, FONTS), pl = portPlaces({ ...o, ...n });
   for (const side of ["left", "right"]) {
     const ys = pl.filter(p => p.port.side === side).map(p => p.y);
-    assert.equal(ys[0]!, n.h - ys[ys.length - 1]!, `${side} : centré`);
+    assert.ok(Math.abs(ys[0]! - (n.h - ys[ys.length - 1]!)) < 1e-6, `${side} : centré`);
   }
 });
 
@@ -206,25 +203,17 @@ test("portes logiques (option) : symbole normalisé, bulle d'inversion, ports su
   assert.ok(validateBlock(bad, "$").some(e => e.includes("gate")));
 });
 
-test("réduction progressive : ports répartis régulièrement, sortie unique en face du milieu des entrées", () => {
-  const o = createBlock("custom", "", 0, 0, FONTS);
-  setPorts(o, [0, 1, 2, 3].map(i => newPort({ name: `i${i}`, dir: "in", width: 1, side: "left" })).concat([newPort({ name: "y", dir: "out", width: 1, side: "right" })]));
-  for (let h = 34; h >= 8; h -= 2) { // en dessous de 8 mm, 4 ports ne tiennent plus sur la grille : répartis librement
-    const pl = portPlaces({ ...o, w: 30, h });
-    const ins = pl.filter(p => p.port.side === "left").map(p => p.y), out = pl.find(p => p.port.side === "right")!.y;
-    const gaps = ins.slice(1).map((v, i) => v - ins[i]!);
-    assert.ok(gaps.every(g => Math.abs(g - gaps[0]!) < 0.02), `h=${h} : écarts égaux`);
-    assert.ok(Math.abs(out - (ins[0]! + ins[3]!) / 2) < 0.05 || h >= 30, `h=${h} : sortie au milieu des entrées`);
-    assert.ok(ins.every(v => v > 0 && v < h));
-    // Sur la grille (5, 2,5 ou 1 mm) : alignés sur les ports des blocs voisins posés au millimètre.
-    assert.ok([...ins, out].every(v => Math.abs(v * 2 - Math.round(v * 2)) < 1e-6 || Math.abs(v - Math.round(v)) < 1e-6), `h=${h} : ports sur la grille`);
-  }
-  const add = createBlock("add", "", 0, 0, FONTS);
-  for (const h of [16, 12, 8]) {
-    const pl = portPlaces({ ...add, h });
-    const ins = pl.filter(p => p.port.side === "left").map(p => p.y), out = pl.find(p => p.port.side === "right")!.y;
-    assert.ok(Math.abs(out - (ins[0]! + ins[1]!) / 2) < 0.05, `additionneur h=${h} : sortie centrée`);
-  }
+test("fichier de version 1 : les ports gardent leur place à l'ouverture", () => {
+  const port = (id: string, side: string, more = {}) => ({ id, name: id, dir: "in", width: 1, side, ...more });
+  const block = { type: "block", w: 20, h: 35, props: { ports: [port("a", "left"), port("b", "left"), port("c", "right", { at: 7 })] } };
+  const natural = { type: "block", w: 20, h: 20, props: { ports: [port("d", "left"), port("e", "left")] } };
+  const m = migrate({ format: "spec", version: 1, objects: { block, natural } });
+  assert.ok(m.status === "ok");
+  const objects = m.doc.objects as Record<string, typeof block>;
+  // h = 35 : l'ancienne répartition posait les entrées à 15 et 25 mm, et un port déplacé était noté en mm.
+  assert.deepEqual(portPlaces(objects.block!).map(p => p.y), [15, 25, 7]);
+  // À la taille confortable, rien à figer.
+  assert.ok(objects.natural!.props.ports.every(p => !("t" in p)));
 });
 
 test("nom sur plusieurs lignes : une ligne de texte par ligne, centré, bloc assez haut", () => {
