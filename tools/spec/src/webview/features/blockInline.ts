@@ -1,4 +1,4 @@
-import { blockNaturalSize, blockProps, fitBlock, portPlaces, type Side } from "../../core/blocks/blocks.ts";
+import { blockNaturalSize, blockProps, fitBlock, portHit, portPlaces, type Side } from "../../core/blocks/blocks.ts";
 import { newPort } from "../../core/blocks/catalog.ts";
 import type { Id, SpecObject } from "../../core/model/types.ts";
 import { edit, flash, fonts, sel, sync, workspace } from "../app/context.ts";
@@ -14,19 +14,10 @@ const rectOf = (o: SpecObject, x: number, y: number, w: number, h: number) => {
   return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
 };
 
-/** Port d'un bloc sous un point de page (près du port ou de son nom), ou null. */
+/** Port d'un bloc sous un point de page (sa pastille ou son nom), ou null. */
 export function portUnder(o: SpecObject, x: number, y: number): string | null {
-  if (o.type !== "block" || o.rot) return null;
-  const u = x - o.x, v = y - o.y;
-  let best: { id: string; d: number } | null = null;
-  for (const pl of portPlaces(o)) {
-    const vertical = pl.port.side === "left" || pl.port.side === "right";
-    const along = vertical ? Math.abs(v - pl.y) : Math.abs(u - pl.x), across = vertical ? Math.abs(u - pl.x) : Math.abs(v - pl.y);
-    if (along > 2.6 || across > 14) continue;
-    const d = along * 3 + across;
-    if (!best || d < best.d) best = { id: pl.port.id, d };
-  }
-  return best?.id ?? null;
+  if (o.type !== "block" || o.rot || !fonts) return null;
+  return portHit(o, x - o.x, y - o.y, fonts!);
 }
 
 /** Renomme un port sur place (Tab : port suivant du bloc, Maj+Tab : précédent). */

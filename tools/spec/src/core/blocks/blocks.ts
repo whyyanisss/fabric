@@ -561,12 +561,8 @@ function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; frag
       : circle(x, y, PORT_R);
     paths.push(base(marker, si >= 0 ? SLICE_COLORS[si % SLICE_COLORS.length]! : "#FFFFFF", "#1F2937", { width: 0.25, role: "port" }));
     // Nom du port, à l'extérieur, au-dessus du fil (sauf entrées / sorties / constantes : leur nom est le signal).
-    if (!p.hidePortNames && p.form !== "input" && p.form !== "output" && p.form !== "const") {
-      const label = pt.bits ? (pt.bits[0] === pt.bits[1] ? `[${pt.bits[0]}]` : `[${pt.bits[0]}:${pt.bits[1]}]`) : pt.name;
-      const s = portSize * (round(p) ? 1.25 : 0.82), tw = width(fonts, PORT_FONT, s, label);
-      const at = pl.nx < 0 ? { x: x - 1 - tw, y: y - 1.4 } : pl.nx > 0 ? { x: x + 1, y: y - 1.4 } : pl.ny < 0 ? { x: x + 1, y: y - 1 } : { x: x + 1, y: y + 2.4 };
-      fragments.push({ text: label, font: PORT_FONT, size: s, color: "#475569", ...at });
-    }
+    const name = portLabel(p, pl, portSize, fonts);
+    if (name) fragments.push({ text: name.text, font: PORT_FONT, size: name.size, color: "#475569", x: name.x, y: name.y });
     if (pt.clock) {
       const k = CLOCK, a = 1.15;
       const d = pl.nx ? `M${f(x)} ${f(y - a)}L${f(x - pl.nx * k)} ${f(y)}L${f(x)} ${f(y + a)}` : `M${f(x - a)} ${f(y)}L${f(x)} ${f(y - pl.ny * k)}L${f(x + a)} ${f(y)}`;
@@ -574,6 +570,31 @@ function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; frag
     }
   }
   return { paths, fragments };
+}
+
+/** Nom d'un port tel qu'il est dessiné, à l'extérieur du bloc (`y` : ligne de base), ou null s'il n'est pas écrit. */
+function portLabel(p: BlockProps, pl: PortPlace, portSize: number, fonts: FontSet) {
+  if (p.hidePortNames || p.form === "input" || p.form === "output" || p.form === "const") return null;
+  const { port: pt, x, y } = pl;
+  const text = pt.bits ? (pt.bits[0] === pt.bits[1] ? `[${pt.bits[0]}]` : `[${pt.bits[0]}:${pt.bits[1]}]`) : pt.name;
+  const size = portSize * (round(p) ? 1.25 : 0.82), tw = width(fonts, PORT_FONT, size, text);
+  const at = pl.nx < 0 ? { x: x - 1 - tw, y: y - 1.4 } : pl.nx > 0 ? { x: x + 1, y: y - 1.4 } : pl.ny < 0 ? { x: x + 1, y: y - 1 } : { x: x + 1, y: y + 2.4 };
+  return { text, size, width: tw, ...at };
+}
+
+/**
+ * Port visé par un point du bloc (repère de l'objet) : sa pastille ou son nom écrit, rien d'autre. L'intérieur du
+ * bloc reste au titre.
+ */
+export function portHit(o: SpecObject, u: number, v: number, fonts: FontSet): string | null {
+  const p = blockProps(o);
+  let best: { id: string; d: number } | null = null;
+  for (const pl of portPlaces(o)) {
+    const name = portLabel(p, pl, PORT_SIZE * textScale(o), fonts), d = Math.hypot(u - pl.x, v - pl.y);
+    const onName = !!name && u >= name.x - 0.3 && u <= name.x + name.width + 0.3 && v >= name.y - name.size && v <= name.y + name.size * 0.35;
+    if ((onName || d <= PORT_R + 0.7) && (!best || d < best.d)) best = { id: pl.port.id, d };
+  }
+  return best?.id ?? null;
 }
 
 /**
