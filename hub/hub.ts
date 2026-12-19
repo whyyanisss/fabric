@@ -37,6 +37,9 @@ interface Extension { id: string; name: string; version: string }
 interface Found { rel: string; path: string; dir: boolean }
 const extActions = (e: Extension) => ["ouvrir VS Code", `installer ${e.version}`];
 
+/** Fichiers récents montrés à l'accueil. */
+const RECENTS = 3;
+
 let tools: ToolManifest[] = [];
 let extensions: Extension[] = [];
 let shown: Item[] = [];
@@ -320,7 +323,8 @@ function items(): Item[] {
   return [
     ...byLastUse(ready()).map((t): Item => ({ key: t.id, group: "", name: alias(t), tool: t })),
     ...(platform.kind === "web" ? [] : extensions).map((e): Item => ({ key: `code:${e.id}`, group: "vs code", name: e.id, ext: e })),
-    ...recentFiles().map((r): Item => ({
+    // Au repos, les derniers seulement ; dès qu'on tape, tous restent trouvables.
+    ...recentFiles().slice(0, input().value.trim() ? undefined : RECENTS).map((r): Item => ({
       key: r.path, group: "récents", name: path.basename(r.path), file: r.path, at: r.at,
       where: r.where ?? path.dirname(r.path), tool: tools.find(t => t.id === r.tool)
     }))
