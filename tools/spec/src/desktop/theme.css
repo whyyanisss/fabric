@@ -1,12 +1,26 @@
-/* Thème sombre de Fabric appliqué à SPEC. Les pages restent blanches (papier). */
+/* Thème « bassin » de Fabric appliqué à SPEC (mêmes valeurs que sdk/theme.css). Les pages restent blanches (papier). */
 :root{
-  --vscode-sideBar-background:#000000;--vscode-editor-background:#0A0A0B;--vscode-input-background:#101012;
-  --vscode-list-hoverBackground:#1B1B1E;--vscode-panel-border:#26262A;--vscode-dropdown-border:#34343A;
-  --vscode-foreground:#D8D8DC;--vscode-descriptionForeground:#83838B;--vscode-menu-background:#101012;
-  --vscode-button-background:#F44844;--vscode-button-foreground:#000000;--vscode-errorForeground:#E5786D;
+  --bg:#fcfcfb;--grid-line:#efefed;--hover:#f0f0ee;--sel-ui:#b4472f;
+  --vscode-sideBar-background:rgba(250,250,248,.86);--vscode-editor-background:transparent;--vscode-input-background:#ffffff;
+  --vscode-list-hoverBackground:#f0f0ee;--vscode-panel-border:#e7e7e4;--vscode-dropdown-border:#d9d9d5;
+  --vscode-foreground:#17171a;--vscode-descriptionForeground:#73737a;--vscode-menu-background:#ffffff;
+  --vscode-button-background:#17171a;--vscode-button-foreground:#fcfcfb;--vscode-errorForeground:#b4342a;
 }
-:root body{--accent:#F44844;--sel:#F44844;--focus:#F44844;--accent-soft:rgba(244,72,68,.16);--accent-ring:rgba(244,72,68,.3);--float:#1B1B1E;--float-2:#26262A;--r-s:0;--r-l:0}
-*{border-radius:0!important}
+:root[data-theme=dark]{
+  --bg:#0a0a0b;--grid-line:#141416;--hover:#222225;--sel-ui:#d97c66;
+  --vscode-sideBar-background:rgba(17,17,19,.86);--vscode-input-background:#161618;
+  --vscode-list-hoverBackground:#222225;--vscode-panel-border:#27272b;--vscode-dropdown-border:#38383e;
+  --vscode-foreground:#e8e8e6;--vscode-descriptionForeground:#8b8b92;--vscode-menu-background:#161618;
+  --vscode-button-background:#e8e8e6;--vscode-button-foreground:#0a0a0b;--vscode-errorForeground:#e5786d;
+}
+:root body{--accent:var(--sel-ui);--sel:var(--sel-ui);--focus:var(--sel-ui);--accent-soft:color-mix(in srgb,var(--sel-ui) 16%,transparent);
+  --accent-ring:color-mix(in srgb,var(--sel-ui) 30%,transparent);--float:#1f2937;--float-2:#374151;--r-s:8px;--r-l:12px}
+html{background:var(--bg);background-image:linear-gradient(var(--grid-line) 1px,transparent 1px),linear-gradient(90deg,var(--grid-line) 1px,transparent 1px);background-size:13px 13px}
+:root body{background:transparent}
+#lock{background:var(--bg)}
+#pond{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;opacity:.55}
+#theme{position:fixed;right:5px;bottom:3px;z-index:60;width:24px;height:20px;padding:0;line-height:1;border-color:transparent;background:none;color:var(--mut)}
+#status{padding-right:36px}
 #top .logo{cursor:pointer}
-#top .logo::before{content:"‹";color:#F44844}
-#top .logo:hover{color:#F44844}
+#top .logo::before{content:"‹";color:var(--sel-ui)}
+#top .logo:hover{color:var(--sel-ui)}

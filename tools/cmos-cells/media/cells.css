@@ -1,12 +1,12 @@
 /* Cellules CMOS : seulement ce qui est propre à l'outil ; le reste vient du thème commun (sdk/theme.css). */
-:root{--lw:224px;--rw:292px;--logo-a:var(--c-io);--logo-b:#4F7FE0}
+:root{--lw:224px;--rw:292px;--logo-a:var(--c-io);--logo-b:var(--c-blue)}
 
 #top .doc{max-width:220px}
 #zoom{min-width:44px;text-align:center;color:var(--mut)}
 .group{display:flex;gap:3px}
 .seg{display:flex;border:1px solid var(--line2);border-radius:3px;overflow:hidden}
 .seg button{border:0;border-radius:0;padding:3px 12px}
-.seg button.on{background:var(--sel);color:#000000;font-weight:600}
+.seg button.on{background:var(--fg);color:var(--bg);font-weight:600}
 .menu{position:relative}
 .menu .ctxmenu{position:absolute;right:0;top:calc(100% + 4px);min-width:230px}
 
@@ -16,13 +16,13 @@ label.check{flex-direction:row;align-items:center;gap:6px;font-size:11px;color:v
 label.check input{width:auto}
 label.inline{flex-direction:row;align-items:center;justify-content:space-between;margin-top:8px}
 label.inline input{width:64px}
-input:invalid{border-color:#E5786D}
+input:invalid{border-color:var(--danger)}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px}
 .row2 label{margin-bottom:0}
 .row2:empty{display:none}
 .wide{width:100%;margin-bottom:4px}
 .hint{color:var(--mut);font-size:10.5px;margin:6px 0}
-.errors{background:#3A2220;border:1px solid #6E3A35;color:#F19A92;border-radius:3px;padding:6px 8px;margin-bottom:8px;font-size:11px}
+.errors{background:color-mix(in srgb,var(--danger) 12%,var(--surface));border:1px solid color-mix(in srgb,var(--danger) 40%,var(--surface));color:var(--danger);border-radius:3px;padding:6px 8px;margin-bottom:8px;font-size:11px}
 .errors div+div{margin-top:4px}
 
 #panel section:empty{display:none}
@@ -46,16 +46,16 @@ input:invalid{border-color:#E5786D}
 pre{font:11px/1.5 var(--mono);white-space:pre;overflow:auto;margin:0}
 .out-head{display:flex;justify-content:flex-end;margin-bottom:6px}
 .issues{list-style:none;margin:0;padding:0}
-.issues li{padding:6px 8px;border:1px solid var(--line2);border-left:3px solid #E5786D;background:var(--surface);border-radius:3px;margin-bottom:5px;cursor:pointer;font-size:11px}
+.issues li{padding:6px 8px;border:1px solid var(--line2);border-left:3px solid var(--danger);background:var(--surface);border-radius:3px;margin-bottom:5px;cursor:pointer;font-size:11px}
 .issues li:hover{background:var(--hover)}
-.issues li b{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#E5786D}
-.ok-big{color:#6CC986;font-weight:600}
+.issues li b{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--danger)}
+.ok-big{color:var(--ok);font-weight:600}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:11px;margin:10px 0}
 .keys dt{font-weight:600}
 .keys dd{margin:0;color:var(--mut)}
 .net{color:var(--mut)}
-b.ok{color:#6CC986}
-b.bad{color:#E5786D}
+b.ok{color:var(--ok)}
+b.bad{color:var(--danger)}
 
 /* Le dessin reste sur papier blanc, comme les pages de SPEC et les exports. */
 #ws{overflow:hidden;background:#fff;color-scheme:light}

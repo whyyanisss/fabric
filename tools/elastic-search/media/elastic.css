@@ -1,5 +1,5 @@
 /* Elastic Search : seulement ce qui est propre à l'outil ; le reste vient du thème commun (sdk/theme.css). */
-:root{--lw:252px;--rw:minmax(400px,40vw);--logo-a:#B45309;--logo-b:#2DD4BF}
+:root{--lw:252px;--rw:minmax(400px,40vw);--logo-a:var(--c-mem);--logo-b:var(--c-io)}
 
 #app{grid-template-columns:var(--lw) minmax(0,1fr) var(--rw)}
 #top #q{flex:1 1 280px;min-width:200px;max-width:460px}
@@ -14,7 +14,7 @@
 #panel summary::-webkit-details-marker{display:none}
 #panel summary::before{content:"▸";font-size:9px}
 #panel details[open]>summary::before{content:"▾"}
-#panel summary em{font-style:normal;color:#0b0f0e;background:var(--c-io);padding:0 5px;border-radius:8px;font-size:10px}
+#panel summary em{font-style:normal;color:var(--bg);background:var(--c-io);padding:0 5px;border-radius:8px;font-size:10px}
 #panel .facet-group{border-bottom:1px solid var(--line);padding:0 0 4px}
 
 #ws{padding:8px 10px}
@@ -24,7 +24,7 @@
 .tag-btn:hover{background:var(--hover)}
 .tag-btn.clear{border-color:var(--line2);color:var(--mut)}
 .tag{display:inline-block;padding:0 7px;border:1px solid var(--line2);border-radius:9px;font-size:10.5px;color:var(--mut)}
-.tag.stage{border-color:#2F5C40;background:#14231A;color:#6CC986}
+.tag.stage{border-color:color-mix(in srgb,var(--ok) 45%,var(--surface));background:color-mix(in srgb,var(--ok) 14%,var(--surface));color:var(--ok)}
 #results{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .card{display:flex;gap:10px;padding:8px 10px;background:var(--page);box-shadow:0 0 0 1px var(--line);cursor:pointer}
 .card:hover{background:var(--hover)}
@@ -33,11 +33,11 @@
 .card b{font-family:var(--sans);font-size:13px}
 .card small{color:var(--c-io)}
 .card em{color:var(--c-mem);font-style:normal;font-size:11px}
-.card.st-interesse b{color:#E0A458}
-.card.st-postule b,.card.st-entretien b{color:#6CC986}
+.card.st-interesse b{color:var(--c-mem)}
+.card.st-postule b,.card.st-entretien b{color:var(--ok)}
 .card.st-refuse,.card.st-masque{opacity:.55}
 .score{flex:none;width:32px;height:22px;display:grid;place-items:center;font-weight:700;border:1px solid currentColor}
-.score.good{color:#6CC986}.score.fair{color:#E0A458}.score.low{color:var(--mut)}
+.score.good{color:var(--ok)}.score.fair{color:var(--c-mem)}.score.low{color:var(--mut)}
 .empty{color:var(--mut);padding:14px}
 
 #props>section:first-child{position:sticky;top:0;z-index:2;background:var(--page);box-shadow:0 1px 0 var(--line)}
@@ -51,10 +51,10 @@
 .chips{display:flex;flex-wrap:wrap;gap:4px}
 .chip{border:1px solid var(--line2);padding:1px 6px}
 .chip small{color:var(--mut)}
-.chip.have{border-color:#2F5C40;background:#14231A}
-.chip.miss{border-color:#5C4A2F;background:#231D14}
+.chip.have{border-color:color-mix(in srgb,var(--ok) 45%,var(--surface));background:color-mix(in srgb,var(--ok) 14%,var(--surface))}
+.chip.miss{border-color:color-mix(in srgb,var(--c-mem) 45%,var(--surface));background:color-mix(in srgb,var(--c-mem) 14%,var(--surface))}
 .ad{font-family:var(--sans);font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
-.ad mark{background:#4A3A12;color:#FFE1A6}
+.ad mark{background:color-mix(in srgb,var(--c-mem) 30%,var(--surface));color:var(--fg)}
 summary{cursor:pointer;color:var(--mut);margin-bottom:8px}
 
 .field{display:flex;flex-direction:column;gap:3px;margin-bottom:8px}

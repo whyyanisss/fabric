@@ -25,12 +25,17 @@ mkdirSync(dist, { recursive: true });
 copyFileSync(join(rootDir, "sdk/theme.css"), join(dist, "theme.css"));
 copyFileSync(join(rootDir, "hub/hub.css"), join(dist, "hub.css"));
 writeFileSync(join(dist, "index.html"), readFileSync(join(rootDir, "hub/index.html"), "utf8").replace("__VERSION__", pkg.version));
-const builds = [{ ...common, entryPoints: [join(rootDir, "hub/hub.ts")], outfile: join(dist, "hub.js"), format: "esm", platform: "browser" }];
+const builds = [
+  { ...common, entryPoints: [join(rootDir, "hub/hub.ts")], outfile: join(dist, "hub.js"), format: "esm", platform: "browser" },
+  // Apparence (thème et bassin) : script classique, exécuté en tête de page avant le premier affichage.
+  { ...common, entryPoints: [join(rootDir, "sdk/look.ts")], outfile: join(dist, "look.js"), format: "iife", platform: "browser" }
+];
 
 /* Icône de la fenêtre. */
 copyFileSync(join(rootDir, "hub/icon.svg"), join(dist, "icon.svg"));
-const addIcon = (file, href) => writeFileSync(file, readFileSync(file, "utf8").replace("<head>", `<head>\n<link rel="icon" type="image/svg+xml" href="${href}">`));
-addIcon(join(dist, "index.html"), "icon.svg");
+/** Icône et apparence commune, ajoutées en tête de chaque page. */
+const addIcon = (file, up) => writeFileSync(file, readFileSync(file, "utf8").replace("<head>", `<head>\n<link rel="icon" type="image/svg+xml" href="${up}icon.svg">\n<script src="${up}look.js"></script>`));
+addIcon(join(dist, "index.html"), "");
 
 /* ---------- Extensions VS Code ---------- */
 const extDir = join(rootDir, "extensions");
@@ -58,7 +63,7 @@ for (const id of readdirSync(toolsDir).sort()) {
     mkdirSync(outDir, { recursive: true });
     const mod = await import(pathToFileURL(join(toolDir, build)).href);
     builds.push(...await mod.default({ esbuild, toolDir, outDir, rootDir, common, manifest }));
-    addIcon(join(outDir, "index.html"), "../../icon.svg");
+    addIcon(join(outDir, "index.html"), "../../");
   }
 }
 // Outils prêts d'abord, ceux en préparation ensuite.

@@ -243,7 +243,7 @@ function openWindow() {
   if (!edge) { console.log(`Edge introuvable : ouvre ${url} dans ton navigateur.`); return null; }
   const profile = join(process.env.LOCALAPPDATA ?? homedir(), "Fabric", "edge");
   return spawn(edge, [`--app=${url}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
-    "--disable-popup-blocking", "--disable-background-mode", "--window-size=640,560"], { stdio: "ignore" });
+    "--disable-popup-blocking", "--disable-background-mode", "--window-size=820,660"], { stdio: "ignore" });
 }
 
 server.on("error", e => {

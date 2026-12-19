@@ -50,7 +50,8 @@ const ready = () => tools.filter(t => !t.preview);
 const say = (text: string) => { $("#log").textContent = text; $("#screen").scrollTop = 0; };
 
 function animate(kind: "busy" | "wave", ms = 900): void {
-  const m = document.querySelector("#mascot")!;
+  // Les carpes accélèrent (sdk/look.ts).
+  const m = document.documentElement;
   m.classList.add(kind);
   setTimeout(() => m.classList.remove(kind), ms);
 }
@@ -581,7 +582,7 @@ function keyboard(e: KeyboardEvent): void {
 }
 
 async function main(): Promise<void> {
-  void win.fit(640, 560);
+  void win.fit(820, 660);
   tools = await listTools();
   extensions = await fetch("extensions.json").then(r => (r.ok ? r.json() : [])).catch(() => []);
   // Au retour d'un outil, on retrouve le dossier d'où il a été ouvert.
@@ -606,7 +607,7 @@ async function main(): Promise<void> {
   });
   addEventListener("pointerdown", e => { if (!(e.target as HTMLElement).closest(".menu")) closeMenu(); }, true);
   addEventListener("keydown", keyboard);
-  $("#mascot").addEventListener("click", e => { e.preventDefault(); animate("wave", 1500); });
+  $("#send").addEventListener("click", e => { e.preventDefault(); void run(); });
   addEventListener("storage", e => { if (e.key === "fabric.recent") render(); });
   // Des fichiers ont pu changer dans Windows ou VS Code pendant que la fenêtre était en arrière-plan.
   addEventListener("focus", () => { if (!editing) void guard(async () => { await folder.reload(); render(); input().focus(); }); });

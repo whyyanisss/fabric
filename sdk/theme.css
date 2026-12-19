@@ -1,20 +1,30 @@
 /*
- * Thème commun de Fabric : le langage visuel de SPEC (mêmes jetons, même barre, mêmes boutons, mêmes panneaux et
- * barre d'état). Le lanceur et les outils le chargent puis n'ajoutent que ce qui leur est propre. Valeurs reprises de
- * tools/spec/media/spec.css : les changer ensemble.
+ * Thème commun de Fabric : « le bassin ». Papier quadrillé, carpes en caractères (sdk/look.ts), angles doux, deux
+ * modes. Le lanceur et les outils le chargent puis n'ajoutent que ce qui leur est propre.
  */
 :root{
-  --ws:#0A0A0B;--page:#101012;--chrome:#000000;--surface:#101012;--hover:#1B1B1E;--line:#26262A;--line2:#34343A;--fg:#D8D8DC;--mut:#83838B;--sel:#F44844;
-  --c-ctrl:#A78BFA;--c-mem:#E0A458;--c-io:#2DD4BF;
+  --bg:#fcfcfb;--grid-line:#efefed;--ws:transparent;--page:#ffffff;--chrome:rgba(250,250,248,.86);--surface:#ffffff;--hover:#f0f0ee;
+  --line:#e7e7e4;--line2:#d9d9d5;--fg:#17171a;--mut:#73737a;--sel:#b4472f;--on-sel:#ffffff;
+  --c-ctrl:#6d4fd0;--c-mem:#9a6414;--c-io:#0f766e;--c-blue:#2457b8;--ok:#1a7a3c;--danger:#b4342a;
   --logo-a:var(--c-ctrl);--logo-b:var(--c-mem);
   --lw:196px;--rw:232px;
   --mono:"IBM Plex Mono","Cascadia Code",Consolas,"DejaVu Sans Mono",monospace;
   --sans:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
+  color-scheme:light;
+}
+:root[data-theme=dark]{
+  --bg:#0a0a0b;--grid-line:#141416;--page:#111113;--chrome:rgba(17,17,19,.86);--surface:#161618;--hover:#222225;
+  --line:#27272b;--line2:#38383e;--fg:#e8e8e6;--mut:#8b8b92;--sel:#d97c66;--on-sel:#0a0a0b;
+  --c-ctrl:#a78bfa;--c-mem:#e0a458;--c-io:#2dd4bf;--c-blue:#7fa7f5;--ok:#6cc986;--danger:#e5786d;
   color-scheme:dark;
 }
-*{box-sizing:border-box;border-radius:0!important}
-html,body{height:100%;margin:0}
-body{font:12px/1.4 var(--mono);color:var(--fg);background:var(--chrome);overflow:hidden}
+*{box-sizing:border-box}
+html{height:100%;background:var(--bg) linear-gradient(var(--grid-line) 1px,transparent 1px) 0 0/13px 13px;
+  background-image:linear-gradient(var(--grid-line) 1px,transparent 1px),linear-gradient(90deg,var(--grid-line) 1px,transparent 1px)}
+body{height:100%;margin:0;font:12px/1.4 var(--mono);color:var(--fg);overflow:hidden}
+#pond{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;opacity:.55}
+#theme{position:fixed;right:5px;bottom:3px;z-index:60;width:24px;height:20px;padding:0;line-height:1;border-color:transparent;background:none;color:var(--mut)}
+#status{padding-right:36px!important}
 #app{height:100%;display:grid;grid-template-rows:40px minmax(0,1fr) 26px;grid-template-columns:var(--lw) minmax(0,1fr) var(--rw)}
 #top,#status{grid-column:1/-1}
 #panel{grid-column:1;grid-row:2}
@@ -22,12 +32,12 @@ body{font:12px/1.4 var(--mono);color:var(--fg);background:var(--chrome);overflow
 #props{grid-column:3;grid-row:2}
 #boot{padding:14px;max-width:620px}
 
-button{font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line2);border-radius:3px;padding:3px 8px;cursor:pointer;white-space:nowrap}
+button{font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line2);border-radius:8px;padding:3px 9px;cursor:pointer;white-space:nowrap}
 button:hover{background:var(--hover)}
 button:disabled{opacity:.4;cursor:default;background:var(--surface)}
-button.p{background:var(--sel);border-color:var(--sel);color:#000000;font-weight:600}
-button.p:hover{background:#FF6561}
-button.p:disabled{background:var(--sel)}
+button.p{background:var(--fg);border-color:var(--fg);color:var(--bg);font-weight:600}
+button.p:hover{background:color-mix(in srgb,var(--fg) 85%,var(--bg))}
+button.p:disabled{background:var(--fg)}
 button.icon{min-width:28px;padding:3px 6px}
 button.tool{min-width:30px;font-weight:600}
 button[aria-pressed="true"]{background:var(--surface);box-shadow:inset 0 -2px 0 var(--sel)}
@@ -37,7 +47,7 @@ button[aria-pressed="true"]{background:var(--surface);box-shadow:inset 0 -2px 0 
 .grow{flex:1}
 kbd{font:inherit;font-size:10px;color:var(--mut)}
 
-input[type=text],input[type=number],input[type=search],select{font:inherit;color:var(--fg);border:1px solid var(--line2);border-radius:3px;background:var(--surface);padding:3px 6px;min-width:0}
+input[type=text],input[type=number],input[type=search],select{font:inherit;color:var(--fg);border:1px solid var(--line2);border-radius:8px;background:var(--surface);padding:3px 7px;min-width:0}
 
 /* Barre du haut */
 #top{display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--line);background:var(--chrome);min-width:0}
@@ -54,15 +64,15 @@ input[type=text],input[type=number],input[type=search],select{font:inherit;color
 /* Plan de travail et « feuille » posée dessus */
 #ws{position:relative;background:var(--ws);overflow:auto;min-height:0}
 .plabel{color:var(--mut);font-size:11px;white-space:nowrap}
-.sheet{background:var(--page);box-shadow:0 1px 2px rgba(0,0,0,.5),0 0 0 1px var(--line)}
+.sheet{background:var(--page);box-shadow:0 1px 2px rgba(0,0,0,.18),0 0 0 1px var(--line)}
 
 /* Barre d'état */
 #status{display:flex;align-items:center;gap:14px;padding:0 10px;border-top:1px solid var(--line);background:var(--chrome);color:var(--mut);font-size:11px;white-space:nowrap;overflow:hidden}
 #status .grow{overflow:hidden;text-overflow:ellipsis}
 
 /* Menus */
-.ctxmenu{position:fixed;z-index:50;min-width:210px;background:var(--surface);border:1px solid var(--line2);border-radius:4px;padding:4px;box-shadow:0 8px 24px rgba(0,0,0,.5);display:flex;flex-direction:column}
-.ctxmenu button{display:flex;justify-content:space-between;gap:16px;border:0;background:none;text-align:left;padding:5px 8px;border-radius:3px}
+.ctxmenu{position:fixed;z-index:50;min-width:210px;background:var(--surface);border:1px solid var(--line2);border-radius:12px;padding:5px;box-shadow:0 10px 30px rgba(0,0,0,.16);display:flex;flex-direction:column}
+.ctxmenu button{display:flex;justify-content:space-between;gap:16px;border:0;background:none;text-align:left;padding:5px 8px;border-radius:8px}
 .ctxmenu button:hover,.ctxmenu button:focus-visible{background:var(--hover);outline:none}
 
 /* Retour au lanceur : le logo de l'outil. */
