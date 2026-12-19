@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Fenêtre unique : titre, taille, fermeture, événements, boîtes de dialogue.",
+  "description": "Fenêtres de Fabric : titre, taille, fermeture, ouverture à côté, événements, boîtes de dialogue.",
   "windows": ["*"],
   "permissions": [
     "core:default",
@@ -13,6 +13,7 @@
     "core:window:allow-destroy",
     "core:window:allow-set-size",
     "core:window:allow-center",
+    "core:webview:allow-create-webview-window",
     "dialog:default",
     "dialog:allow-save"
   ]

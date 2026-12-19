@@ -4,6 +4,7 @@ import { appDataDir } from "@tauri-apps/api/path";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import * as path from "../path.ts";
 import type { FaceFile, Platform, SaveOptions } from "./types.ts";
@@ -94,6 +95,13 @@ export const desktop: Platform = {
       try { const cur = getCurrentWindow(); await cur.setSize(new LogicalSize(w, h)); await cur.center(); } catch { /* refusé */ }
       resizeTo(w, h);
       moveTo(Math.max(0, (screen.availWidth - w) / 2), Math.max(0, (screen.availHeight - h) / 2));
+    },
+    open(url, width, height) {
+      const w = new WebviewWindow(`w-${Date.now()}`, { url, width: Math.min(width, screen.availWidth), height: Math.min(height, screen.availHeight), center: true, title: "Fabric" });
+      return new Promise((done, fail) => {
+        void w.once("tauri://created", () => done());
+        void w.once("tauri://error", (e: { payload: unknown }) => fail(new Error(String(e.payload))));
+      });
     }
   }
 };

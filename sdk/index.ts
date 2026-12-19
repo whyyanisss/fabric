@@ -16,7 +16,7 @@ export {
   watchFiles, toBase64, fromBase64, sha1Hex, type FaceFile
 } from "./native.ts";
 export { listTools, toolForFile, openTool, byLastUse,recentFiles, addRecent, removeRecent, moveRecent, type ToolManifest } from "./tools.ts";
-export { win } from "./window.ts";
+export { win, inNewWindow } from "./window.ts";
 export { newPath, toolDir, safeName } from "./data.ts";
 export { openDocument, DocumentSession, type DocumentOptions } from "./document.ts";
 export { platform } from "./platform/index.ts";

@@ -1,5 +1,5 @@
 import {
-  listTools, openTool, byLastUse, toolForFile,recentFiles, removeRecent, openDialog, files, safeName, platform, shell, ui, path, fs, win,
+  listTools, openTool, byLastUse, toolForFile,recentFiles, removeRecent, openDialog, files, safeName, platform, shell, ui, path, fs, win, inNewWindow,
   type ToolManifest
 } from "../sdk/index.ts";
 import { alias, complete, matches, parseCommand } from "./commands.ts";
@@ -110,6 +110,7 @@ const help = () => [
   ...ready().map(t => `${`${alias(t)} [nom]`.padEnd(16)}nouveau document (${t.name})`),
   "ouvrir          choisir un fichier (Ctrl+O)",
   "dossier         ouvrir le dossier des documents",
+  "Maj+Entrée      ouvrir dans une nouvelle fenêtre",
   "Ctrl+Entrée     ouvrir dans VS Code (SPEC, fichiers récents)",
   "Suppr           retirer un fichier des récents"
 ].join("\n");
@@ -296,7 +297,7 @@ function drawHead(): void {
     head.append(b);
   });
   $("#keys").textContent = inFolder() ? "→ entrer · ← sortir · ⇥ modèle · F2 renommer · clic droit ranger · Suppr"
-    : desktop ? "↑↓ choisir · → entrer · ↵ ouvrir · ^↵ VS Code · esc annuler · aide" : "↑↓ choisir · ⇥ modèle · ↵ ouvrir · esc annuler · aide";
+    : desktop ? "↑↓ choisir · → entrer · ↵ ouvrir · ⇧↵ à côté · ^↵ VS Code · esc annuler · aide" : "↑↓ choisir · ⇥ modèle · ↵ ouvrir · esc annuler · aide";
 }
 
 /* ---------- Liste ---------- */
@@ -614,6 +615,8 @@ function keyboard(e: KeyboardEvent): void {
     if (mod && key === "z") { act(async () => { const back = await folder.restore(); if (back) { renderAt(back); say("Repris de la corbeille."); } }); return; }
   }
   if (mod && e.key.toLowerCase() === "o") { e.preventDefault(); void pickAndOpen(); return; }
+  // Maj+Entrée : la même chose, dans une nouvelle fenêtre (le lanceur reste ouvert).
+  if (e.shiftKey && !mod && !e.altKey && e.key === "Enter") { e.preventDefault(); void inNewWindow(run); return; }
   // Ctrl+Entrée : la même chose, dans VS Code.
   if (mod && e.key === "Enter" && item) {
     e.preventDefault();

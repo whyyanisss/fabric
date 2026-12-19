@@ -14,8 +14,19 @@ function go(url: URL): void {
   location.assign(url);
 }
 
+/** Vrai le temps d'une action « ouvrir dans une nouvelle fenêtre ». */
+let beside = false;
+
+/** Pendant `action`, ce qu'elle ouvre va dans une nouvelle fenêtre et la page courante reste en place. */
+export async function inNewWindow(action: () => Promise<unknown>): Promise<void> {
+  beside = true;
+  try { await action(); }
+  finally { beside = false; }
+}
+
 /** Quitte la page courante pour `url`, après accord du document ouvert. La fenêtre prend la taille demandée. */
 export async function navigate(url: URL, size?: { width: number; height: number }): Promise<void> {
+  if (beside) { await platform.window.open(url.href, size?.width ?? 1280, size?.height ?? 820); return; }
   if (guard && !(await guard())) return;
   if (size) await platform.window.fit(size.width, size.height);
   go(url);

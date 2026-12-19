@@ -62,6 +62,7 @@ export const web: Platform = {
     async guardClose() {
       addEventListener("beforeunload", e => { if (document.title.startsWith("●")) e.preventDefault(); });
     },
-    fit: async () => {} // la taille d'un onglet appartient à l'utilisateur
+    fit: async () => {}, // la taille d'un onglet appartient à l'utilisateur
+    async open(url) { if (!window.open(url, "_blank")) throw new Error("fenêtre bloquée par le navigateur"); }
   }
 };

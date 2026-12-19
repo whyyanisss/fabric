@@ -111,5 +111,7 @@ export interface Platform {
     guardClose(canClose: () => Promise<boolean>): Promise<void>;
     /** Redimensionne et centre la fenêtre (sans effet dans un onglet de navigateur). */
     fit(width: number, height: number): Promise<void>;
+    /** Ouvre `url` dans une nouvelle fenêtre, sans toucher à celle-ci. */
+    open(url: string, width: number, height: number): Promise<void>;
   };
 }
