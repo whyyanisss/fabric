@@ -56,3 +56,16 @@ body.drop::after{content:"Déposer pour ouvrir";position:fixed;inset:6px;border:
 @keyframes hop{50%{transform:translateY(-1px)}}
 @media (max-width:520px){#menu [role=option]{grid-template-columns:2ch minmax(0,1fr) auto}#menu .meter,#menu .what{display:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+
+/* Fichiers d'un outil, dans la même liste. */
+#head button,.menu button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+#head button:hover{color:var(--accent)}
+#head .sep{color:var(--dim)}
+#menu .name i{font-style:normal;font-weight:400;color:var(--dim)}
+#menu .name.dir{color:var(--hi);font-weight:600}
+#menu .rename{font:inherit;color:var(--hi);background:#000;border:0;border-bottom:1px solid var(--accent);outline:0;padding:0;width:100%}
+#menu .over{outline:1px dashed var(--accent);outline-offset:-1px}
+.menu{position:fixed;z-index:10;display:flex;flex-direction:column;min-width:200px;max-height:calc(100vh - 8px);overflow:auto;background:#101012;border:1px solid #34343a;padding:4px 0}
+.menu button{display:flex;justify-content:space-between;gap:20px;text-align:left;padding:2px 12px;color:var(--fg);flex:none}
+.menu button:hover,.menu button:focus-visible{background:var(--band);color:var(--hi)}
+.menu span+span{color:var(--dim)}

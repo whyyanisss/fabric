@@ -63,6 +63,50 @@ function done(files: string[], what: string): void {
   });
 }
 
+/** PDF d'un document (octets). */
+async function renderPdf(x: Engine, doc: SpecDocument, dir: string): Promise<Uint8Array> {
+  const { bytes: fontBytes } = await layout(x, doc, dir);
+  // pdf-lib demande les images de façon synchrone : on les lit toutes avant.
+  const assets = new Map<string, { bytes: Uint8Array; mime: string } | null>();
+  await Promise.all(Object.entries(doc.assets).map(async ([id, a]) => {
+    try { assets.set(id, { bytes: await fs.readBytes(path.resolve(dir, a.path)), mime: a.mime }); } catch { assets.set(id, null); }
+  }));
+  return x.exportPdf(doc, fontBytes, { asset: id => assets.get(id) ?? null, rasterizeSvg: (svg, w) => x.rasterizeSvgImage(svg, w) });
+}
+
+/**
+ * Cahier : tous les documents SPEC du dossier du document ouvert, par ordre de nom (les dates en tête des noms de
+ * séance les rangent dans l'ordre), en un seul PDF avec un signet par document. Le document ouvert est pris tel
+ * qu'enregistré dans l'éditeur.
+ */
+export async function exportNotebook(ref: DocRef): Promise<void> {
+  const names = (await fs.listDir(ref.dir)).filter(e => !e.dir && /\.spec\.json$/i.test(e.name)).map(e => e.name)
+    .sort((a, b) => a.localeCompare(b, "fr", { numeric: true }));
+  if (names.length < 2) { ui.toast("Le cahier réunit les documents SPEC d'un même dossier : il n'y en a qu'un ici.", { kind: "warn" }); return; }
+  const target = await saveDialog({ defaultPath: path.join(ref.dir, `Cahier ${path.basename(ref.dir)}.pdf`), filters: [{ name: "PDF", extensions: ["pdf"] }] });
+  if (!target) return;
+  const t = ui.toast(`Cahier : ${names.length} documents…`, { sticky: true });
+  try {
+    const x = await loadEngine();
+    await withPng(x);
+    const parts: Uint8Array[] = [], titles: string[] = [], skipped: string[] = [];
+    for (const n of names) {
+      const file = path.join(ref.dir, n);
+      const r = parseDocument(file === ref.path ? ref.text() : await fs.readText(file));
+      if (r.status !== "ok") { skipped.push(n); continue; }
+      parts.push(await renderPdf(x, r.doc, ref.dir));
+      titles.push(r.doc.meta.title || stem(n));
+    }
+    await fs.writeBytes(target, await x.mergePdfs(parts, titles));
+    t.close();
+    done([target], "PDF");
+    if (skipped.length) ui.toast(`Ignoré (illisible) : ${skipped.join(", ")}.`, { kind: "warn" });
+  } catch (e) {
+    t.close();
+    ui.toast(`Échec du cahier — ${(e as Error).message}`, { kind: "error" });
+  }
+}
+
 export async function exportPdf(ref: DocRef): Promise<void> {
   const doc = parsed(ref);
   if (!doc) return;
@@ -91,9 +135,9 @@ export async function exportPdf(ref: DocRef): Promise<void> {
   }
 }
 
-export async function exportImage(ref: DocRef, msg: Extract<WebviewMessage, { type: "exportImage" }>): Promise<void> {
+export async function exportImage(ref: DocRef, msg: Extract<WebviewMessage, { type: "exportImage" }>, copied: (data: string | null) => void): Promise<void> {
   const doc = parsed(ref);
-  if (!doc) return;
+  if (!doc) { if (msg.copy) copied(null); return; }
   const t = ui.toast(`Préparation de l'export ${msg.format.toUpperCase()}…`, { sticky: true });
   try {
     const x = await loadEngine();
@@ -114,7 +158,12 @@ export async function exportImage(ref: DocRef, msg: Extract<WebviewMessage, { ty
       pages.forEach(p => jobs.push({ svg: x.pageSvg(doc, p, metrics, opts), suffix: doc.pages.length > 1 || msg.scope === "page" ? `-p${doc.pages.indexOf(p) + 1}` : "" }));
     }
     t.close();
-    if (!jobs.length) { ui.toast("Rien à exporter.", { kind: "warn" }); return; }
+    if (!jobs.length) { ui.toast("Rien à exporter.", { kind: "warn" }); if (msg.copy) copied(null); return; }
+    if (msg.copy) {
+      await withPng(x);
+      copied(toBase64((await x.svgToPng(jobs[0]!.svg, msg.dpi ?? 200, "#FFFFFF")).png));
+      return;
+    }
     const ext = png ? "png" : "svg";
     // Plusieurs pages : un fichier par page, même base de nom, suffixe de page.
     const targets = await saveSeries({ dir: ref.dir, stem: stem(ref.path), suffixes: jobs.map(j => j.suffix), ext, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
@@ -137,6 +186,7 @@ export async function exportImage(ref: DocRef, msg: Extract<WebviewMessage, { ty
     }
   } catch (e) {
     t.close();
+    if (msg.copy) copied(null);
     ui.toast(`Échec de l'export ${msg.format.toUpperCase()} — ${(e as Error).message}`, { kind: "error" });
   }
 }

@@ -8,7 +8,8 @@
  *   - avec envois (bypass) : un résultat de calcul est disponible après EXE, une donnée chargée après le dernier étage
  *     MEM ; les envois arrivent au début de DEC ou d'EXE, jamais dans MEM (un rangement attend sa donnée dans EXE) ;
  *   - sans envois : on lit le banc de registres dans DEC, au plus tôt au cycle WBK du producteur ;
- *   - branchements et sauts sont décidés dans DEC : leurs registres doivent y être disponibles ;
+ *   - branchements et sauts sont décidés dans DEC : leurs registres doivent y être disponibles. S'ils manquent,
+ *     l'instruction attend avant DEC (au dernier étage de chargement) et n'y entre que pour être décidée ;
  *   - un branchement pris annule les instructions chargées à sa suite avant qu'il quitte DEC. Le delay slot (un seul,
  *     comme dans le jeu d'instructions) n'est pas annulé : il ne reste rien à perdre à 5 étages, 1 cycle à 7 ;
  *     sans delay slot, 1 cycle est perdu à 5 étages et 2 à 7 ;
@@ -48,11 +49,17 @@ export interface Slot {
   x: number;
   /** Chargée puis annulée. */
   flushed: boolean;
-  /** Cycles de suspension dans DEC. */
+  /** Cycles de suspension (dans DEC, ou avant lui pour un branchement). */
   stalls: number;
   /** Dépendance qui a imposé la suspension. */
   cause: { reg: number; producer: number } | null;
   forwards: Forward[];
+  /** Superscalaire : premiers cycles de MEM et de WBK quand ils ne suivent pas forcément EXE. */
+  after?: number[];
+  /** Superscalaire : lancée dans le même cycle que la ligne précédente (IFC et DEC communs). */
+  shared?: boolean;
+  /** Bulle matérielle « nop* » : ce n'est pas une instruction du code. */
+  bubble?: boolean;
 }
 
 export interface PipelineInput {
@@ -63,6 +70,9 @@ export interface PipelineInput {
 
 /** Instructions qui se trouvent en mémoire à la suite d'un branchement (après son delay slot s'il y en a un). */
 export type WrongPath = readonly { pc: number; text: string }[];
+
+/** Cycles occupés par une instruction placée. */
+interface Placed { enter: number[]; x: number }
 
 export interface PipelineStats {
   instructions: number;
@@ -81,6 +91,8 @@ export class Pipeline {
   private readonly keep: number;
   private writers = new Map<number, { n: number; x: number; load: boolean }>();
   private last: Slot | null = null;
+  /** Les deux dernières instructions : de quoi placer celles qui sont chargées pour rien. */
+  private recent: Placed[] = [];
   /** Branchement pris dont les instructions de trop restent à annuler ; `after` : instructions à laisser passer. */
   private taken: { resolved: number; wrong: WrongPath; after: number } | null = null;
   private count = 0;
@@ -99,46 +111,55 @@ export class Pipeline {
     return { instructions: this.count, cycles, stalls: this.stallCycles, flushes: this.lostCycles };
   }
 
+  /** Premier cycle de chargement possible derrière les instructions `ahead`. */
+  private fetch(ahead: readonly Placed[]): number {
+    const prev = ahead.at(-1);
+    return prev ? Math.max(prev.enter[0]! + 1, prev.enter[1]!) : 1;
+  }
+
   /** Cycles d'entrée d'une instruction qui commence au cycle `first` derrière `ahead`. */
-  private flow(first: number, ahead: { enter: number[]; x: number }): number[] {
-    const enter = [first];
-    // On avance d'un étage par cycle, dès que l'instruction précédente a libéré le suivant.
-    for (let k = 1; k <= SPLIT[this.depth]; k++) enter.push(Math.max(enter[k - 1]! + 1, ahead.enter[k + 1] ?? ahead.x));
+  private flow(first: number, ahead: readonly Placed[]): number[] {
+    const prev = ahead.at(-1), enter = [first];
+    // On avance d'un étage par cycle, sans doubler la précédente, dès que le suivant a une place.
+    for (let k = 1; k <= SPLIT[this.depth]; k++) {
+      enter.push(Math.max(enter[k - 1]! + 1, prev ? prev.enter[k + 1] ?? prev.x : 0));
+    }
     return enter;
   }
 
   /** Ajoute les instructions chargées pour rien ; renvoie le cycle à partir duquel la bonne peut être chargée. */
-  private cancel(previous: Slot, resolved: number, wrong: WrongPath): number {
-    let ahead: { enter: number[]; x: number } = previous;
+  private cancel(resolved: number, wrong: WrongPath): number {
+    const ahead = [...this.recent];
     for (const instruction of wrong) {
-      const first = ahead.enter[1]!;
+      const first = this.fetch(ahead);
       if (first >= resolved) break;
       const enter = this.flow(first, ahead);
       this.add({ n: 0, ...instruction, enter: enter.filter(c => c < resolved), x: resolved, flushed: true, stalls: 0, cause: null, forwards: [] });
       // Elle attend au dernier étage de chargement ou dans DEC tant qu'elle n'est pas annulée.
-      ahead = { enter, x: resolved };
+      ahead.push({ enter, x: resolved });
     }
-    return Math.max(resolved, previous.enter[1]!);
+    return Math.max(resolved, this.fetch(this.recent));
   }
 
   /** Ajoute l'instruction exécutée suivante ; `wrong` ne sert que si elle est un branchement pris. */
   push(input: PipelineInput, wrong: WrongPath = []): Slot {
     const prev = this.last, split = SPLIT[this.depth];
-    let first = prev ? prev.enter[1]! : 1;
+    let first = this.fetch(this.recent);
     if (prev && this.taken) {
       if (this.taken.after > 0) this.taken.after--;
       else {
-        first = this.cancel(prev, this.taken.resolved, this.taken.wrong);
+        first = this.cancel(this.taken.resolved, this.taken.wrong);
         this.taken = null;
       }
     }
-    const enter = prev ? this.flow(first, prev) : Array.from({ length: split + 1 }, (_, k) => k + 1);
+    const enter = this.flow(first, this.recent);
     const decode = enter[split]!;
     if (prev) this.lostCycles += decode - prev.x;
 
     const n = ++this.count;
-    let x = decode + 1;
+    let x = Math.max(decode + 1, prev ? prev.x + 1 : 0);
     let cause: Slot["cause"] = null;
+    let inDecode = false;
     for (const { reg, stage } of input.info.reads) {
       const p = this.writers.get(reg);
       if (!p) continue;
@@ -147,6 +168,7 @@ export class Pipeline {
       if (ready > x) {
         x = ready;
         cause = { reg, producer: p.n };
+        inDecode = stage === "DEC";
       }
     }
 
@@ -162,9 +184,12 @@ export class Pipeline {
     }
 
     const slot: Slot = { n, pc: input.pc, text: input.info.text, enter, x, flushed: false, stalls: x - decode - 1, cause, forwards };
+    // La valeur est attendue dans DEC : l'attente se fait devant lui, et les suivantes patientent derrière.
+    if (inDecode) enter[split] = x - 1;
     this.stallCycles += slot.stalls;
     this.add(slot);
     this.last = slot;
+    this.recent = [...this.recent.slice(-1), { enter, x }];
     if (input.info.write !== null) this.writers.set(input.info.write, { n, x, load: input.info.load });
     if (input.taken) this.taken = { resolved: x, wrong, after: this.delaySlot ? 1 : 0 };
     return slot;
@@ -187,6 +212,12 @@ export function cellAt(s: Slot, cycle: number, names: readonly string[]): Cell |
     let k = s.enter.length - 1;
     while (s.enter[k]! > cycle) k--;
     return { stage: names[k]!, wait: cycle > s.enter[k]! };
+  }
+  if (s.after) {
+    const [m, w] = s.after as [number, number], e = names.indexOf("EXE");
+    if (cycle > w) return null;
+    const [at, from] = cycle === w ? [e + 2, w] : cycle >= m ? [e + 1, m] : [e, s.x];
+    return { stage: names[at]!, wait: cycle > from };
   }
   const stage = names[names.indexOf("EXE") + cycle - s.x];
   return stage ? { stage, wait: false } : null;

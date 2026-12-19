@@ -454,8 +454,8 @@
       "type": "block",
       "x": 100,
       "y": 35,
-      "w": 15,
-      "h": 10,
+      "w": 10,
+      "h": 5,
       "rot": 0,
       "locked": false,
       "hidden": false,
@@ -467,7 +467,7 @@
         "compact": true,
         "ports": [
           {
-            "id": "pt_0qt9hma0uy",
+            "id": "pt_fc2dg6jl5x",
             "name": "y",
             "dir": "out",
             "width": 8,
@@ -498,14 +498,14 @@
         "compact": true,
         "ports": [
           {
-            "id": "pt_jx25i1oy24",
+            "id": "pt_lovrldugga",
             "name": "d",
             "dir": "in",
             "width": 8,
             "side": "left"
           },
           {
-            "id": "pt_sbfhxwiuj0",
+            "id": "pt_h1irnsis8o",
             "name": "q",
             "dir": "out",
             "width": 8,
@@ -537,21 +537,21 @@
         "glyph": "+",
         "ports": [
           {
-            "id": "pt_5wzrq3r20p",
+            "id": "pt_7chpqm3ha6",
             "name": "a",
             "dir": "in",
             "width": 8,
             "side": "left"
           },
           {
-            "id": "pt_xm9636874c",
+            "id": "pt_kag8y08vl2",
             "name": "b",
             "dir": "in",
             "width": 8,
             "side": "left"
           },
           {
-            "id": "pt_1ctvrm3snv",
+            "id": "pt_9kb546plu4",
             "name": "y",
             "dir": "out",
             "width": 8,
@@ -569,10 +569,10 @@
       "id": "o_ref007",
       "page": "p_ref",
       "type": "connector",
-      "x": 115,
-      "y": 40,
-      "w": 10,
-      "h": 0,
+      "x": 110,
+      "y": 37.5,
+      "w": 15,
+      "h": 2.5,
       "rot": 0,
       "locked": false,
       "hidden": false,
@@ -580,11 +580,11 @@
       "props": {
         "from": {
           "obj": "o_ref004",
-          "port": "pt_0qt9hma0uy"
+          "port": "pt_fc2dg6jl5x"
         },
         "to": {
           "obj": "o_ref005",
-          "port": "pt_jx25i1oy24"
+          "port": "pt_lovrldugga"
         },
         "route": "orthogonal",
         "heads": {
@@ -599,6 +599,14 @@
           [
             10,
             0
+          ],
+          [
+            10,
+            2.5
+          ],
+          [
+            15,
+            2.5
           ]
         ],
         "bus": 8
@@ -620,11 +628,11 @@
       "props": {
         "from": {
           "obj": "o_ref005",
-          "port": "pt_sbfhxwiuj0"
+          "port": "pt_h1irnsis8o"
         },
         "to": {
           "obj": "o_ref006",
-          "port": "pt_5wzrq3r20p"
+          "port": "pt_7chpqm3ha6"
         },
         "route": "orthogonal",
         "heads": {

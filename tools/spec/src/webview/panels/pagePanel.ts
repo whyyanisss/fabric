@@ -24,6 +24,8 @@ export interface PagePanelContext {
   newMaster(likeId: string): void;
   /** Plan : montre et sélectionne la zone de texte d'un titre. */
   reveal(objId: string): void;
+  /** Plan : replie ou déplie la section d'un titre (bloc `block` du texte `objId`). */
+  toggleFold(objId: string, block: number): void;
 }
 
 const THUMB_W = 150; // px
@@ -59,6 +61,8 @@ export class PagePanel {
     this.list = root.querySelector(".plist")!;
     this.outline = root.querySelector(".outline")!;
     this.outline.addEventListener("click", e => {
+      const f = (e.target as HTMLElement).closest<HTMLElement>("[data-fold]");
+      if (f) { e.stopPropagation(); this.ctx.toggleFold(f.dataset.obj!, Number(f.dataset.fold)); return; }
       const b = (e.target as HTMLElement).closest<HTMLElement>("[data-obj]");
       if (b) this.ctx.reveal(b.dataset.obj!);
     });
@@ -94,12 +98,12 @@ export class PagePanel {
 
   /** Plan du document : titres (Titre 1, 2, 3) des zones de texte, par page ; un clic y mène. */
   private renderOutline(doc: SpecDocument): void {
-    const hs = headings(doc), key = JSON.stringify(hs.map(h => [h.level, h.text, h.page, h.obj]));
+    const hs = headings(doc), key = JSON.stringify(hs.map(h => [h.level, h.text, h.page, h.obj, h.folded]));
     if (key === this.outlineKey) return;
     this.outlineKey = key;
     const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
     this.outline.innerHTML = hs.length
-      ? hs.map(h => `<button class="ol l${h.level}" data-obj="${h.obj}" title="Page ${h.page}"><span>${esc(h.text)}</span><i>${h.page}</i></button>`).join("")
+      ? hs.map(h => `<div class="olr"><span class="ofold${h.folded ? " on" : ""}" data-obj="${h.obj}" data-fold="${h.block}" role="button" title="${h.folded ? "Déplier" : "Replier"} la section (replié : absent de la page et de l'export)">${h.folded ? "▸" : "▾"}</span><button class="ol l${h.level}" data-obj="${h.obj}" title="Page ${h.page}"><span>${esc(h.text)}</span><i>${h.page}</i></button></div>`).join("")
       : `<p class="ol-empty">Les titres (Titre 1, 2, 3) des zones de texte apparaîtront ici.</p>`;
   }
 

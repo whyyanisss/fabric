@@ -1,0 +1,14 @@
+{
+  "id": "elastic-search",
+  "name": "Elastic Search",
+  "version": "0.1.0",
+  "description": "Recherche de stages et de CDI junior pour un profil Master SESI : recherche plein texte, filtres, suivi des candidatures, import d'offres.",
+  "summary": "Stages et CDI junior : recherche et suivi.",
+  "color": "#B45309",
+  "icon": "icon.svg",
+  "fileTypes": [{ "suffix": ".jobs.json", "label": "Offres d'emploi" }],
+  "actions": [{ "id": "new", "label": "Nouvelle liste d'offres" }],
+  "single": "offres SESI",
+  "window": { "width": 1400, "height": 860 },
+  "build": "build.mjs"
+}

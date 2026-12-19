@@ -18,9 +18,9 @@ declare const __SPEC_VERSION__: string;
 const SUFFIX = ".spec.json";
 
 /** Crée un document (vide, ou depuis le modèle choisi dans le lanceur) dans le dossier de données, sans rien demander. */
-async function createNew(templateId: string, name: string | null): Promise<string> {
+async function createNew(templateId: string, name: string | null, dir: string | null): Promise<string> {
   const tpl = DOCUMENT_TEMPLATES.find(t => t.id === templateId);
-  const target = await newPath("spec", name ?? tpl?.fileName ?? "document", SUFFIX);
+  const target = await newPath("spec", name ?? tpl?.fileName ?? "document", SUFFIX, dir);
   const title = path.basename(target).replace(/(\.spec)?\.json$/i, "");
   const doc = tpl ? tpl.build(title, await (await import("./exports.ts")).plexMetrics()) : createDocument(title);
   await fs.writeText(target, serializeDocument(doc));
@@ -31,7 +31,7 @@ async function boot(): Promise<void> {
   const q = new URLSearchParams(location.search);
   let file = q.get("file");
   if (!file) {
-    file = await createNew(q.get("template") ?? "", q.get("name"));
+    file = await createNew(q.get("template") ?? "", q.get("name"), q.get("dir"));
     history.replaceState(null, "", `?file=${encodeURIComponent(file)}`);
   }
 
@@ -68,7 +68,7 @@ async function boot(): Promise<void> {
     if (k === "s" && e.shiftKey) run(() => host.saveAs());
     else if (k === "s") run(() => host.save());
     else if (k === "w") run(async () => { if (await host.confirmClose()) await win.close(); });
-    else if (k === "n" && !e.shiftKey) run(() => openSpec({ action: "new" }));
+    else if (k === "n" && !e.shiftKey) run(() => openSpec({ action: "new", dir: host.dir }));
     else if (k === "o") run(async () => {
       const f = await openDialog({ defaultPath: host.dir, filters: [{ name: "Document SPEC", extensions: ["json"] }] });
       if (f) await openSpec({ file: f });
@@ -78,7 +78,7 @@ async function boot(): Promise<void> {
   await win.guardClose(() => host.confirmClose());
 }
 
-async function openSpec(p: { file?: string; action?: string }): Promise<void> {
+async function openSpec(p: { file?: string; action?: string; dir?: string }): Promise<void> {
   const tool = (await listTools()).find(t => t.id === "spec");
   if (tool) await openTool(tool, p);
 }

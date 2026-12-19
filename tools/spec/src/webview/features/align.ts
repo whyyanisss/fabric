@@ -42,6 +42,14 @@ export function autoPorts(): void {
 }
 
 /**
+ * Fil tout juste tiré : si ses deux ports se font face avec un petit décalage, le port d'arrivée (ou de départ) vient
+ * en face de l'autre. Sans cela, chaque connexion faite à la main garde son petit Z et il faut redresser fil par fil.
+ */
+export function snapNewWire(d: SpecDocument, id: Id): void {
+  if (autoHelp() && straightenWire(d, id)) setTimeout(() => flash("Port aligné : fil droit (Ctrl+Z pour annuler l'alignement)."), 0);
+}
+
+/**
  * Aimant des ports (après un déplacement à la souris) : les ports des blocs déplacés se mettent en face des fils qui
  * leur font face, quand c'est possible ; un fil qui pouvait être droit le devient. Seuls les fils vers des objets
  * restés en place comptent.

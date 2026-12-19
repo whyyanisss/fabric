@@ -272,7 +272,7 @@ export class Workspace {
     const master = masterOf(doc, p);
     const under: SpecObject[] = [];
     if (master) for (const id of master.order) { const o = doc.objects[id]; if (o) under.push(hasFields(o) ? bindFields(o, values) : o); }
-    under.push(...flowObjects(doc, p));
+    under.push(...(editing && p.continues === editing ? [] : flowObjects(doc, p))); // en édition, le texte entier recouvre ses parties
     let msig = under.length ? `${fontEpoch.n}|` : "";
     for (const o of under) msig += `${o.id}@${o.x},${o.y},${o.rot},${o.hidden ? 1 : 0}:${this.ctx.objects.keyOf(o)}|`;
     if (s.masterSig !== msig) {

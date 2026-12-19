@@ -172,6 +172,7 @@ function utf16be(b: Buffer): string {
 export function familyBytes(fam: FamilyInfo | undefined, family: Family, read: (p: string) => Uint8Array = cachedRead): Partial<Record<FontKey, Uint8Array>> | null {
   if (!fam?.faces.length) return null;
   const chosen = chooseFaces(fam.faces, family);
+  if (!Object.keys(chosen).length) return null;
   const out: Partial<Record<FontKey, Uint8Array>> = {};
   for (const k of FONT_KEYS) { const f = chosen[k]; if (f) out[k] = read(f.path); }
   return out;

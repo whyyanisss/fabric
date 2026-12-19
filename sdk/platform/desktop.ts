@@ -33,6 +33,7 @@ export const desktop: Platform = {
     writeBytes: (p, bytes) => invoke<void>("write_bytes", bytes, { headers: { "x-path": encodeURIComponent(p) } }),
     exists: p => invoke<boolean>("exists", { path: p }),
     mkdir: p => invoke<void>("mkdir", { path: p }),
+    rename: (from, to) => invoke<void>("rename", { from, to }),
     listDir: p => invoke<{ name: string; dir: boolean }[]>("list_dir", { path: p }),
     mtimes: paths => invoke<(number | null)[]>("mtimes", { paths })
   },

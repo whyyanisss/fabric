@@ -1,9 +1,13 @@
+import { textScale } from "../../core/text/styles.ts";
+import { TEXT_SIZE } from "../../core/scene/scene.ts";
 import { HEAD_LABELS } from "../../core/shapes/shapes.ts";
 import { icon } from "../app/icons.ts";
 import { reversedConnector } from "./connPanel.ts";
 import { formatCells, rulesOf } from "../../core/tables/tables.ts";
 import type { TimingEdit } from "../canvas/interact.ts";
 import { timingSection } from "./timingPanel.ts";
+import { asmPipeSection } from "./asmPipePanel.ts";
+import { installObjectPanel, objectSection } from "./objectPanel.ts";
 import { bitfieldChange, bitfieldSection } from "./bitfieldPanel.ts";
 import type { BitfieldEdit } from "../features/bitfield.ts";
 import { parseWaveDrom, textToSignals } from "../../core/timing/timing.ts";
@@ -16,7 +20,7 @@ import { blockAction, blockChange, blockSections } from "./blockPanel.ts";
 import { connectorAction, connectorChange, connectorSections } from "./connPanel.ts";
 import { selectedMachine, stateChange, stateSections } from "./fsmPanel.ts";
 import { tableSections, type CellRange } from "./tablePanel.ts";
-import { codeSection, mathSection, richChange } from "./richObjects.ts";
+import { codeSection, richChange } from "./richObjects.ts";
 import { captionSection, tocSection } from "./docPanel.ts";
 import { setCells, setColWidth, type Align, type TableProps } from "../../core/tables/tables.ts";
 import { connectorProps } from "../../core/connectors/connectors.ts";
@@ -113,7 +117,7 @@ function foldSections(root: HTMLElement): void {
   }
 }
 
-const TYPE_LABEL: Record<string, string> = { text: "Zone de texte", block: "Bloc", connector: "Connexion", state: "État", table: "Tableau", instance: "Composant", code: "Code", math: "Formule", caption: "Légende", toc: "Sommaire", image: "Image", timing: "Chronogramme", bitfield: "Champs de bits" };
+const TYPE_LABEL: Record<string, string> = { text: "Zone de texte", block: "Bloc", connector: "Connexion", state: "État", table: "Tableau", instance: "Composant", code: "Code", math: "Formule", caption: "Légende", toc: "Sommaire", image: "Image", timing: "Chronogramme", asmpipe: "Pipeline assembleur", filetree: "Arborescence", bitfield: "Champs de bits", plot: "Graphique" };
 const fmt = (v: number) => String(Math.round(v * 100) / 100);
 /** Position et taille : millimètres entiers à l'affichage (une saisie décimale reste possible). */
 const mm = (v: number) => String(Math.round(v));
@@ -161,6 +165,19 @@ function swatches(key: string, colors: string[], cur: string | null, allowNone: 
   return s + `<label class="sw pick${custom ? " on" : ""}" title="Autre couleur"${custom ? ` style="--c:${cur}"` : ""}><input type="color" data-c="${key}" value="${(cur ?? "#000000").toLowerCase()}"${dis}></label></div>`;
 }
 
+/** Taille du texte de toute la sélection (zones de texte, blocs, composants, fils). */
+function textScaleSection(objs: SpecObject[], dis: string): string {
+  const withText = objs.filter(o => o.type === "text" || o.type === "block" || o.type === "connector");
+  if (!withText.length || (objs.length === 1 && objs[0]!.type === "text")) return "";
+  const of = (o: SpecObject) => Math.round((o.type === "text" ? ((o.style.textSize as number | null) ?? TEXT_SIZE) / TEXT_SIZE : textScale(o)) * 100) / 100;
+  const cur = new Set(withText.map(of)), one = cur.size === 1 ? [...cur][0]! : null;
+  const steps = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5];
+  return `<section><h5>Texte</h5><label class="pp-line"><span>Taille</span><select data-s="textScale"${dis}>`
+    + (one !== null && steps.includes(one) ? "" : `<option selected disabled>—</option>`)
+    + steps.map(v => `<option value="${v}"${v === one ? " selected" : ""}>${v * 100} %</option>`).join("")
+    + `</select></label></section>`;
+}
+
 export class PropsPanel {
   private readonly root: HTMLElement;
   private readonly ctx: PropsContext;
@@ -170,6 +187,7 @@ export class PropsPanel {
     this.root = root;
     this.ctx = ctx;
     root.addEventListener("change", e => this.onChange(e));
+    installObjectPanel(root, ctx);
     root.addEventListener("click", e => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-p],button[data-s],button[data-pa],button[data-bv],button[data-cr],button[data-cx],button[data-tal],button[data-to],button[data-cu],button[data-cdis],button[data-capref],button[data-vsync],button[data-vunlink],button[data-tp],button[data-trule],button[data-ccor],button[data-sla],button[data-mfa],[data-fsmsel]");
       if (!b || b.disabled) return;
@@ -270,6 +288,14 @@ export class PropsPanel {
     if (!objs.length) { const d = this.ctx.doc(); sig += `|doc:${d?.meta.title}|${d?.meta.author}|${JSON.stringify(d?.meta.fonts ?? null)}|${JSON.stringify(d?.meta.fields ?? null)}`; }
     if (sig === this.sig) return; // rien n'a changé : ne pas détruire un champ en cours de saisie
     this.sig = sig;
+    // Champ en cours (sections formule, graphique, arborescence) : le redessin lui rend le curseur.
+    const active = document.activeElement as HTMLInputElement | null, key = active && this.root.contains(active) ? active.dataset.x : undefined;
+    const from = key === undefined ? null : active!.selectionStart, to = key === undefined ? null : active!.selectionEnd;
+    if (key !== undefined) queueMicrotask(() => {
+      const next = this.root.querySelector<HTMLInputElement>(`[data-x="${key}"]`);
+      next?.focus();
+      if (from !== null && to !== null) next?.setSelectionRange(from, to);
+    });
     if (!objs.length) {
       const d = this.ctx.doc(), f = d?.meta.fonts, dd = ro ? " disabled" : "";
       this.root.innerHTML = `<div class="ph-title"><span>Document</span></div>
@@ -343,13 +369,14 @@ export class PropsPanel {
         <div class="pp-grid">
           <label><span>X</span><input data-g="x" type="number" step="1" value="${mm(u.x)}"${dis(locked)}></label>
           <label><span>Y</span><input data-g="y" type="number" step="1" value="${mm(u.y)}"${dis(locked)}></label>
-          <label><span>L</span><input data-g="w" type="number" step="1" min="1" value="${mm(u.w)}"${dis(!single || locked || wire || single?.type === "instance")}></label>
-          <label title="${textH ? "La hauteur d'un texte suit son contenu" : ""}"><span>H</span><input data-g="h" type="number" step="1" min="1" value="${mm(u.h)}"${dis(!single || locked || textH || wire || ["table", "instance", "code", "math"].includes(single?.type ?? ""))}></label>
+          <label><span>L</span><input data-g="w" type="number" step="1" min="1" value="${mm(u.w)}"${dis(!single || locked || wire || single?.type === "instance" || single?.type === "filetree")}></label>
+          <label title="${textH ? "La hauteur d'un texte suit son contenu" : ""}"><span>H</span><input data-g="h" type="number" step="1" min="1" value="${mm(u.h)}"${dis(!single || locked || textH || wire || ["table", "instance", "code", "math", "filetree"].includes(single?.type ?? ""))}></label>
         </div>
         ${canRotate ? `<label class="pp-line"><span>Rotation</span><input data-r="rot" type="number" step="1" min="-180" max="180" value="${fmt(objs[0]!.rot)}"${dis(locked)}><i>°</i></label>` : ""}
         <label class="pp-chk"><input type="checkbox" data-l="lock"${locked ? " checked" : ""}${someLocked && !locked ? " data-mixed" : ""}${ro ? " disabled" : ""}> Verrouillé <kbd>Ctrl+L</kbd></label>
       </section>
       ${styleHtml}
+      ${textScaleSection(objs, dis(false))}
       ${blockSections(objs, dis(false), swatches)}
       ${connectorSections(this.ctx.doc(), objs, dis(false), swatches)}
       ${stateSections(this.ctx.doc(), objs, dis(false), swatches)}
@@ -357,10 +384,11 @@ export class PropsPanel {
       ${this.ctx.verilogHtml(single, dis(false))}
       ${single?.type === "text" ? this.textSection(single, dis(false)) : ""}
       ${single?.type === "timing" ? timingSection(single, this.ctx.tcell(), this.ctx.bus(), dis(false)) : ""}
+      ${single?.type === "asmpipe" ? asmPipeSection(single, dis(false)) : ""}
+      ${objectSection(single, dis(false))}
       ${single?.type === "bitfield" ? bitfieldSection(single, this.ctx.bsel(), dis(false)) : ""}
       ${single && ["code", "table", "caption", "toc"].includes(single.type) ? `<section><h5>Police <span>du document</span></h5><div class="pp-font"><span>${single.type === "code" ? "Code" : "Texte"}</span><b>${esc((single.type === "code" ? this.ctx.doc()?.meta.fonts?.mono : this.ctx.doc()?.meta.fonts?.sans) ?? (single.type === "code" ? "IBM Plex Mono" : "IBM Plex Sans"))}</b></div><button data-a="fonts" class="pp-add"${dis(false)}>Changer les polices…</button></section>` : ""}
       ${codeSection(single, dis(false))}
-      ${mathSection(single, dis(false))}
       ${captionSection(single, dis(false))}
       ${tocSection(single, dis(false))}
       ${tableSections(single?.type === "table" ? single : null, this.ctx.cell(), dis(false), swatches)}`;
@@ -374,7 +402,7 @@ export class PropsPanel {
     if (document.body.classList.contains("noprops")) document.querySelector<HTMLElement>("#propsbtn")?.click();
     this.sig = "";
     this.render();
-    const i = this.root.querySelector<HTMLInputElement>('[data-b="title"],[data-cl],[data-tc],[data-st="name"],[data-mk="tex"],[data-cap="text"],[data-tv="label"],[data-tm="signals"],[data-bfr="name"]');
+    const i = this.root.querySelector<HTMLInputElement>('[data-b="title"],[data-cl],[data-tc],[data-st="name"],textarea[data-x],input.op-in,[data-cap="text"],[data-tv="label"],[data-tm="signals"],[data-bfr="name"]');
     i?.focus();
     i?.select();
   }
@@ -388,6 +416,7 @@ export class PropsPanel {
     return `<section><h5>Texte</h5>
       <label class="pp-text"><span>Police</span><input data-tf list="tf-list" value="${esc(name)}" spellcheck="false"${dis}>
         <datalist id="tf-list">${[fam?.sans ?? "IBM Plex Sans", ...names].map(n => `<option value="${esc(n)}">`).join("")}</datalist></label>
+      <label class="pp-chk2" title="Le texte qui dépasse la marge du bas continue en haut des pages suivantes (pages ajoutées si besoin)"><input type="checkbox" data-tfl${o.props.flow ? " checked" : ""}${dis}> Suite sur les pages suivantes${Array.isArray(o.props.breaks) && o.props.breaks.length ? ` <i>(${o.props.breaks.length + 1} pages)</i>` : ""}</label>
       <div class="pp-grid2"><label class="pp-line"><span>Taille</span><input data-ts type="number" min="4" max="96" step="0.5" value="${st.textSize ?? 10.5}"${dis}><i>pt</i></label></div>
       <div class="pp-field"><span>Couleur <button class="pp-auto${st.textColor ? "" : " on"}" data-s="textColor" data-v=""${dis}>Auto</button></span>${swatches("textColor", STROKES, st.textColor ?? null, false, dis)}</div>
     </section>`;
@@ -465,6 +494,11 @@ export class PropsPanel {
         } catch (err) { this.ctx.flash(`WaveDrom : ${(err as Error).message}`); }
       } else if (k === "cycleW") this.ctx.setProps({ cycleW: Math.max(2, Math.min(60, t.valueAsNumber || 8)) });
       else this.ctx.setProps({ [k]: (t as HTMLInputElement).checked || undefined });
+      this.sig = "";
+      return;
+    }
+    if (t.hasAttribute("data-tfl")) {
+      this.ctx.setProps({ flow: (t as HTMLInputElement).checked || undefined });
       this.sig = "";
       return;
     }
@@ -559,7 +593,7 @@ export class PropsPanel {
         const o = this.ctx.selection()[0];
         if (!o || o.type !== "shape") return;
         this.ctx.setProps({ heads: { start: "none", end: "none", ...shapeProps(o).heads, [key.slice(5)]: v } });
-      } else this.ctx.setStyle({ [key]: key === "strokeWidth" ? Number(v) : key === "headScale" ? (Number(v) === 1 ? null : Number(v)) : v });
+      } else this.ctx.setStyle({ [key]: key === "strokeWidth" ? Number(v) : key === "headScale" || key === "textScale" ? (Number(v) === 1 ? null : Number(v)) : v });
       this.sig = "";
     } else if (t.dataset.l === "lock") {
       this.ctx.setLocked(t.checked);

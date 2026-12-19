@@ -27,7 +27,7 @@ export const SHAPE_PRESETS: ShapePreset[] = [
   { id: "circle", label: "Cercle", kind: "ellipse", square: true, icon: svg(`<circle cx="9" cy="7" r="5.5"/>`) },
   { id: "diamond", label: "Losange", kind: "diamond", icon: svg(`<path d="M9 1.5L16 7L9 12.5L2 7Z"/>`) },
   { id: "line", label: "Trait", kind: "line", key: "l", props: { heads: { start: "none", end: "none" } }, icon: svg(`<path d="M2 12L16 2"/>`) },
-  { id: "arrow", label: "Flèche", kind: "line", key: "a", props: { heads: { start: "none", end: "arrow" } }, icon: svg(`<path d="M2 12L14 3.5"/><path d="M16 2L10.5 3.2L14.8 7.2Z" fill="currentColor" stroke="none"/>`) },
+  { id: "arrow", label: "Flèche", kind: "line", key: "d", props: { heads: { start: "none", end: "arrow" } }, icon: svg(`<path d="M2 12L14 3.5"/><path d="M16 2L10.5 3.2L14.8 7.2Z" fill="currentColor" stroke="none"/>`) },
   { id: "double", label: "Double flèche", kind: "line", props: { heads: { start: "arrow", end: "arrow" } }, icon: svg(`<path d="M4 10.6L14 3.4"/><path d="M16 2L10.5 3.2L14.8 7.2Z M2 12L7.5 10.8L3.2 6.8Z" fill="currentColor" stroke="none"/>`) },
   { id: "separator", label: "Séparateur", kind: "separator", icon: svg(`<path d="M1 7H17" stroke-dasharray="0"/>`) },
   { id: "zone", label: "Zone colorée", kind: "zone", icon: svg(`<rect x="2" y="2" width="14" height="10" fill="currentColor" fill-opacity=".18" stroke-dasharray="2 1.5"/>`) },

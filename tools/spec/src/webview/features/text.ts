@@ -1,12 +1,17 @@
 import { deleteObjects, newId, type SpecObject } from "../../core/model/index.ts";
 import { TEXT_SIZE, layoutTextObject, textBoxStyle, textContent } from "../../core/scene/scene.ts";
+import { flowBreakList } from "../../core/text/textobject.ts";
+import { suitePageIndex } from "../../core/docs/docfields.ts";
 import { plainDoc, plainText, type RtDoc } from "../../core/text/index.ts";
 import { labelFrame, shapeProps, shapeStyle } from "../../core/shapes/shapes.ts";
 import { PAD_X, CELL_SCALE, insertRow, layoutTable, setCells, tableProps, tableStyle } from "../../core/tables/tables.ts";
 import { openCodeEditor, type CodeEditor } from "../panels/richObjects.ts";
-import { loadMath, mathReady } from "../services/mathLoader.ts";
+import { inlineTypeset, loadMath, mathReady } from "../services/mathLoader.ts";
+import { INLINE_MATH_PT } from "../../core/text/richtext.ts";
 import { CSS_FAMILY } from "../../core/text/fonts.ts";
-import { TextEditor } from "../editor/textEditor.ts";
+import { TextEditor, type MathHooks } from "../editor/textEditor.ts";
+import { insertTableInText } from "./embed.ts";
+import { sendImageFile } from "./images.ts";
 import { PX_PER_MM } from "../canvas/workspace.ts";
 import { render } from "../app/chrome.ts";
 import { currentPage, edit, flash, fonts, sel, sync, vscode, workspace, ws } from "../app/context.ts";
@@ -15,13 +20,19 @@ import { zoom } from "./zoom.ts";
 /** Édition de texte : zones de texte, étiquettes, cellules de tableau, code et formules. */
 
 export let editor: TextEditor | null = null;
+
+/** Formules en ligne (`$x^2$`) : composées à `INLINE_MATH_PT` ; MathJax est chargé à la première. */
+const mathHooks: MathHooks = {
+  ready: () => { const t = inlineTypeset(); return t ? tex => t(tex, false, INLINE_MATH_PT) : null; },
+  load: () => loadMath(m => vscode.postMessage(m)).then(() => undefined)
+};
 export let editingId: string | null = null;
 
 
 /* ---------- Texte ---------- */
 
 /** Ajoute une zone de texte sous le dernier objet de la page courante, sur toute la largeur utile. */
-export function addText(content: RtDoc = plainDoc(), editNow = true): void {
+export function addText(content: RtDoc = plainDoc(), editNow = true, flow = false): void {
   const page = currentPage();
   if (!page || !fonts) return;
   const [mt, mr, , ml] = page.margins;
@@ -31,7 +42,7 @@ export function addText(content: RtDoc = plainDoc(), editNow = true): void {
     const bottom = Math.max(mt, ...p.order.map(oid => doc.objects[oid]).filter(o => !!o).map(o => o!.y + o!.h + 4));
     const o: SpecObject = {
       id, page: p.id, type: "text", x: ml, y: bottom, w: Math.max(20, p.size.w - ml - mr), h: 0, rot: 0,
-      locked: false, hidden: false, group: null, props: { content }, style: {}
+      locked: false, hidden: false, group: null, props: { content, ...(flow ? { flow: true } : {}) }, style: {}
     };
     o.h = layoutTextObject(o, fonts!).height;
     doc.objects[id] = o;
@@ -57,7 +68,7 @@ export function openCellEditor(id: string, r: number, c: number, selectAll = fal
   const cell = p.cells[r]![c]!;
   const fill = cell.fill ?? (box.header ? st.headerFill : p.zebra && (r - p.headerRows) % 2 === 1 ? st.zebraFill : "#FFFFFF");
   editor = new TextEditor({
-    host: wrap, scale: PX_PER_MM * zoom, x: o.x + box.x + PAD_X, y: o.y + box.y,
+    math: mathHooks, host: wrap, scale: PX_PER_MM * zoom, x: o.x + box.x + PAD_X, y: o.y + box.y,
     w: (box.w - 2 * PAD_X) / CELL_SCALE, textScale: CELL_SCALE, content: cell.text,
     valign: { frameH: box.h }, align: box.align, color: box.header ? st.headerText : st.textColor, background: fill, selectAll,
     onTab: back => {
@@ -86,7 +97,11 @@ export function openCellEditor(id: string, r: number, c: number, selectAll = fal
   });
 }
 
-export function openEditor(id: string, isNew = false): HTMLElement | null {
+/**
+ * `at` : édition d'un texte de cours depuis une de ses pages de suite. La surcouche porte le texte entier, calé pour que
+ * la partie de cette page reste où elle est dessinée ; le curseur se place sous le pointeur.
+ */
+export function openEditor(id: string, isNew = false, at?: { pageId: string; clientX: number; clientY: number }): HTMLElement | null {
   closeEditor(true);
   const doc = sync.doc, o = doc?.objects[id];
   if (!doc || !o || !fonts) return null;
@@ -95,8 +110,9 @@ export function openEditor(id: string, isNew = false): HTMLElement | null {
   if (o.locked) { flash("Verrouillé (Ctrl+L)."); return null; }
   editingId = id;
   workspace.refresh();
-  const wrap = workspace.wrapOf(o.page);
-  if (!wrap) { editingId = null; return null; }
+  const atPage = at ? doc.pages.find(p => p.id === at.pageId) : undefined;
+  const wrap = workspace.wrapOf(atPage?.id ?? o.page);
+  if (!wrap || !(!at || atPage)) { editingId = null; return null; }
   document.body.classList.add("editing-text");
   // La surcouche tourne autour du centre de l'objet, comme son rendu.
   const pivot = { x: o.x + o.w / 2, y: o.y + o.h / 2 };
@@ -109,10 +125,11 @@ export function openEditor(id: string, isNew = false): HTMLElement | null {
     : (() => {
       // Zone de texte : corps, police et couleur propres (J15) ; l'éditeur reproduit la mise en page réduite / agrandie.
       const st = textBoxStyle(o), k = (st.textSize ?? TEXT_SIZE) / TEXT_SIZE;
-      return { x: o.x, y: o.y, w: o.w / k, textScale: k, content: textContent(o), color: st.textColor ?? undefined, family: st.font ? CSS_FAMILY[st.font] : undefined };
+      const y = atPage ? atPage.margins[0] - (flowBreakList(o)[suitePageIndex(doc, o.id, atPage.id) - 1]?.[0] ?? 0) : o.y;
+      return { x: o.x, y, w: o.w / k, textScale: k, content: textContent(o), color: st.textColor ?? undefined, family: st.font ? CSS_FAMILY[st.font] : undefined };
     })();
   editor = new TextEditor({
-    host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
+    math: mathHooks, onTable: () => insertTableInText(), onImage: f => void sendImageFile(f, { pageId: o.page, x: o.x, y: o.y, text: o.id }), host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
     onClose: json => {
       editor = null;
       editingId = null;
@@ -137,6 +154,7 @@ export function openEditor(id: string, isNew = false): HTMLElement | null {
       ws.focus({ preventScroll: true });
     }
   });
+  if (at) editor.placeCaretAt(at.clientX, at.clientY);
   return editor.view.dom as HTMLElement;
 }
 

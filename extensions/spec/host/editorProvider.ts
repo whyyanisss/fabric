@@ -163,7 +163,6 @@ export class SpecEditorProvider implements vscode.CustomTextEditorProvider {
           catch (e) { void vscode.window.showErrorMessage(`SPEC : MathJax introuvable — ${(e as Error).message}`); }
           break;
         case "saveAsset":
-        case "pickImage":
         case "loadAssets":
           await this.assets(document, msg, post);
           break;
@@ -203,7 +202,8 @@ export class SpecEditorProvider implements vscode.CustomTextEditorProvider {
           if (msg.command === "viewJson") await openAsText(document.uri);
           break;
         case "exportImage":
-          await this.exportImage(document, msg);
+          if (msg.copy) await this.copyImage(document, msg, post);
+          else await this.exportImage(document, msg);
           break;
         case "exportJson":
           await this.exportJson(document);
@@ -276,7 +276,7 @@ export class SpecEditorProvider implements vscode.CustomTextEditorProvider {
    * Images (J15) : rangées dans `<nom>.assets/` à côté du document, nommées par leur empreinte (une image collée
    * deux fois n'est enregistrée qu'une fois). L'affichage reçoit des URL data:.
    */
-  private async assets(document: vscode.TextDocument, msg: Extract<WebviewMessage, { type: "saveAsset" | "pickImage" | "loadAssets" }>, post: (m: HostMessage) => Thenable<boolean>): Promise<void> {
+  private async assets(document: vscode.TextDocument, msg: Extract<WebviewMessage, { type: "saveAsset" | "loadAssets" }>, post: (m: HostMessage) => Thenable<boolean>): Promise<void> {
     const docDir = path.dirname(document.uri.fsPath);
     if (msg.type === "loadAssets") {
       const data: Record<string, string | null> = {};
@@ -284,17 +284,7 @@ export class SpecEditorProvider implements vscode.CustomTextEditorProvider {
       void post({ type: "assetData", data });
       return;
     }
-    let bytes: Buffer, mime: string;
-    if (msg.type === "pickImage") {
-      const pick = await vscode.window.showOpenDialog({ canSelectMany: false, defaultUri: vscode.Uri.file(docDir), openLabel: "Insérer", filters: { Images: ["png", "jpg", "jpeg", "svg"] } });
-      if (!pick?.[0]) return;
-      bytes = fs.readFileSync(pick[0].fsPath);
-      const ext = path.extname(pick[0].fsPath).toLowerCase();
-      mime = ext === ".svg" ? "image/svg+xml" : ext === ".png" ? "image/png" : "image/jpeg";
-    } else {
-      bytes = Buffer.from(msg.data, "base64");
-      mime = msg.mime;
-    }
+    const bytes = Buffer.from(msg.data, "base64"), mime = msg.mime;
     if (!isImageMime(mime)) { void vscode.window.showWarningMessage("SPEC : seules les images PNG, JPEG et SVG sont prises en charge."); return; }
     const hash = createHash("sha1").update(bytes).digest("hex").slice(0, 16);
     const folder = `${path.basename(document.uri.fsPath).replace(/\.spec\.json$/i, "")}.assets`;
@@ -317,6 +307,27 @@ export class SpecEditorProvider implements vscode.CustomTextEditorProvider {
       this.layoutFonts.set(r.key, l);
     }
     return l;
+  }
+
+  /** « Copier comme image » : rend la sélection en PNG et le renvoie à la webview, qui écrit le presse-papiers. */
+  private async copyImage(document: vscode.TextDocument, msg: Extract<WebviewMessage, { type: "exportImage" }>, post: (m: HostMessage) => Thenable<boolean>): Promise<void> {
+    let data: string | null = null;
+    try {
+      const r = parseDocument(document.getText());
+      if (r.status === "ok") {
+        const { metrics, outline } = this.layout(r.doc, document);
+        const docDir = path.dirname(document.uri.fsPath);
+        const assetHref = (id: string) => { const a = r.doc.assets[id]; return a ? assetDataUrl(docDir, a.path) : null; };
+        const svg = this.x.selectionSvg(r.doc, msg.ids ?? [], metrics, { textMode: "paths", outline, background: "#FFFFFF", assetHref });
+        if (svg) {
+          await this.x.initPng(fs.readFileSync(path.join(this.context.extensionPath, "dist", "resvg.wasm")));
+          data = Buffer.from((await this.x.svgToPng(svg, msg.dpi ?? 200, "#FFFFFF")).png).toString("base64");
+        }
+      }
+    } catch (e) {
+      console.error("[spec]", e);
+    }
+    void post({ type: "clipboardImage", data });
   }
 
   /**

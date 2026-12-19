@@ -1,8 +1,10 @@
 import type { SpecObject } from "../model/types.ts";
 import type { FontKey, FontSet } from "../text/fonts.ts";
 import type { TextFragment } from "../text/layout.ts";
-import { PT_MM } from "../text/styles.ts";
+import { PT_MM, textScale } from "../text/styles.ts";
+import { layoutFormula } from "./formula.ts";
 import { rectPath, type ScenePath } from "../shapes/shapes.ts";
+import { analogPlaces, analogScene, analogSize, isAnalogKind, type AnalogKind, type Turn } from "./analog.ts";
 
 /**
  * Blocs fonctionnels (jalon J5) : un titre, un sous-titre, une catégorie (couleur), une variante (plein / document),
@@ -21,14 +23,15 @@ export type PortDir = "in" | "out" | "inout";
 export type Side = "left" | "right" | "top" | "bottom";
 export type Category =
   | "processing" | "arithmetic" | "memory" | "sequential" | "control" | "logic" | "compare" | "shift" | "bits"
-  | "interface" | "io" | "constant" | "custom" | "subsystem";
+  | "interface" | "io" | "constant" | "custom" | "subsystem" | "analog";
 export type Variant = "solid" | "document";
 /**
  * Forme du bloc : rectangle, multiplexeur (trapèze), registre (rectangle à chevron), entrée / sortie de schéma
  * (flèche pentagonale), constante (disque). Reprises du vocabulaire de Venturi.
  */
-export type BlockForm = "rect" | "mux" | "reg" | "input" | "output" | "const";
-export const BLOCK_FORMS: BlockForm[] = ["rect", "mux", "reg", "input", "output", "const"];
+/** « sum » : jonction de sommation (cercle, signes écrits près des entrées : ce sont les noms des ports, modifiables). « mixer » : mélangeur (cercle barré d'une croix). */
+export type BlockForm = "rect" | "mux" | "reg" | "input" | "output" | "const" | "sum" | "mixer";
+export const BLOCK_FORMS: BlockForm[] = ["rect", "mux", "reg", "input", "output", "const", "sum", "mixer"];
 
 export interface Port {
   /** Identifiant stable, unique dans le bloc : les connexions (J6) le référencent ; renommer le port ne les casse pas. */
@@ -75,6 +78,16 @@ export interface BlockProps {
    * OU exclusif à double arc, triangle du NON) ; NAND, NOR, XNOR et NON ont la bulle d'inversion en sortie.
    */
   gate?: GateKind;
+  /** Composant analogique : le bloc est dessiné avec ce symbole de schéma (voir analog.ts). */
+  symbol?: AnalogKind;
+  /** Orientation du symbole, en quarts de tour horaires. */
+  turn?: Turn;
+  /** Bornes inversées (miroir ; entrées − et + d'un amplificateur). */
+  flip?: boolean;
+  /** Amplificateur dessiné sans ses alimentations VCC et VSS. */
+  hideSupply?: boolean;
+  /** Orientation choisie à la main : le redressement automatique (upright.ts) n'y touche plus. */
+  pinned?: boolean;
 }
 
 export type GateKind = "and" | "nand" | "or" | "nor" | "xor" | "xnor" | "not" | "buf";
@@ -96,26 +109,21 @@ export const CATEGORIES: Record<Category, { label: string; color: string }> = {
   io: { label: "Entrée / sortie", color: "#0D9488" },
   constant: { label: "Constante", color: "#64748B" },
   custom: { label: "Personnalisé", color: "#B91C1C" },
-  subsystem: { label: "Sous-système", color: "#64748B" }
+  subsystem: { label: "Sous-système", color: "#64748B" },
+  analog: { label: "Analogique", color: "#334155" }
 };
 export const CATEGORY_KEYS = Object.keys(CATEGORIES) as Category[];
 export const SIDES: Side[] = ["left", "right", "top", "bottom"];
 
 /** Pas des ports (mm). */
 export const PITCH = 5;
-/** Bandeau du titre (mm), forme rectangle. */
-export const HEADER = 10;
-/** Retrait des noms de ports depuis le bord (mm). */
-const INSET = 1.8;
 /** Taille du triangle d'horloge (mm, profondeur). */
 const CLOCK = 1.6;
 const PORT_R = 0.9;
 const STROKE = 0.35;
 
 const PORT_FONT: FontKey = "mono-regular";
-const TITLE_FONT: FontKey = "sans-semibold";
-const SUB_FONT: FontKey = "sans-regular";
-const PORT_SIZE = 6.5 * PT_MM, TITLE_SIZE = 9 * PT_MM, SUB_SIZE = 7 * PT_MM, SUP_SIZE = PORT_SIZE * 0.72;
+const PORT_SIZE = 6.5 * PT_MM;
 
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const f = (n: number) => +n.toFixed(3);
@@ -163,25 +171,8 @@ const portsOn = (p: BlockProps, side: Side) => p.ports.filter(pt => pt.side === 
 const snapUp = (v: number) => Math.ceil(v / PITCH - 1e-9) * PITCH;
 const snapNear = (v: number) => Math.round(v / PITCH) * PITCH;
 
-/** Bloc compact : choisi, ou imposé par la forme. */
-export const isCompact = (p: BlockProps) => !!p.compact || !!p.gate || p.form === "input" || p.form === "output" || p.form === "const";
-
-/** Retrait du haut (une rangée de ports en haut) et hauteur du bandeau de titre. */
-function frame(p: BlockProps): { top: number; header: number; bottom: number } {
-  if (isCompact(p)) return { top: 0, header: 0, bottom: 0 };
-  return { top: portsOn(p, "top").length ? PITCH : 0, header: p.form === "mux" ? 0 : HEADER, bottom: portsOn(p, "bottom").length ? PITCH : 0 };
-}
-
-/**
- * Rectangle « mince » : trop bas pour le bandeau de titre et ses rangées de ports. Les ports sont alors centrés sur
- * toute la hauteur et le titre est au milieu du bloc, sans filet.
- */
-function slim(p: BlockProps, h: number): boolean {
-  if (isCompact(p) || p.form === "mux") return false;
-  const fr = frame(p), n = Math.max(portsOn(p, "left").length, portsOn(p, "right").length);
-  // Le bandeau reste tant qu'il laisse au moins 2,5 mm par port (et un pas) dessous.
-  return fr.top + fr.header + fr.bottom + Math.max(PITCH, n * 2.5) > h + 1e-6;
-}
+/** Cercle de schéma (sommateur, mélangeur). */
+const round = (p: BlockProps) => p.form === "sum" || p.form === "mixer";
 
 /** Biseau du multiplexeur : décalage vertical des coins droits. */
 export const muxSlant = (w: number, h: number) => Math.min(h * 0.2, w * 0.35);
@@ -213,12 +204,6 @@ function sideNeed(p: BlockProps, a: Side, b: Side): number {
 function symmetricLen(n: number): number {
   const need = n % 2 === 0 ? n * 2 * PITCH : (n - 1) * PITCH + 2 * PITCH;
   return Math.ceil(need / (2 * PITCH)) * 2 * PITCH;
-}
-
-/** Rangées centrées sur une longueur, à positions multiples du pas. */
-function centered(n: number, len: number): number[] {
-  const start = Math.max(PITCH, snapNear((len - (n - 1) * PITCH) / 2));
-  return Array.from({ length: n }, (_, i) => start + i * PITCH);
 }
 
 export interface PortPlace {
@@ -256,76 +241,27 @@ function even(n: number, lo: number, hi: number, nMax = n): number[] {
 }
 
 /**
- * n ports sur [lo, hi], sur la grille de 5 mm, répartis régulièrement : écart multiple du pas le plus proche de la
- * répartition idéale ((hi − lo) / (n + 1)), groupe centré (exactement si la grille le permet, sinon à un demi-pas
- * près), au moins un pas de marge aux deux bouts. null si le côté est trop court.
- */
-function gridEven(n: number, lo: number, hi: number): number[] | null {
-  const G = (hi - lo) / (n + 1), c = (lo + hi) / 2;
-  const gmax = n > 1 ? Math.floor((hi - lo - 2 * PITCH) / (n - 1) / PITCH + 1e-9) * PITCH : PITCH;
-  let best: number[] | null = null, bestD = Infinity;
-  for (let g = PITCH; g <= Math.max(PITCH, gmax) + 1e-9; g += PITCH) {
-    const start = c - ((n - 1) * g) / 2;
-    for (const s of [Math.floor(start / PITCH + 1e-9) * PITCH, Math.ceil(start / PITCH - 1e-9) * PITCH]) {
-      if (s < lo + PITCH - 1e-6 || s + (n - 1) * g > hi - PITCH + 1e-6) continue;
-      // Écart proche de l'idéal et groupe centré comptent autant.
-      const d = Math.abs(g - G) + Math.abs(s - start);
-      if (d < bestD - 1e-9) { bestD = d; best = Array.from({ length: n }, (_, i) => s + i * g); }
-    }
-  }
-  return best;
-}
-
-/**
- * Positions sur un côté [lo, hi] : celles du pas de 5 mm si elles tiennent (distinctes, dans le côté), sinon
- * réparties régulièrement.
- */
-function fitSide(pos: number[], lo: number, hi: number, len?: number): number[] {
-  if (len !== undefined && hi - lo < 1) { lo = 0; hi = len; } // bloc trop bas pour ses rangées haut / bas : tout le côté
-  const ok = pos.every((v, i) => v >= lo - 1e-6 && v <= hi + 1e-6 && (i === 0 || v > pos[i - 1]! + 1e-6));
-  return ok ? pos : even(pos.length, lo, hi);
-}
-
-/**
- * Places des ports. À la taille confortable ou plus grande : sur la grille de 5 mm (fils droits entre blocs alignés).
- * Plus petit : répartis régulièrement sur le côté, proportionnellement à sa longueur — les ports se resserrent en
- * douceur quand on réduit le bloc, sans sauter ni s'entasser d'un côté.
+ * Places des ports : symétriques autour du milieu de leur côté (voir `symmetric`), sur la grille de 5 mm à la taille
+ * confortable ou plus grande. Plus petit, ils sont répartis régulièrement sur le côté, proportionnellement à sa
+ * longueur : les ports se resserrent en douceur quand on réduit le bloc, sans sauter ni s'entasser d'un côté.
  */
 export function portPlaces(o: { w: number; h: number; props: Record<string, unknown> }): PortPlace[] {
-  const p = blockProps(o), { w, h } = o, fr = frame(p);
+  const p = blockProps(o), { w, h } = o;
+  if (p.symbol) return analogPlaces(o);
   const out = new Map<string, PortPlace>();
   // Les côtés opposés choisissent le même mode (grille ou réparti) d'après le plus chargé des deux : une sortie
   // unique reste ainsi en face du milieu de ses entrées.
   const nLR = Math.max(portsOn(p, "left").length, portsOn(p, "right").length), nTB = Math.max(portsOn(p, "top").length, portsOn(p, "bottom").length);
   const needLR = sideNeed(p, "left", "right"), needTB = sideNeed(p, "top", "bottom");
-  // Bloc détaillé : grille de 5 mm pour les deux côtés opposés seulement si chacun y tient (sinon les deux sont
-  // répartis librement) ; ainsi une sortie unique reste en face du milieu de ses entrées.
-  const bodyLo = fr.top + fr.header, bodyHi = h - fr.bottom;
-  const onGrid = (a: Side, b: Side, lo: number, hi: number) => [a, b].every(s => { const n = portsOn(p, s).length; return !n || gridEven(n, lo, hi) !== null; });
-  const gridLR = onGrid("left", "right", bodyLo, bodyHi), gridTB = onGrid("top", "bottom", 0, w);
   for (const side of SIDES) {
     const list = portsOn(p, side);
     if (!list.length) continue;
-    if (isCompact(p)) {
-      const vertical = side === "left" || side === "right";
-      const len = vertical ? h : w;
-      const pos = len >= (vertical ? needLR : needTB) - 1e-6 ? symmetric(list.length, len) : even(list.length, 0, len, vertical ? nLR : nTB);
-      list.forEach((pt, i) => out.set(pt.id, vertical
-        ? { port: pt, x: side === "left" ? 0 : w, y: pos[i]!, nx: side === "left" ? -1 : 1, ny: 0 }
-        : { port: pt, x: pos[i]!, y: edgeY(p, w, h, pos[i]!, side), nx: 0, ny: side === "top" ? -1 : 1 }));
-    } else if (side === "left" || side === "right") {
-      // Multiplexeur : ports centrés entre les rangées du haut et du bas (le décalage reste un multiple du pas).
-      // Bloc détaillé : chaque côté est réparti régulièrement sur la hauteur du corps (sous le bandeau), sur la grille ;
-      // le côté le moins chargé est centré (une sortie unique en face du milieu de ses entrées).
-      const n = list.length;
-      const ys = p.form === "mux" ? fitSide(centered(n, h - fr.top - fr.bottom).map(v => v + fr.top), fr.top, h - fr.bottom, h)
-        : !slim(p, h) ? (gridLR ? gridEven(n, bodyLo, bodyHi)! : even(n, bodyLo, bodyHi, nLR))
-        : h - fr.top - fr.bottom >= 1 ? even(n, fr.top, h - fr.bottom, nLR) : even(n, 0, h, nLR);
-      list.forEach((pt, i) => out.set(pt.id, { port: pt, x: side === "left" ? 0 : w, y: ys[i]!, nx: side === "left" ? -1 : 1, ny: 0 }));
-    } else {
-      const xs = gridTB ? gridEven(list.length, 0, w)! : even(list.length, 0, w, nTB);
-      list.forEach((pt, i) => out.set(pt.id, { port: pt, x: xs[i]!, y: edgeY(p, w, h, xs[i]!, side), nx: 0, ny: side === "top" ? -1 : 1 }));
-    }
+    const vertical = side === "left" || side === "right";
+    const len = vertical ? h : w;
+    const pos = len >= (vertical ? needLR : needTB) - 1e-6 ? symmetric(list.length, len) : even(list.length, 0, len, vertical ? nLR : nTB);
+    list.forEach((pt, i) => out.set(pt.id, vertical
+      ? { port: pt, x: side === "left" ? 0 : w, y: pos[i]!, nx: side === "left" ? -1 : 1, ny: 0 }
+      : { port: pt, x: pos[i]!, y: edgeY(p, w, h, pos[i]!, side), nx: 0, ny: side === "top" ? -1 : 1 }));
   }
   // Ports placés à la main (ou alignés sur un fil) : leur position choisie, ramenée sur le côté.
   for (const pt of p.ports) {
@@ -338,26 +274,15 @@ export function portPlaces(o: { w: number; h: number; props: Record<string, unkn
 }
 
 /**
- * Plage où un port peut être placé sur un côté (repère du bloc) : sous le bandeau du titre pour les côtés gauche et
- * droit d'un bloc détaillé, tout le côté sinon (un demi-millimètre de marge aux bouts).
+ * Plage où un port peut être placé sur un côté (repère du bloc) : tout le côté, à un demi-millimètre des bouts.
  */
 export function portRange(o: { w: number; h: number; props: Record<string, unknown> }, side: Side): [number, number] {
-  const p = blockProps(o), fr = frame(p);
-  if (side === "left" || side === "right") {
-    const lo = isCompact(p) || slim(p, o.h) ? fr.top : fr.top + fr.header;
-    return [lo + 0.5, o.h - fr.bottom - 0.5];
-  }
-  return [0.5, o.w - 0.5];
+  return side === "left" || side === "right" ? [0.5, o.h - 0.5] : [0.5, o.w - 0.5];
 }
 
 /* ---------- Mesures et taille minimale ---------- */
 
 const width = (fonts: FontSet, key: FontKey, size: number, text: string) => (fonts[key].advance(text) / fonts[key].unitsPerEm) * size;
-
-/** Largeur affichée d'un nom de port, exposant de largeur de bus compris. */
-function portLabelWidth(pt: Port, fonts: FontSet): number {
-  return width(fonts, PORT_FONT, PORT_SIZE, pt.name) + (pt.width > 1 ? width(fonts, PORT_FONT, SUP_SIZE, String(pt.width)) + 0.3 : 0);
-}
 
 /**
  * Taille minimale : aucune contrainte réelle (2 mm), comme une forme. Un bloc plus petit que la place de ses ports
@@ -368,33 +293,10 @@ export function blockMinSize(_o?: { props: Record<string, unknown> }, _fonts?: F
   return { w: 2, h: 2 };
 }
 
-/** Taille « confortable » (multiples du pas) : place des ports, de leurs noms et du titre. Création, « Ajuster ». */
+/** Taille « confortable » (multiples du pas) : place des ports et du nom. Création, « Ajuster ». */
 export function blockNaturalSize(o: { props: Record<string, unknown> }, fonts: FontSet): { w: number; h: number } {
-  const p = blockProps(o), fr = frame(p);
-  if (isCompact(p)) return compactMinSize(p, fonts);
-  const name = (side: Side) => Math.max(0, ...portsOn(p, side).map(pt => portLabelWidth(pt, fonts) + (pt.clock ? CLOCK + 0.4 : 0)));
-  const title = Math.max(width(fonts, TITLE_FONT, TITLE_SIZE, p.title), p.subtitle ? width(fonts, SUB_FONT, SUB_SIZE, p.subtitle) : 0);
-  const nl = name("left"), nr = name("right");
-  const nTB = Math.max(portsOn(p, "top").length, portsOn(p, "bottom").length);
-  let w = Math.max(
-    (nl ? nl + INSET : 0) + (nr ? nr + INSET : 0) + (nl && nr ? 3 : 0) + 2,
-    nTB ? (nTB + 1) * PITCH : 0,
-    title + 4,
-    p.form === "mux" ? 10 : 20
-  );
-  const nLR = Math.max(portsOn(p, "left").length, portsOn(p, "right").length);
-  let h: number;
-  if (p.form === "mux") {
-    // Les ports de droite doivent rester sur le côté court (entre les biseaux) : marge proportionnelle.
-    h = Math.max(20, (nLR + 1) * PITCH + fr.top + fr.bottom, (portsOn(p, "right").length + 1) * PITCH / 0.6 + fr.top + fr.bottom);
-    w = Math.max(w, (nl ? nl + INSET + 1.5 : 0) + (nr ? nr + INSET + 1.5 : 0) + title + 2);
-  } else {
-    // Corps de (nLR + 1) pas ; un pas de plus si le milieu tomberait entre deux points de grille alors qu'un côté a un
-    // nombre impair de ports (une sortie unique doit pouvoir être en face du milieu de ses entrées).
-    const odd = [portsOn(p, "left").length, portsOn(p, "right").length].some(n => n % 2 === 1);
-    h = Math.max(15, fr.top + fr.header + PITCH * (nLR + 1 + (nLR % 2 === 0 && odd ? 1 : 0)) + fr.bottom);
-  }
-  return { w: snapUp(w), h: snapUp(h) };
+  const p = blockProps(o);
+  return p.symbol ? analogSize(p) : compactMinSize(p, fonts);
 }
 
 /* ---------- Scène ---------- */
@@ -412,13 +314,6 @@ function hatch(x0: number, y0: number, x1: number, y1: number, step = 2): string
   return d;
 }
 
-/** Taille de texte réduite (jusqu'à 55 %) pour qu'il tienne dans `room` mm : bloc rétréci sous sa taille confortable. */
-function fitSize(fonts: FontSet, key: FontKey, size: number, text: string, room: number): number {
-  if (!text) return size;
-  const tw = width(fonts, key, size, text);
-  return tw <= room || tw <= 0 ? size : Math.max(size * 0.55, size * Math.max(room, 0) / tw);
-}
-
 /** Ligne de base qui centre visuellement un texte sur `cy`. */
 const baseline = (fonts: FontSet, key: FontKey, size: number, cy: number) => {
   const m = fonts[key];
@@ -426,73 +321,7 @@ const baseline = (fonts: FontSet, key: FontKey, size: number, cy: number) => {
 };
 
 export function blockScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; fragments: TextFragment[] } {
-  const p = blockProps(o), { w, h } = o, fr = frame(p);
-  if (isCompact(p)) return compactScene(o, fonts);
-  const color = blockColor(o), solid = p.variant !== "document";
-  const border = solid ? mix(color, "#000000", 0.28) : color;
-  const bodyInk = solid ? BLOCK_INK : "#1F2937";
-  const titleInk = solid || (p.form !== "mux" && !slim(p, h)) ? BLOCK_INK : "#1F2937";
-  const paths: ScenePath[] = [], fragments: TextFragment[] = [];
-  const top = fr.top, bodyBottom = h;
-
-  // Corps
-  const s = p.form === "mux" ? muxSlant(w, h) : 0;
-  const body = p.form === "mux" ? `M0 0L${f(w)} ${f(s)}L${f(w)} ${f(h - s)}L0 ${f(h)}Z` : rectPath(0, 0, w, h, 0.5);
-  // Variante document : corps opaque (blanc) teinté à 8 %, pour masquer ce qui est dessous.
-  paths.push(base(body, solid ? color : mix("#FFFFFF", color, 0.08), null));
-  if (p.category === "subsystem") {
-    const y0 = p.form === "mux" ? 0 : top + fr.header;
-    const d = hatch(0, y0, w, bodyBottom);
-    if (d) paths.push(base(d, null, solid ? bodyInk : color, { width: 0.18, opacity: 0.3 }));
-  }
-  const thin = slim(p, h);
-  if (!solid && p.form !== "mux" && !thin) paths.push(base(rectPath(0, top, w, fr.header, 0), color, null));
-  if (solid && p.form !== "mux" && !thin) paths.push(base(`M0 ${f(top + fr.header)}L${f(w)} ${f(top + fr.header)}`, null, bodyInk, { width: 0.18, opacity: 0.35 }));
-  // Pas de contour sur un aplat (comme Venturi) ; la variante document en garde un, sans quoi son corps teinté se perdrait.
-  if (!solid) paths.push(base(body, null, border));
-
-  // Titre et sous-titre : dans le bandeau (rectangle) ou au centre (multiplexeur).
-  const text = (t: string, key: FontKey, size: number, cx: number, cy: number, color: string) => {
-    if (!t) return;
-    fragments.push({ text: t, font: key, size, color, x: cx - width(fonts, key, size, t) / 2, y: baseline(fonts, key, size, cy) });
-  };
-  const tc = p.form === "mux" || thin ? h / 2 : top + fr.header / 2;
-  const ts = fitSize(fonts, TITLE_FONT, TITLE_SIZE, p.title, w - 2), ss = fitSize(fonts, SUB_FONT, SUB_SIZE, p.subtitle ?? "", w - 2);
-  const subInk = mix(titleInk, solid || p.form !== "mux" ? color : "#FFFFFF", 0.3);
-  if (p.subtitle) {
-    text(p.title, TITLE_FONT, ts, w / 2, tc - 1.7, titleInk);
-    text(p.subtitle, SUB_FONT, ss, w / 2, tc + 2.2, subInk);
-  } else text(p.title, TITLE_FONT, ts, w / 2, tc, titleInk);
-
-  // Ports : marqueur sur le contour, nom à l'intérieur, exposant de largeur de bus.
-  const supInk = mix(bodyInk, solid ? color : "#FFFFFF", 0.35);
-  for (const pl of portPlaces(o)) {
-    const { port: pt, x, y } = pl;
-    const marker = pt.dir === "inout"
-      ? `M${f(x - PORT_R * 1.2)} ${f(y)}L${f(x)} ${f(y - PORT_R * 1.2)}L${f(x + PORT_R * 1.2)} ${f(y)}L${f(x)} ${f(y + PORT_R * 1.2)}Z`
-      : circle(x, y, PORT_R);
-    paths.push(base(marker, pt.dir === "out" ? border : "#FFFFFF", border, { width: 0.25, role: "port" }));
-    let shift = 0;
-    if (pt.clock) {
-      const k = CLOCK, a = 1.15;
-      const d = pl.nx ? `M${f(x)} ${f(y - a)}L${f(x - pl.nx * k)} ${f(y)}L${f(x)} ${f(y + a)}` : `M${f(x - a)} ${f(y)}L${f(x)} ${f(y - pl.ny * k)}L${f(x + a)} ${f(y)}`;
-      paths.push(base(d, null, bodyInk, { width: 0.25 }));
-      shift = k + 0.4;
-    }
-    const nw = width(fonts, PORT_FONT, PORT_SIZE, pt.name);
-    const full = portLabelWidth(pt, fonts);
-    let tx: number, by: number;
-    if (pl.nx) {
-      tx = pl.nx < 0 ? INSET + shift : x - INSET - shift - full;
-      by = baseline(fonts, PORT_FONT, PORT_SIZE, y);
-    } else {
-      tx = x - full / 2;
-      by = pl.ny < 0 ? y + INSET + shift + 1.6 : y - INSET - shift - 0.4;
-    }
-    fragments.push({ text: pt.name, font: PORT_FONT, size: PORT_SIZE, color: bodyInk, x: tx, y: by });
-    if (pt.width > 1) fragments.push({ text: String(pt.width), font: PORT_FONT, size: SUP_SIZE, color: supInk, x: tx + nw + 0.3, y: by - PORT_SIZE * 0.36 });
-  }
-  return { paths, fragments };
+  return blockProps(o).symbol ? analogScene(o, fonts) : compactScene(o, fonts);
 }
 
 const K = 0.5522847498;
@@ -519,6 +348,9 @@ export function validateBlock(o: { props: Record<string, unknown>; style: Record
   if (p.preset !== undefined && typeof p.preset !== "string") e.push(`${path}.props.preset : texte attendu`);
   if (p.hidePortNames !== undefined && typeof p.hidePortNames !== "boolean") e.push(`${path}.props.hidePortNames : booléen attendu`);
   if (p.gate !== undefined && !GATES.some(([g]) => g === p.gate)) e.push(`${path}.props.gate : porte inconnue "${String(p.gate)}"`);
+  if (p.symbol !== undefined && !isAnalogKind(p.symbol)) e.push(`${path}.props.symbol : symbole inconnu "${String(p.symbol)}"`);
+  if (p.pinned !== undefined && typeof p.pinned !== "boolean") e.push(`${path}.props.pinned : booléen attendu`);
+  if (p.turn !== undefined && ![0, 90, 180, 270].includes(p.turn as number)) e.push(`${path}.props.turn : 0, 90, 180 ou 270 attendu`);
   // Source Verilog (J13) : fichier relatif au document et nom du module.
   const src = p.source as Record<string, unknown> | undefined;
   if (src !== undefined && (!src || typeof src !== "object" || typeof src.file !== "string" || !src.file || typeof src.module !== "string" || !src.module))
@@ -560,6 +392,8 @@ export function fitBlock(o: SpecObject, fonts: FontSet): void {
 
 /* ---------- Blocs compacts (style Venturi) ---------- */
 
+/** Trait des cercles de schéma (sommateur, mélangeur) quand aucune couleur n'est réglée ni définie par défaut. */
+const ROUND_INK = "#1F2937";
 const NAME_FONT: FontKey = "mono-bold";
 const NAME_SIZE = 7 * PT_MM, SUBW_SIZE = 5 * PT_MM, GLYPH_SIZE = 15 * PT_MM;
 const GLYPH_FONT: FontKey = "sans-regular";
@@ -574,9 +408,15 @@ function busWidth(p: BlockProps): number {
   return Math.max(1, ...(outs.length ? outs : p.ports).map(pt => pt.width));
 }
 
+/** Lignes du nom : Maj+Entrée à la saisie en ajoute (le nom peut s'écrire sur plusieurs lignes). */
+export const titleLines = (title: string): string[] => title.split("\n");
+/** Interligne du nom (mm). */
+const NAME_LEADING = NAME_SIZE * 1.25;
+
 function nameWidth(p: BlockProps, fonts: FontSet): number {
-  const bw = busWidth(p);
-  return width(fonts, NAME_FONT, NAME_SIZE, p.title) + (bw > 1 ? 0.6 + width(fonts, PORT_FONT, SUBW_SIZE, String(bw)) : 0);
+  const bw = busWidth(p), lines = titleLines(p.title), last = lines.length - 1;
+  const sub = bw > 1 ? 0.6 + width(fonts, PORT_FONT, SUBW_SIZE, String(bw)) : 0;
+  return Math.max(...lines.map((l, i) => width(fonts, NAME_FONT, NAME_SIZE, l) + (i === last ? sub : 0)));
 }
 
 function compactMinSize(p: BlockProps, fonts: FontSet): { w: number; h: number } {
@@ -585,15 +425,27 @@ function compactMinSize(p: BlockProps, fonts: FontSet): { w: number; h: number }
   const tb = Math.max(side("top"), side("bottom"));
   const needLR = sideNeed(p, "left", "right"), needTB = sideNeed(p, "top", "bottom");
   if (p.form === "input" || p.form === "output") {
-    return { w: snapUp(Math.max(15, nw + TIP + 4)), h: Math.max(2 * PITCH, needLR) };
+    // Taille de base : 10 × 5 mm (le nom se resserre si besoin) ; plusieurs ports sur un côté demandent plus de hauteur.
+    const one = Math.max(side("left"), side("right")) <= 1 && !tb;
+    return { w: snapUp(Math.max(2 * PITCH, nw * 0.7 + TIP + 1)), h: one ? PITCH : Math.max(2 * PITCH, needLR) };
+  }
+  if (round(p)) {
+    // Cercle de 5 × 5 mm ; plusieurs ports sur un côté demandent plus de place.
+    const n = Math.max(side("left"), side("right"), tb), d = n <= 1 ? PITCH : Math.max(2 * PITCH, needLR, needTB);
+    return { w: d, h: d };
   }
   if (p.form === "const") {
     const d = Math.max(2 * PITCH, needLR);
     return { w: Math.max(d, snapUp(nw + 3)), h: d };
   }
+  if (p.preset === "tf") {
+    // Fonction de transfert : assez large pour la fraction écrite dans le nom.
+    const fm = layoutFormula(p.title, fonts, NAME_SIZE);
+    return { w: snapUp(Math.max(15, fm.w + 4)), h: Math.max(4 * PITCH, needLR, snapUp(fm.h + 4)) };
+  }
   if (p.gate) {
     // Porte logique : proportions du symbole normalisé (le nom se resserre pour tenir dedans).
-    let w = (p.gate === "not" || p.gate === "buf" ? 3 : 4) * PITCH;
+    let w = (p.gate === "buf" ? 2 : p.gate === "not" ? 3 : 4) * PITCH;
     if (tb) w = Math.ceil(Math.max(w, needTB) / (2 * PITCH)) * 2 * PITCH;
     return { w, h: Math.max(2 * PITCH, needLR) };
   }
@@ -602,10 +454,13 @@ function compactMinSize(p: BlockProps, fonts: FontSet): { w: number; h: number }
   // Ports en haut ou en bas : largeur multiple de 2 pas, pour que le port du milieu tombe sur la grille.
   if (tb) w = Math.max(w, needTB);
   if (tb || p.form === "mux") w = Math.ceil(w / (2 * PITCH)) * 2 * PITCH;
-  return { w, h: Math.max(4 * PITCH, needLR) };
+  // Nom sur plusieurs lignes : de la hauteur pour elles (et pour le symbole s'il y en a un).
+  const lines = titleLines(p.title).length;
+  return { w, h: Math.max(4 * PITCH, needLR, lines > 1 ? snapUp(lines * NAME_LEADING + (p.glyph ? 11 : 4)) : 0) };
 }
 
 function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; fragments: TextFragment[] } {
+  const t = textScale(o), portSize = PORT_SIZE * t, nameSize = NAME_SIZE * t, subwSize = SUBW_SIZE * t, glyphSize = GLYPH_SIZE * t;
   const p = blockProps(o), { w, h } = o;
   const color = blockColor(o), solid = p.variant !== "document";
   const border = solid ? mix(color, "#000000", 0.3) : color;
@@ -623,6 +478,8 @@ function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; frag
       body = `M0 0L${f(w - tip)} 0L${f(w)} ${f(h / 2)}L${f(w - tip)} ${f(h)}L0 ${f(h)}Z`;
       break;
     case "const":
+    case "sum":
+    case "mixer":
       body = ellipse(w, h);
       break;
     case "mux": {
@@ -633,7 +490,10 @@ function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; frag
     default:
       body = rectPath(0, 0, w, h, 0.5);
   }
-  paths.push(base(body, solid ? color : mix("#FFFFFF", color, 0.1), null));
+  // Cercle de schéma : trait seul, sans aplat.
+  const roundInk = typeof o.style.color === "string" && COLOR.test(o.style.color) ? o.style.color : ROUND_INK;
+  if (round(p)) paths.push(base(body, null, roundInk, { width: 0.45 }));
+  else paths.push(base(body, solid ? color : mix("#FFFFFF", color, 0.1), null));
   if (p.category === "subsystem") {
     const d = hatch(0, 0, w, h);
     if (d) paths.push(base(d, null, fg, { width: 0.18, opacity: 0.25 }));
@@ -652,26 +512,42 @@ function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; frag
     cy = (h - k) / 2 + 0.5;
   }
   // Pas de contour sur un aplat (comme Venturi) ; la variante document en garde un, sans quoi son corps teinté se perdrait.
-  if (!solid) paths.push(base(body, null, border));
+  if (!solid && !round(p)) paths.push(base(body, null, border));
 
   // Symbole au centre et nom en bas ; sans symbole, nom au centre. Largeur de bus en indice, atténuée.
   // Bloc rétréci sous sa taille confortable : symbole et nom réduits ; trop bas pour les deux, seul le symbole reste.
-  const glyph = p.glyph && !arrow && !g && p.form !== "const" ? p.glyph : "";
+  if (p.form === "mixer") {
+    // Croix à 45° dont les bras touchent le cercle.
+    const d = Math.min(w, h) / 2 * Math.SQRT1_2, cx = w / 2, cy2 = h / 2;
+    paths.push(base(`M${f(cx - d)} ${f(cy2 - d)}L${f(cx + d)} ${f(cy2 + d)}M${f(cx + d)} ${f(cy2 - d)}L${f(cx - d)} ${f(cy2 + d)}`, null, roundInk, { width: 0.45 }));
+  }
+  const glyph = p.glyph && !arrow && !g && p.form !== "const" && !round(p) ? p.glyph : "";
   const low = !!glyph && h < 4 * PITCH - 1e-6;
   if (glyph) {
-    const gw = width(fonts, GLYPH_FONT, GLYPH_SIZE, glyph);
-    const gs = GLYPH_SIZE * Math.min(1, low ? h / (4 * PITCH) : 1, gw > 0 ? (w - 2) / gw : 1);
+    const gw = width(fonts, GLYPH_FONT, glyphSize, glyph);
+    const gs = glyphSize * Math.min(1, low ? h / (4 * PITCH) : 1, gw > 0 ? (w - 2) / gw : 1);
     fragments.push({ text: glyph, font: GLYPH_FONT, size: gs, color: fg, x: w / 2 - width(fonts, GLYPH_FONT, gs, glyph) / 2, y: baseline(fonts, GLYPH_FONT, gs, low ? h / 2 : h * 0.4) });
   }
   const xMid = g ? g.textX : arrow ? (w - tip) / 2 + 0.3 : w / 2;
-  const nameY = glyph ? h - 3.6 : cy;
-  const bw = busWidth(p), nw0 = nameWidth(p, fonts);
+  const lines = titleLines(p.title), lead = NAME_LEADING * t;
+  // Sans symbole, les lignes sont centrées ; avec un symbole, la dernière ligne est au bas du bloc.
+  const nameY = glyph ? h - 3.6 - (lines.length - 1) * lead : cy - ((lines.length - 1) * lead) / 2;
+  const bw = busWidth(p), nw0 = nameWidth(p, fonts) * t;
   const room = g ? g.room : arrow ? w - tip - 1.5 : p.form === "const" ? w * 0.8 : w - 2;
-  const k = nw0 <= room ? 1 : Math.max(0.55, room / nw0), ns = NAME_SIZE * k, sw = SUBW_SIZE * k, nw = nw0 * k;
-  if (p.title && !low) {
-    const x0 = xMid - nw / 2, by = baseline(fonts, NAME_FONT, ns, nameY);
-    fragments.push({ text: p.title, font: NAME_FONT, size: ns, color: fg, x: x0, y: by });
-    if (bw > 1) fragments.push({ text: String(bw), font: PORT_FONT, size: sw, color: mix(fg, solid ? color : "#FFFFFF", 0.35), x: x0 + width(fonts, NAME_FONT, ns, p.title) + 0.6 * k, y: by + 0.5 * k });
+  const k = nw0 <= room ? 1 : Math.max(0.55, room / nw0), ns = nameSize * k, sw = subwSize * k, nw = nw0 * k;
+  if (p.preset === "tf") {
+    const fm = layoutFormula(p.title, fonts, nameSize);
+    const fit = Math.min(1, (w - 2) / fm.w, (h - 2) / fm.h);
+    const drawn = fm.draw(w / 2, h / 2, fg, fit);
+    fragments.push(...drawn.fragments);
+    if (drawn.bar) paths.push(base(`M${f(drawn.bar[0])} ${f(drawn.bar[2])}L${f(drawn.bar[1])} ${f(drawn.bar[2])}`, null, fg, { width: 0.3 }));
+  } else if (p.title && !low && !round(p)) {
+    lines.forEach((line, i) => {
+      if (!line) return;
+      const lw = width(fonts, NAME_FONT, ns, line), lx = xMid - ((i === lines.length - 1 && bw > 1 ? nw : lw)) / 2, by = baseline(fonts, NAME_FONT, ns, nameY + i * lead * k);
+      fragments.push({ text: line, font: NAME_FONT, size: ns, color: fg, x: lx, y: by });
+      if (bw > 1 && i === lines.length - 1) fragments.push({ text: String(bw), font: PORT_FONT, size: sw, color: mix(fg, solid ? color : "#FFFFFF", 0.35), x: lx + lw + 0.6 * k, y: by + 0.5 * k });
+    });
   }
 
   // Ports (comme Venturi) : disques blancs cerclés, losange pour un port bidirectionnel, triangle d'horloge ; noms affichés au survol.
@@ -687,7 +563,7 @@ function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; frag
     // Nom du port, à l'extérieur, au-dessus du fil (sauf entrées / sorties / constantes : leur nom est le signal).
     if (!p.hidePortNames && p.form !== "input" && p.form !== "output" && p.form !== "const") {
       const label = pt.bits ? (pt.bits[0] === pt.bits[1] ? `[${pt.bits[0]}]` : `[${pt.bits[0]}:${pt.bits[1]}]`) : pt.name;
-      const s = PORT_SIZE * 0.82, tw = width(fonts, PORT_FONT, s, label);
+      const s = portSize * (round(p) ? 1.25 : 0.82), tw = width(fonts, PORT_FONT, s, label);
       const at = pl.nx < 0 ? { x: x - 1 - tw, y: y - 1.4 } : pl.nx > 0 ? { x: x + 1, y: y - 1.4 } : pl.ny < 0 ? { x: x + 1, y: y - 1 } : { x: x + 1, y: y + 2.4 };
       fragments.push({ text: label, font: PORT_FONT, size: s, color: "#475569", ...at });
     }
@@ -708,7 +584,11 @@ function gateShape(gate: GateKind, w: number, h: number): { body: string; back?:
   const inv = gate === "nand" || gate === "nor" || gate === "xnor" || gate === "not";
   const r = Math.min(1.2, w * 0.08), bx = inv ? w - 2 * r : w;
   const bubble = inv ? { x: bx + r, r } : undefined;
-  if (gate === "not" || gate === "buf") {
+  if (gate === "buf") {
+    // Gain / tampon : triangle aux coins arrondis.
+    return { body: roundedPolygon([[0, 0], [bx, h / 2], [0, h]], Math.min(1.4, h * 0.14)), inset: () => 0, textX: bx * 0.36, room: bx * 0.5 };
+  }
+  if (gate === "not") {
     return { body: `M0 0L${f(bx)} ${f(h / 2)}L0 ${f(h)}Z`, bubble, inset: () => 0, textX: bx * 0.36, room: bx * 0.45 };
   }
   if (gate === "and" || gate === "nand") {
@@ -722,6 +602,22 @@ function gateShape(gate: GateKind, w: number, h: number): { body: string; back?:
   const body = `M${f(s)} 0C${f(s + L * 0.55)} 0 ${f(bx - L * 0.12)} ${f(h * 0.2)} ${f(bx)} ${f(h / 2)}C${f(bx - L * 0.12)} ${f(h * 0.8)} ${f(s + L * 0.55)} ${f(h)} ${f(s)} ${f(h)}${back(s)}Z`;
   const inset = (y: number) => { const t = Math.max(0, Math.min(1, y / h)); return s + 2 * t * (1 - t) * c; };
   return { body, back: s ? `M0 ${f(h)}${back(0)}` : undefined, bubble, inset, textX: s + L * 0.48, room: L * 0.6 };
+}
+
+/** Polygone aux sommets arrondis : on quitte chaque côté à `r` du sommet. */
+function roundedPolygon(pts: [number, number][], r: number): string {
+  const toward = (a: [number, number], b: [number, number]): [number, number] => {
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = Math.min(r, d / 2) / d;
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  };
+  const at = (p: [number, number]) => `${f(p[0])} ${f(p[1])}`;
+  const mix2 = (a: [number, number], v: [number, number]): [number, number] => [a[0] + (v[0] - a[0]) * 2 / 3, a[1] + (v[1] - a[1]) * 2 / 3];
+  let d = "";
+  pts.forEach((v, i) => {
+    const a = toward(v, pts[(i + pts.length - 1) % pts.length]!), b = toward(v, pts[(i + 1) % pts.length]!);
+    d += `${i ? "L" : "M"}${at(a)}C${at(mix2(a, v))} ${at(mix2(b, v))} ${at(b)}`;
+  });
+  return `${d}Z`;
 }
 
 function ellipse(w: number, h: number): string {

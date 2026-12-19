@@ -11,6 +11,10 @@ let resolveCode: ((code: string) => void) | null = null;
 
 const loaded = () => (globalThis as unknown as { SPEC_MATH?: { retypeset: Retypeset } }).SPEC_MATH?.retypeset ?? null;
 
+/** Composition d'une formule isolée (formules en ligne), une fois MathJax chargé. */
+export type InlineTypeset = (tex: string, display: boolean, size?: number) => { w: number; h: number; baseline: number; d: string };
+export const inlineTypeset = (): InlineTypeset | null => (globalThis as unknown as { SPEC_MATH?: { typeset?: InlineTypeset } }).SPEC_MATH?.typeset ?? null;
+
 /** Composition prête ? (sans la charger) */
 export const mathReady = (): Retypeset | null => loaded();
 

@@ -40,8 +40,16 @@ export function render(): void {
     props.render();
     lock.hidden = false;
     const title = { "invalid-json": "JSON invalide", invalid: "Document non conforme au format SPEC", newer: "Version de document plus récente" }[st.reason];
-    lock.innerHTML = `<h2>⚠ ${title}</h2><p>L'édition est verrouillée : SPEC n'écrira rien dans ce fichier tant qu'il n'est pas corrigé.</p><pre></pre><button data-a="viewJson">Ouvrir en texte</button>`;
+    lock.innerHTML = `<h2>⚠ ${title}</h2><p>L'édition est verrouillée : SPEC n'écrira rien dans ce fichier tant qu'il n'est pas corrigé.</p><pre></pre><div class="lock-repair" hidden><p></p><pre></pre></div><button data-a="repair" hidden>Réparer</button> <button data-a="viewJson">Ouvrir en texte</button>`;
     lock.querySelector("pre")!.textContent = st.detail;
+    const fix = sync.proposedRepair();
+    if (fix) {
+      const box = lock.querySelector<HTMLElement>(".lock-repair")!;
+      box.hidden = false;
+      lock.querySelector<HTMLElement>('[data-a="repair"]')!.hidden = false;
+      box.querySelector("p")!.textContent = "« Réparer » réécrit le fichier avec les changements suivants :";
+      box.querySelector("pre")!.textContent = fix.notes.join("\n");
+    }
     $("#st-sync").textContent = "Verrouillé";
     return;
   }
@@ -60,10 +68,25 @@ export function render(): void {
   panel.render();
   props.render();
   updatePageChrome();
-  $("#st-sync").textContent = st.kind === "ready" && st.migratedFrom !== null
-    ? `Migré depuis la v${st.migratedFrom} (enregistré en v${doc.version} à la prochaine modification)`
-    : sync.dirty ? "Modification en cours…" : "Synchronisé";
+  renderSyncLabel();
   $("#zl").textContent = `${Math.round(zoom * 100)} %`;
+}
+
+/** État sur le disque annoncé par l'hôte ; null : il ne l'annonce pas (VS Code). */
+let fileState: "saved" | "modified" | "failed" | null = null;
+
+export function setFileState(state: NonNullable<typeof fileState>): void {
+  fileState = state;
+  renderSyncLabel();
+}
+
+function renderSyncLabel(): void {
+  const st = sync.state, doc = sync.doc;
+  if (st.kind !== "ready" || !doc) return; // « Verrouillé » ou chargement : texte posé par render()
+  $("#st-sync").textContent = fileState === "failed" ? "Échec de l'enregistrement"
+    : st.migratedFrom !== null ? `Migré depuis la v${st.migratedFrom} (enregistré en v${doc.version} à la prochaine modification)`
+    : sync.dirty ? "Modification en cours…"
+    : fileState === "modified" ? "Non enregistré" : fileState === "saved" ? "Enregistré" : "Synchronisé";
 }
 
 /** Éléments qui dépendent de la page courante : format affiché, numéro de page, grille. */
@@ -87,7 +110,7 @@ export function updateToolButtons(): void {
   $("#tool-connector").setAttribute("aria-pressed", String(sel.tool === "connector"));
   $("#tool-state").setAttribute("aria-pressed", String(sel.tool === "state"));
   document.body.classList.toggle("show-ports", sel.tool === "connector");
-  $("#tool-insert").setAttribute("aria-pressed", String(/^(table:|caption:|toc:)/.test(sel.tool) || ["code", "math", "timing", "bitfield"].includes(sel.tool)));
+  $("#tool-insert").setAttribute("aria-pressed", String(/^(table:|caption:|toc:)/.test(sel.tool) || ["code", "math", "plot", "timing", "bitfield", "asmpipe", "filetree"].includes(sel.tool)));
   const shape = sel.tool.startsWith("shape:") ? presetById(sel.tool.slice(6)) : undefined;
   if (shape) lastShape = shape;
   const b = $("#tool-shape");

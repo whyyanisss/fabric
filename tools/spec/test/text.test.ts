@@ -58,8 +58,8 @@ test("validation : nœuds, niveaux, marques et couleurs inconnus sont refusés",
   const bad = (x: unknown, re: RegExp) => assert.ok(validateRichText(x).some(e => re.test(e)), JSON.stringify(validateRichText(x)));
   bad({ type: "para" }, /document de texte riche attendu/);
   bad({ type: "doc", content: [] }, /au moins un bloc/);
-  bad({ type: "doc", content: [{ type: "heading", attrs: { level: 4 } }] }, /niveau 1, 2 ou 3/);
-  bad({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "a", marks: [{ type: "underline" }] }] }] }, /marque inconnue/);
+  bad({ type: "doc", content: [{ type: "heading", attrs: { level: 5 } }] }, /niveau 1 à 4/);
+  bad({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "a", marks: [{ type: "wavy" }] }] }] }, /marque inconnue/);
   bad({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "a", marks: [{ type: "color", attrs: { color: "red" } }] }] }] }, /couleur/);
   bad({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "" }] }] }, /texte non vide/);
   bad({ type: "doc", content: [{ type: "code_block", content: [{ type: "text", text: "a", marks: [{ type: "strong" }] }] }] }, /pas de mise en forme/);

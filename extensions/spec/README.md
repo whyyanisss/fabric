@@ -46,3 +46,7 @@ npm run refs       # régénère les sorties de référence (test/references/) a
 
 Le cœur (`src/core`) est du TypeScript pur, testé directement par `node --test` (Node ≥ 22.18).
 Organisation du code, règles de dépendance et choix de performance : `docs/ARCHITECTURE.md` (dans le dépôt).
+
+## Pipeline assembleur
+
+Insérer ▸ Pipeline assembleur : un code MIPS32 et son schéma d'exécution. C'est un outil de dessin : rien n'est assemblé, exécuté ni vérifié (étiquettes, adresses), chaque ligne est placée une fois, telle qu'écrite. Règles de timing de l'Atelier MIPS32 : branchements et sauts par registre ont besoin de leurs registres dans DEC (ils attendent avant DEC) ; calculs, chargements et rangements dans EXE ; avec bypass, un résultat est prêt après EXE et une donnée chargée après MEM. 5 ou 7 étages, avec ou sans bypass, et en plus le superscalaire à 2 voies. Le code se tape dans le tableau de l'Atelier (sélection, glisser des lignes, Alt+↑↓, clic droit), le schéma se dessine à côté, « Générer » (F5) le pose sur la page et un double-clic rouvre la fenêtre.

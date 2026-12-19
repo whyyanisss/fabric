@@ -1,4 +1,6 @@
 import { fitTiming } from "../../core/timing/timing.ts";
+import { fitAsmPipe } from "../../core/asmpipe/asmpipe.ts";
+import { fitFileTree } from "../../core/filetree/filetree.ts";
 import { fitBitfield } from "../../core/bitfield/bitfield.ts";
 import { declutterConnectors } from "../../core/connectors/declutter.ts";
 import { layoutTextObject } from "../../core/scene/scene.ts";
@@ -24,6 +26,8 @@ export function normalize(d: SpecDocument): void {
     else if (o.type === "table") fitTable(o, f);
     else if (o.type === "code") fitCode(o, f);
     else if (o.type === "timing") fitTiming(o, f);
+    else if (o.type === "asmpipe") fitAsmPipe(o, f);
+    else if (o.type === "filetree") fitFileTree(o, f);
     else if (o.type === "bitfield") fitBitfield(o, f);
     else if (o.type === "math" && !(o.props as { render?: unknown }).render) {
       // Formule écrite à la main (sans tracé) : composée dès que MathJax est là ; chargé pour l'occasion sinon.

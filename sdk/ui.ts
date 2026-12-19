@@ -80,6 +80,15 @@ export function toast(message: string, opts: { kind?: ToastKind; actions?: Toast
   return { close, update: (m: string) => { msg.textContent = m; } };
 }
 
+/** Échec d'un enregistrement : dire quoi faire plutôt que l'erreur technique quand Fabric ne répond plus. */
+export function saveFailed(e: unknown): void {
+  // `fetch` sans serveur (npm start arrêté) : TypeError « Failed to fetch ». Les autres erreurs arrivent en texte.
+  const gone = e instanceof TypeError && /fetch/i.test(e.message);
+  toast(gone
+    ? "Enregistrement impossible : Fabric ne répond plus. Ne ferme pas cette fenêtre, relance Fabric, puis refais Ctrl+S ici."
+    : `Enregistrement impossible — ${(e as Error).message ?? e}`, { kind: "error", sticky: gone });
+}
+
 /* ---------- Fenêtres modales ---------- */
 
 function modal(build: (box: HTMLElement, done: (v: string | null) => void) => void, wide = false): Promise<string | null> {
@@ -137,7 +146,8 @@ export function ask(o: { title: string; message?: string; value?: string }): Pro
     const body = el("div", { class: "fx-body" }, o.message ?? "");
     const input = el("input", { type: "text", spellcheck: "false", autofocus: "" });
     input.value = o.value ?? "";
-    input.onkeydown = e => { if (e.key === "Enter") done(input.value); };
+    // La touche s'arrête ici : sinon la page, fenêtre déjà fermée, la prendrait pour elle.
+    input.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); done(input.value); } };
     body.append(input);
     box.append(body);
     const row = el("div", { class: "fx-actions" });

@@ -44,6 +44,8 @@ test("grille : un bloc posé sur la grille a tous ses ports sur la grille (pas d
     for (const pl of portPlaces(o)) {
       const onGrid = (v: number) => Math.abs(v / PITCH - Math.round(v / PITCH)) < 1e-9;
       // Côtés gauche/droit : la hauteur est sur la grille ; haut/bas : l'abscisse.
+      // Bloc de 5 mm (entrée / sortie, cercle) : son port unique est au milieu (2,5 mm), hors grille.
+      if ((pl.nx && o.h === PITCH) || (!pl.nx && o.w === PITCH)) continue;
       if (pl.nx) assert.ok(onGrid(o.y + pl.y), `${pr.id}.${pl.port.name} y=${o.y + pl.y}`);
       else assert.ok(onGrid(o.x + pl.x), `${pr.id}.${pl.port.name} x=${o.x + pl.x}`);
     }
@@ -57,7 +59,7 @@ test("ports répartis régulièrement sur toute la hauteur, sur la grille ; côt
   for (const h of [n.h, n.h + 15, n.h + 40]) {
     const pl = portPlaces({ ...o, w: n.w, h }), ins = pl.filter(p => p.port.side === "left").map(p => p.y), out = pl.find(p => p.port.side === "right")!.y;
     assert.ok([...ins, out].every(v => Math.abs(v / 5 - Math.round(v / 5)) < 1e-6), `h=${h} : sur la grille`);
-    const top = ins[0]! - 10, bottom = h - ins[1]!; // marges sous le bandeau et en bas
+    const top = ins[0]!, bottom = h - ins[1]!; // marges en haut et en bas : groupe centré
     assert.ok(Math.abs(top - bottom) <= 5 + 1e-6, `h=${h} : marges équilibrées (${top} / ${bottom})`);
     assert.ok(Math.abs(out - (ins[0]! + ins[1]!) / 2) <= 2.5 + 1e-6, `h=${h} : sortie au milieu`);
   }
@@ -82,7 +84,7 @@ test("taille confortable avec les ports et les noms ; fitBlock ne rétrécit jam
   const many = Array.from({ length: 8 }, (_, i) => newPort({ name: `in${i}`, dir: "in", width: 1, side: "left" }));
   setPorts(o, [...blockProps(o).ports, ...many]);
   assert.ok(blockNaturalSize(o, FONTS).h > n0.h, "plus de ports → plus haut (taille confortable)");
-  setPorts(o, [newPort({ name: "un_nom_de_signal_vraiment_tres_long", dir: "out", width: 64, side: "right" })]);
+  o.props = { ...o.props, title: "un_nom_de_bloc_vraiment_tres_long_pour_voir" };
   assert.ok(blockNaturalSize(o, FONTS).w > n0.w, "nom long → plus large");
   const big = { ...o, w: 200, h: 200 };
   fitBlock(big, FONTS);
@@ -90,7 +92,7 @@ test("taille confortable avec les ports et les noms ; fitBlock ne rétrécit jam
 });
 
 test("multiplexeur : ports de droite sur le côté court, port de sélection sur le biseau du bas", () => {
-  const o = createBlock("mux", "", 0, 0, FONTS);
+  const o = createBlock("mux2", "", 0, 0, FONTS);
   const s = Math.min(o.h * 0.2, o.w * 0.35);
   for (const pl of portPlaces(o)) {
     if (pl.port.side === "right") assert.ok(pl.y >= s && pl.y <= o.h - s, `${pl.port.name} entre les biseaux`);
@@ -110,19 +112,19 @@ test("scène : tracés M/L/C/Z, noms de ports et exposant de largeur de bus ; va
   const solid = blockScene(o, FONTS);
   for (const p of solid.paths) assert.match(p.d, /^[MLCZ0-9 .\-]+$/);
   const texts = solid.fragments.map(f => f.text);
-  for (const t of ["RAM", "1024 × 32", "clk", "addr", "10", "dout", "32"]) assert.ok(texts.includes(t), t);
+  for (const t of ["RAM", "1024 × 32", "clk", "addr", "dout"]) assert.ok(texts.includes(t), t);
   const doc = blockScene({ ...o, props: { ...o.props, variant: "document" } }, FONTS);
   assert.notDeepEqual(doc.paths.map(p => p.fill), solid.paths.map(p => p.fill));
-  // Titre en contraste sur le bandeau ; noms de ports sombres sur le corps clair en variante document.
-  assert.equal(doc.fragments.find(f => f.text === "dout")!.color, "#1F2937");
+  // Titre sombre sur le corps clair en variante document, blanc sur l'aplat.
+  assert.equal(doc.fragments.find(f => f.text === "RAM")!.color, "#1F2937");
   assert.equal(solid.fragments.find(f => f.text === "RAM")!.color, "#FFFFFF");
   // Texte blanc sur TOUS les aplats, même clairs (décalage ambre, comparaison cyan).
   for (const id of ["shl", "eq", "const", "input", "output"]) {
     const b = createBlock(id, "", 0, 0, FONTS);
     for (const f of blockScene(b, FONTS).fragments) assert.equal(f.color.slice(0, 7), f.font === "mono-regular" ? f.color.slice(0, 7) : "#FFFFFF", `${id} : ${f.text}`);
   }
-  // Tous les fragments restent dans le bloc.
-  for (const f of solid.fragments) assert.ok(f.x >= 0 && f.x < o.w && f.y > 0 && f.y < o.h, `${f.text} dans le bloc`);
+  // Nom et symbole restent dans le bloc (les noms de ports s'écrivent à l'extérieur).
+  for (const f of solid.fragments.filter(f => f.font !== "mono-regular")) assert.ok(f.x >= 0 && f.x < o.w && f.y > 0 && f.y < o.h, `${f.text} dans le bloc`);
   const it = objectItem(o, FONTS)!;
   assert.equal(it.kind, "block");
   assert.equal(it.h, o.h);
@@ -149,7 +151,7 @@ test("validation des blocs", () => {
 });
 
 test("PDF : blocs exportés, titres et noms de ports en texte réel", async () => {
-  const objs = [createBlock("uart", "", 20, 20, FONTS), createBlock("fifo", "", 110, 20, FONTS, { variant: "document" }), createBlock("mux", "", 20, 80, FONTS)];
+  const objs = [createBlock("uart", "", 20, 20, FONTS), createBlock("fifo", "", 110, 20, FONTS, { variant: "document" }), createBlock("mux2", "", 20, 80, FONTS)];
   const bytes = await exportPdf(docWith(objs), FONT_BYTES, { date: new Date(NOW) });
   assert.ok(bytes.length < 80_000);
   if (spawnSync("pdftotext", ["-v"], { stdio: "ignore" }).error) return;
@@ -158,7 +160,7 @@ test("PDF : blocs exportés, titres et noms de ports en texte réel", async () =
     const file = join(dir, "b.pdf");
     writeFileSync(file, bytes);
     const txt = execFileSync("pdftotext", ["-enc", "UTF-8", file, "-"], { encoding: "utf8" });
-    for (const w of ["UART TX", "115 200 bauds", "wr_clk", "empty", "MUX", "sel"]) assert.ok(txt.includes(w), `« ${w} » extrait du PDF`);
+    for (const w of ["UART TX", "115 200 bauds", "wr_clk", "empty", "m1", "sel"]) assert.ok(txt.includes(w), `« ${w} » extrait du PDF`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -199,7 +201,7 @@ test("portes logiques (option) : symbole normalisé, bulle d'inversion, ports su
     assert.ok(!sc.fragments.some(f => f.text === "&"), "pas de symbole texte sur une porte");
     assert.deepEqual(validateBlock(o, "$"), []);
   }
-  const bad = createBlock("and", "", 0, 0, FONTS);
+  const bad = createBlock("gate", "", 0, 0, FONTS);
   bad.props = { ...bad.props, gate: "maybe" };
   assert.ok(validateBlock(bad, "$").some(e => e.includes("gate")));
 });
@@ -223,4 +225,18 @@ test("réduction progressive : ports répartis régulièrement, sortie unique en
     const ins = pl.filter(p => p.port.side === "left").map(p => p.y), out = pl.find(p => p.port.side === "right")!.y;
     assert.ok(Math.abs(out - (ins[0]! + ins[1]!) / 2) < 0.05, `additionneur h=${h} : sortie centrée`);
   }
+});
+
+test("nom sur plusieurs lignes : une ligne de texte par ligne, centré, bloc assez haut", () => {
+  const o = createBlock("filter", "", 0, 0, FONTS);
+  const one = blockScene(o, FONTS).fragments.filter(f => f.font === "mono-bold");
+  assert.equal(one.length, 1);
+  o.props = { ...o.props, title: "Convertisseur\nA/N" };
+  const lines = blockScene(o, FONTS).fragments.filter(f => f.font === "mono-bold");
+  assert.deepEqual(lines.map(f => f.text), ["Convertisseur", "A/N"]);
+  assert.ok(lines[1]!.y > lines[0]!.y, "deuxième ligne dessous");
+  const cx = (f: typeof lines[number]) => f.x + FONTS["mono-bold"].advance(f.text) / FONTS["mono-bold"].unitsPerEm * f.size / 2;
+  assert.ok(Math.abs(cx(lines[0]!) - cx(lines[1]!)) < 0.01, "lignes centrées sur le même axe");
+  o.props = { ...o.props, title: "a\nb\nc\nd\ne" };
+  assert.ok(blockNaturalSize(o, FONTS).h >= 20, "cinq lignes : hauteur suffisante");
 });

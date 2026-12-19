@@ -1,7 +1,7 @@
 import type { Id, SpecObject } from "../model/types.ts";
 import { newId } from "../model/ids.ts";
 import { fontEpoch, type FontSet } from "../text/fonts.ts";
-import { layoutRichText, type TextFragment, type TextLayout } from "../text/layout.ts";
+import { layoutRichText, mathPaths, scaleLayout, type TextFragment, type TextLayout } from "../text/layout.ts";
 import { plainDoc, validateRichText, type RtDoc } from "../text/richtext.ts";
 import type { ScenePath } from "../shapes/shapes.ts";
 import { ink } from "../blocks/blocks.ts";
@@ -148,11 +148,7 @@ export interface TableLayout {
 export function layoutCell(text: RtDoc, w: number, fonts: FontSet, align: Align, color: string): TextLayout {
   const k = CELL_SCALE;
   const l = layoutRichText(text, Math.max(1, w / k), fonts, { align, color });
-  return {
-    width: w, height: l.height * k, lines: l.lines.map(x => ({ ...x, top: x.top * k, height: x.height * k, baseline: x.baseline * k })),
-    fragments: l.fragments.map(fr => ({ ...fr, x: fr.x * k, y: fr.y * k, size: fr.size * k })),
-    rects: l.rects.map(rc => ({ ...rc, x: rc.x * k, y: rc.y * k, w: rc.w * k, h: rc.h * k }))
-  };
+  return { ...scaleLayout(l, k), width: w };
 }
 
 /** Mise en page mémorisée par objet de propriétés (remplacé à chaque modification, jamais muté). */
@@ -303,6 +299,7 @@ export function tableScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[];
   for (const b of l.cells) {
     const ox = b.x + PAD_X, oy = b.y + b.dy;
     for (const r of b.layout.rects) paths.push({ d: rect(r.x + ox, r.y + oy, r.w, r.h), fill: r.fill, fillOpacity: 1, stroke: r.stroke ?? null, width: r.strokeWidth ?? 0.2, dash: null, cap: "butt", opacity: 1 });
+    paths.push(...mathPaths(b.layout, ox, oy));
     for (const fr of b.layout.fragments) fragments.push({ ...fr, x: fr.x + ox, y: fr.y + oy });
   }
   return { paths, fragments };

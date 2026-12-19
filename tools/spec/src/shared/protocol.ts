@@ -12,6 +12,8 @@ import type { ComponentDef, LibraryEntry } from "../core/library/library.ts";
 export type HostMessage =
   /** Contenu du fichier (ouverture ou modification externe : éditeur texte, git, annuler de VS Code). */
   | { type: "load"; text: string; fileName: string }
+  /** État du fichier sur le disque (Fabric ; VS Code l'affiche lui-même et n'envoie rien). */
+  | { type: "fileState"; state: "saved" | "modified" | "failed" }
   /** Bibliothèques de composants (intégrée, personnelle, espace de travail), à l'ouverture et à chaque changement. */
   | { type: "library"; libraries: LibraryEntry[] }
   /** Familles de polices disponibles (machine + dossier `fonts/` du document), polices variables exclues. */
@@ -28,6 +30,8 @@ export type HostMessage =
   | { type: "assetData"; data: Record<string, string | null> }
   /** Code du paquet MathJax (dist/mathjax.js), envoyé à la première formule. */
   | { type: "mathCode"; code: string }
+  /** PNG (base64) demandé par « Copier comme image » (`exportImage` avec `copy`) ; null : rendu impossible. */
+  | { type: "clipboardImage"; data: string | null }
   /** Ctrl+Z / Ctrl+Y dans VS Code (raccourcis de l'extension) : historique de la webview. */
   | { type: "undo" }
   | { type: "redo" }
@@ -50,8 +54,10 @@ export type WebviewMessage =
    * Export SVG / PNG / JSON (jalon J10). Étendue : document (une image par page), page, ou sélection d'objets.
    * SVG : texte conservé (polices embarquées) ou converti en tracés. PNG : résolution et fond.
    */
-  | { type: "exportImage"; format: "svg" | "png"; scope: "document" | "page" | "selection"; pageId?: string; ids?: string[]; textMode?: "text" | "paths"; dpi?: number; transparent?: boolean }
+  | { type: "exportImage"; format: "svg" | "png"; scope: "document" | "page" | "selection"; pageId?: string; ids?: string[]; textMode?: "text" | "paths"; dpi?: number; transparent?: boolean; copy?: boolean }
   | { type: "exportJson" }
+  /** Cahier : les documents SPEC du dossier, en un seul PDF (Fabric seulement). */
+  | { type: "exportNotebook" }
   | { type: "listFonts" }
   /** Choisir un fichier Verilog à importer (J13). */
   | { type: "pickVerilog" }
@@ -59,7 +65,6 @@ export type WebviewMessage =
   | { type: "needMath" }
   /** Enregistrer une image collée ou glissée (base64), ou en choisir une sur le disque. */
   | { type: "saveAsset"; req: number; mime: string; data: string }
-  | { type: "pickImage"; req: number }
   /** Lire les images du document (chemins relatifs). */
   | { type: "loadAssets"; paths: string[] }
   /** Lire (et surveiller) les sources Verilog liées aux blocs du document. */

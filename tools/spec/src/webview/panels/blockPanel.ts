@@ -1,5 +1,7 @@
+import { flipAnalog, setSymbol, symbolVariants, type AnalogKind } from "../../core/blocks/analog.ts";
 import type { SpecObject } from "../../core/model/types.ts";
-import { CATEGORIES, CATEGORY_KEYS, GATES, blockProps, isCompact, type Port, type Side } from "../../core/blocks/blocks.ts";
+import { CATEGORIES, CATEGORY_KEYS, GATES, blockProps, type Port, type Side } from "../../core/blocks/blocks.ts";
+import { joinFormula, splitFormula } from "../../core/blocks/formula.ts";
 import { newPort } from "../../core/blocks/catalog.ts";
 import { isSlice } from "../../core/blocks/slice.ts";
 import { sliceAction, sliceChange, sliceSection } from "./slicePanel.ts";
@@ -20,17 +22,28 @@ export function blockSections(objs: SpecObject[], dis: string, swatches: (key: s
   const sel = (key: string, opts: [string, string][], cur: string) =>
     `<select data-b="${key}"${dis}>${opts.map(([v, l]) => `<option value="${v}"${v === cur ? " selected" : ""}>${l}</option>`).join("")}</select>`;
   const color = blocks[0]!.style.color as string | undefined;
+  // Composant analogique : nom, valeur et couleur suffisent (le symbole fixe la forme et les bornes).
+  const isAmp = p.symbol === "opamp" || p.symbol === "comparator";
+  if (blocks.every(o => blockProps(o).symbol)) return `<section><h5>Composant</h5>
+    ${single ? `<label class="pp-text"><span>Nom</span><input data-b="title" value="${esc(p.title)}"${dis}></label>
+    <label class="pp-text"><span>Valeur</span><input data-b="subtitle" value="${esc(p.subtitle ?? "")}" placeholder="(aucune)"${dis}></label>` : ""}
+    ${single && symbolVariants(p.symbol) ? `<label><span>Symbole</span>${sel("symbol", symbolVariants(p.symbol)!.map(v => [v.id, v.label] as [string, string]), p.symbol!)}</label>` : ""}
+    ${single && isAmp ? `<label class="pp-chk2"><input type="checkbox" data-b="supply"${p.hideSupply ? "" : " checked"}${dis}> Alimentations VCC / VSS</label>` : ""}
+    ${single ? `<label class="pp-chk2"><input type="checkbox" data-b="auto"${p.pinned ? "" : " checked"}${dis}> Redressement automatique</label>` : ""}
+    ${single ? `<div class="pp-row"><button data-pa="flip"${dis}>${isAmp ? "Inverser − et +" : "Inverser les bornes"}</button></div>` : ""}
+    <p class="pp-desc"><kbd>R</kbd> : tourner · <kbd>X</kbd> : inverser.</p>
+    <div class="pp-field"><span>Couleur <button class="pp-auto${color ? "" : " on"}" data-s="color" data-v=""${dis}>Noir</button></span>
+      ${swatches("color", CATEGORY_KEYS.map(k => CATEGORIES[k].color), color ?? null, false, dis)}</div>
+  </section>`;
   let s = `<section><h5>Bloc</h5>
-    ${single ? `<label class="pp-text"><span>${p.form === "const" ? "Valeur" : isCompact(p) ? "Instance" : "Titre"}</span><input data-b="title" value="${esc(p.title)}"${dis}></label>
-    ${isCompact(p) ? "" : `<label class="pp-text"><span>Sous-titre</span><input data-b="subtitle" value="${esc(p.subtitle ?? "")}" placeholder="(aucun)"${dis}></label>`}` : ""}
+    ${single && p.preset === "tf" ? transferFields(p.title, dis) : single ? `<label class="pp-text"><span>${p.form === "const" ? "Valeur" : "Nom"}</span><textarea data-b="title" rows="${Math.max(1, p.title.split("\n").length)}" title="Entrée : nouvelle ligne"${dis}>${esc(p.title)}</textarea></label>` : ""}
     <div class="pp-grid2">
       <label><span>Catégorie</span>${sel("category", CATEGORY_KEYS.map(k => [k, CATEGORIES[k].label]), p.category)}</label>
-      <label><span>Forme</span>${sel("form", [["rect", "Rectangle"], ["reg", "Registre"], ["mux", "Multiplexeur"], ["input", "Entrée"], ["output", "Sortie"], ["const", "Constante"]], p.form)}</label>
+      <label><span>Forme</span>${sel("form", [["rect", "Rectangle"], ["reg", "Registre"], ["mux", "Multiplexeur"], ["input", "Entrée"], ["output", "Sortie"], ["const", "Constante"], ["sum", "Additionneur (rond)"], ["mixer", "Mélangeur (croix)"]], p.form)}</label>
     </div>
     ${["input", "output", "const"].includes(p.form) ? "" : `<div class="pp-grid2">
-      <label class="pp-chk2"><input type="checkbox" data-b="compact"${isCompact(p) ? " checked" : ""}${p.gate ? " disabled" : ""}${dis}> Compact</label>
-      ${isCompact(p) && !p.gate ? `<label class="pp-line"><span>Symbole</span><input data-b="glyph" value="${esc(p.glyph ?? "")}" placeholder="+ × & …"${dis}></label>` : ""}
-      ${isCompact(p) ? `<label class="pp-chk2"><input type="checkbox" data-b="portNames"${p.hidePortNames ? "" : " checked"}${dis}> Noms des ports</label>` : ""}
+      ${!p.gate ? `<label class="pp-line"><span>Symbole</span><input data-b="glyph" value="${esc(p.glyph ?? "")}" placeholder="+ × & …"${dis}></label>` : ""}
+      <label class="pp-chk2"><input type="checkbox" data-b="portNames"${p.hidePortNames ? "" : " checked"}${dis}> Noms des ports</label>
     </div>
     <label class="pp-text" title="Option : dessine le bloc avec le symbole normalisé de la porte (bulle d'inversion pour NON-ET, NON-OU…)"><span>Porte logique</span>${sel("gate", [["", "(aucune : bloc)"], ...GATES], p.gate ?? "")}</label>`}
     <div class="pp-seg" role="group" aria-label="Variante">
@@ -63,6 +76,15 @@ export function blockSections(objs: SpecObject[], dis: string, swatches: (key: s
     + `<button data-p="fitblock"${dis} title="Taille confortable : place des ports, de leurs noms et du titre. À la souris, le bloc peut être réduit jusqu'à la place de ses seuls ports.">Ajuster au contenu</button></div></section>`;
 }
 
+/** Fonction de transfert : numérateur et dénominateur dans deux cases. */
+function transferFields(title: string, dis: string): string {
+  const f = splitFormula(title);
+  const field = (k: string, label: string, value: string, hint: string) =>
+    `<label class="pp-text"><span>${label}</span><input data-b="${k}" value="${esc(value)}" placeholder="${hint}" spellcheck="false"${dis}></label>`;
+  return field("num", "Numérateur", f.num, "K (1 + tau_1 p)") + field("den", "Dénominateur", f.den ?? "", "1 + 2 zeta p/omega_0 + p^2/omega_0^2")
+    + field("lhs", "Devant la fraction", f.lhs, "H(p)  (facultatif)");
+}
+
 /** Saisie dans un champ du bloc : correctif à appliquer, ou null si le champ n'est pas du bloc. */
 export function blockChange(t: HTMLInputElement | HTMLSelectElement, o: SpecObject): Record<string, unknown> | null {
   if (t.dataset.sl || t.dataset.so) return sliceChange(t as HTMLInputElement, o);
@@ -72,11 +94,22 @@ export function blockChange(t: HTMLInputElement | HTMLSelectElement, o: SpecObje
     // Sous-titre vidé : clé supprimée (undefined), pas de chaîne vide dans le fichier.
     if (k === "subtitle") return { subtitle: v.trim() ? v : undefined };
     if (k === "title") return { title: v };
-    if (k === "compact") return { compact: (t as HTMLInputElement).checked };
+    if (k === "lhs" || k === "num" || k === "den") {
+      const f = splitFormula(p.title), next = { lhs: f.lhs, num: f.num, den: f.den ?? "", [k]: v };
+      return { title: joinFormula(next.lhs, next.num, next.den) };
+    }
+    if (k === "symbol") { const next = { ...o, props: { ...o.props } }; setSymbol(next, v as AnalogKind); return { ...next.props }; }
+    if (k === "auto") return { pinned: (t as HTMLInputElement).checked ? undefined : true };
+    if (k === "supply") return { hideSupply: (t as HTMLInputElement).checked ? undefined : true };
     if (k === "portNames") return { hidePortNames: (t as HTMLInputElement).checked ? undefined : true };
     if (k === "glyph") return { glyph: v.trim() ? v.trim() : undefined };
     // Porte : forme rectangle (la porte remplace le corps) ; sans porte, le bloc redevient tel qu'avant.
     if (k === "gate") return v ? { gate: v, form: "rect" } : { gate: undefined };
+    // Additionneur ⇄ mélangeur : les noms de ports par défaut suivent (+ − y ⇄ RF LO IF) ; des noms retouchés restent.
+    if (k === "form" && (v === "sum" || v === "mixer")) {
+      const from = v === "mixer" ? ["+", "−", "y"] : ["RF", "LO", "IF"], to = v === "mixer" ? ["RF", "LO", "IF"] : ["+", "−", "y"];
+      return { form: v, ports: p.ports.map(pt => ({ ...pt, name: from.includes(pt.name) ? to[from.indexOf(pt.name)]! : pt.name })) };
+    }
     return { [k]: v };
   }
   const row = t.closest<HTMLElement>("[data-i]");
@@ -98,6 +131,11 @@ export function blockAction(b: HTMLButtonElement, o: SpecObject): Record<string,
   if (b.dataset.sla) return sliceAction(b, o);
   const a = b.dataset.pa;
   if (!a) return null;
+  if (a === "flip") {
+    const next = { ...o };
+    flipAnalog(next);
+    return { flip: undefined, ...next.props };
+  }
   const ports = blockProps(o).ports.map(x => ({ ...x }));
   if (a === "add") {
     const names = new Set(ports.map(x => x.name));

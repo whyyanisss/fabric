@@ -1,0 +1,129 @@
+{
+  "format": "spec-library",
+  "version": 1,
+  "name": "Bibliothèque intégrée SPEC",
+  "components": [
+    {
+      "id": "builtin:register",
+      "version": 1,
+      "name": "Registre paramétrable",
+      "category": "sequential",
+      "description": "Registre de largeur réglable (style Venturi).",
+      "params": [{ "key": "width", "label": "Largeur (bits)", "type": "number", "default": 8 }],
+      "template": "block",
+      "block": {
+        "title": "r", "form": "reg", "compact": true,
+        "ports": [
+          { "name": "d", "dir": "in", "side": "left", "width": "{{width}}" },
+          { "name": "q", "dir": "out", "side": "right", "width": "{{width}}" }
+        ]
+      }
+    },
+    {
+      "id": "builtin:adder",
+      "version": 1,
+      "name": "Additionneur paramétrable",
+      "category": "arithmetic",
+      "description": "Additionneur : la sortie a un bit de plus que les entrées.",
+      "params": [{ "key": "width", "label": "Largeur (bits)", "type": "number", "default": 8 }],
+      "template": "block",
+      "block": {
+        "title": "a", "compact": true, "glyph": "+", "color": "#EA580C",
+        "ports": [
+          { "name": "a", "dir": "in", "side": "left", "width": "{{width}}" },
+          { "name": "b", "dir": "in", "side": "left", "width": "{{width}}" },
+          { "name": "y", "dir": "out", "side": "right", "width": "{{width+1}}" }
+        ]
+      }
+    },
+    {
+      "id": "builtin:counter",
+      "version": 1,
+      "name": "Compteur paramétrable",
+      "category": "sequential",
+      "params": [{ "key": "width", "label": "Largeur (bits)", "type": "number", "default": 8 }],
+      "template": "block",
+      "block": {
+        "title": "Compteur", "subtitle": "{{width}} bits",
+        "ports": [
+          { "name": "clk", "dir": "in", "side": "left", "clock": true },
+          { "name": "rst_n", "dir": "in", "side": "left" },
+          { "name": "en", "dir": "in", "side": "left" },
+          { "name": "count", "dir": "out", "side": "right", "width": "{{width}}" },
+          { "name": "ovf", "dir": "out", "side": "right" }
+        ]
+      }
+    },
+    {
+      "id": "builtin:fifo",
+      "version": 1,
+      "name": "FIFO paramétrable",
+      "category": "memory",
+      "params": [
+        { "key": "depth", "label": "Profondeur", "type": "number", "default": 16 },
+        { "key": "width", "label": "Largeur (bits)", "type": "number", "default": 8 }
+      ],
+      "template": "block",
+      "block": {
+        "title": "FIFO", "subtitle": "{{depth}} × {{width}}",
+        "ports": [
+          { "name": "wr_clk", "dir": "in", "side": "left", "clock": true },
+          { "name": "wr_en", "dir": "in", "side": "left" },
+          { "name": "din", "dir": "in", "side": "left", "width": "{{width}}" },
+          { "name": "full", "dir": "out", "side": "left" },
+          { "name": "rd_clk", "dir": "in", "side": "right", "clock": true },
+          { "name": "rd_en", "dir": "in", "side": "right" },
+          { "name": "dout", "dir": "out", "side": "right", "width": "{{width}}" },
+          { "name": "empty", "dir": "out", "side": "right" }
+        ]
+      }
+    },
+    {
+      "id": "builtin:ram",
+      "version": 1,
+      "name": "RAM paramétrable",
+      "category": "memory",
+      "params": [
+        { "key": "aw", "label": "Largeur d'adresse (bits)", "type": "number", "default": 10 },
+        { "key": "width", "label": "Largeur de donnée (bits)", "type": "number", "default": 32 },
+        { "key": "words", "label": "Mots (affichage)", "type": "text", "default": "1024" }
+      ],
+      "template": "block",
+      "block": {
+        "title": "RAM", "subtitle": "{{words}} × {{width}}",
+        "ports": [
+          { "name": "clk", "dir": "in", "side": "left", "clock": true },
+          { "name": "we", "dir": "in", "side": "left" },
+          { "name": "addr", "dir": "in", "side": "left", "width": "{{aw}}" },
+          { "name": "din", "dir": "in", "side": "left", "width": "{{width}}" },
+          { "name": "dout", "dir": "out", "side": "right", "width": "{{width}}" }
+        ]
+      }
+    },
+    {
+      "id": "builtin:titleblock",
+      "version": 1,
+      "name": "Cartouche",
+      "category": "custom",
+      "description": "Cartouche de plan : titre, auteur, date, révision.",
+      "params": [
+        { "key": "titre", "label": "Titre", "type": "text", "default": "Titre du document" },
+        { "key": "auteur", "label": "Auteur", "type": "text", "default": "Auteur" },
+        { "key": "date", "label": "Date", "type": "text", "default": "2026-11-27" },
+        { "key": "rev", "label": "Révision", "type": "text", "default": "A" }
+      ],
+      "template": "composite",
+      "composite": {
+        "w": 90, "h": 24,
+        "objects": [
+          { "id": "c_cadre", "page": "", "type": "shape", "x": 0, "y": 0, "w": 90, "h": 24, "rot": 0, "locked": false, "hidden": false, "group": null, "props": { "shape": "rect" }, "style": { "fill": "#FFFFFF", "strokeWidth": 0.5 } },
+          { "id": "c_trait1", "page": "", "type": "shape", "x": 0, "y": 12, "w": 90, "h": 0, "rot": 0, "locked": false, "hidden": false, "group": null, "props": { "shape": "line", "from": "tl", "heads": { "start": "none", "end": "none" } }, "style": { "strokeWidth": 0.25 } },
+          { "id": "c_trait2", "page": "", "type": "shape", "x": 60, "y": 12, "w": 0, "h": 12, "rot": 0, "locked": false, "hidden": false, "group": null, "props": { "shape": "line", "from": "tl", "heads": { "start": "none", "end": "none" } }, "style": { "strokeWidth": 0.25 } },
+          { "id": "c_titre", "page": "", "type": "text", "x": 2, "y": 2.5, "w": 86, "h": 7, "rot": 0, "locked": false, "hidden": false, "group": null, "props": { "content": { "type": "doc", "content": [{ "type": "heading", "attrs": { "level": 3, "align": null }, "content": [{ "type": "text", "text": "{{titre}}" }] }] } }, "style": {} },
+          { "id": "c_auteur", "page": "", "type": "text", "x": 2, "y": 14, "w": 56, "h": 6, "rot": 0, "locked": false, "hidden": false, "group": null, "props": { "content": { "type": "doc", "content": [{ "type": "paragraph", "attrs": { "align": null }, "content": [{ "type": "text", "text": "{{auteur}} · {{date}}" }] }] } }, "style": {} },
+          { "id": "c_rev", "page": "", "type": "text", "x": 62, "y": 14, "w": 26, "h": 6, "rot": 0, "locked": false, "hidden": false, "group": null, "props": { "content": { "type": "doc", "content": [{ "type": "paragraph", "attrs": { "align": "center" }, "content": [{ "type": "text", "text": "Rév. {{rev}}", "marks": [{ "type": "strong" }] }] }] } }, "style": {} }
+        ]
+      }
+    }
+  ]
+}

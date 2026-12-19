@@ -17,6 +17,8 @@ import { homedir } from "node:os";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
+/** Documents : `data/`, ou un autre dossier pour essayer sans toucher aux vrais (`--data=<dossier>`). */
+const dataDir = resolve(process.argv.find(a => a.startsWith("--data="))?.slice(7) ?? join(root, "data"));
 const app = process.argv.includes("--app");
 const web = process.argv.includes("--web");
 /** Préfixe des adresses : GitHub Pages sert un projet sous /<dépôt>/. */
@@ -107,6 +109,10 @@ const commands = {
   write_text: ({ path, text }) => writeAtomic(path, text),
   exists: ({ path }) => existsSync(path),
   mkdir: ({ path }) => void mkdirSync(path, { recursive: true }),
+  rename: ({ from, to }) => {
+    if (existsSync(to) && from.toLowerCase() !== to.toLowerCase()) throw new Error(`${to} : existe déjà`);
+    renameSync(from, to);
+  },
   list_dir: ({ path }) => { try { return readdirSync(path, { withFileTypes: true }).map(e => ({ name: e.name, dir: e.isDirectory() })).sort((a, b) => a.name.localeCompare(b.name)); } catch { return []; } },
   mtimes: ({ paths }) => paths.map(p => { try { return statSync(p).mtimeMs; } catch { return null; } }),
   system_font_dirs: () => systemFontDirs(),
@@ -118,7 +124,7 @@ const commands = {
   vscode_open: ({ path }) => code([resolve(path)]),
   vscode_install: ({ id }) => installExtension(id),
   app_data_dir: () => join(process.env.APPDATA ?? join(homedir(), ".config"), "com.fabric.launcher"),
-  data_dir: () => join(root, "data"),
+  data_dir: () => dataDir,
   ...(app ? { dialog } : {})
 };
 
@@ -249,5 +255,8 @@ server.listen(port, "127.0.0.1", () => {
   if (web) { console.log(`Fabric (version web, comme sur GitHub Pages) : ${url}${base}`); return; }
   if (!app) { console.log(`Fabric (banc d'essai navigateur) : ${url}`); return; }
   console.log(`Fabric est ouvert (${url}). Ferme ses fenêtres, ou fais Ctrl+C ici, pour arrêter.`);
-  openWindow()?.on("exit", () => process.exit(0));
+  const opened = Date.now();
+  // Sortie immédiate : Edge tournait déjà (fenêtre restée ouverte après un arrêt) et a pris la demande à son compte.
+  // Le serveur doit rester, pour que cette fenêtre puisse enregistrer.
+  openWindow()?.on("exit", () => { if (Date.now() - opened > 3000) process.exit(0); });
 });

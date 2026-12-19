@@ -1,7 +1,11 @@
+import { rowAt } from "../../core/filetree/filetree.ts";
+import { renameTreeRow } from "../features/filetree.ts";
+import { selectionImageItems } from "../features/export.ts";
 import { reorder, setProps, ungroupObjects } from "../../core/model/index.ts";
 import { insertToc } from "../features/toc.ts";
 import { closeHelp, hoverHint, toggleHelp } from "../features/help.ts";
 import { fieldMenuItems } from "../features/fields.ts";
+import { anchorMenuItems } from "../features/embed.ts";
 import { portUnder, renameBlockInline, renamePortInline } from "../features/blockInline.ts";
 import { autoPorts, hasManualPorts, straightenByBlock, straightenByPorts, straightenWires } from "../features/align.ts";
 import { signalTable } from "../features/signals.ts";
@@ -18,11 +22,13 @@ import { closeMenu, showMenu, type MenuItem } from "../dialogs/menu.ts";
 import { $, edit, flash, fonts, props, sel, sync, workspace, ws, pointer } from "./context.ts";
 import { armCutFallback, armPasteFallback, copySelection, hasClip, pasteFrom } from "../features/clipboard.ts";
 import { createComponent, dissociate } from "../features/componentOps.ts";
-import { openBlockMenu, toggleShapeTool } from "../features/menus.ts";
+import { openBlockMenu, openQuickAdd, toggleShapeTool } from "../features/menus.ts";
+import { flipSelection, turnSelection } from "../features/analog.ts";
 import { cycle, deleteSelection, duplicateSelection, editSelection, editableText, groupSelection, nudge, redo, selectAll, toggleLock, undo } from "../features/objects.ts";
 import { goRelative, setupCtx } from "../features/pages.ts";
 import { openTables, runTableOp } from "../features/tables.ts";
 import { closeEditor, editor, openCellEditor, openEditor } from "../features/text.ts";
+import { flowPartAt } from "../../core/docs/docfields.ts";
 import { timingKey } from "../features/timing.ts";
 
 /** Webview de VS Code (et non banc d'essai) : les raccourcis Annuler / Rétablir passent par l'hôte. */
@@ -72,6 +78,11 @@ export function install(): void {
       const id = bfg.getAttribute("data-id")!, o = sync.doc!.objects[id]!, pt = workspace.toPage(o.page, e.clientX, e.clientY);
       if (renameBitfieldAt(id, pt.x, pt.y)) return;
     }
+    const tree = under.closest?.("svg.page g.obj.filetree");
+    if (tree && sync.editable) {
+      const id = tree.getAttribute("data-id")!, o = sync.doc!.objects[id]!, pt = workspace.toPage(o.page, e.clientX, e.clientY);
+      sel.select([id]); renameTreeRow(id, rowAt(o, pt.y - o.y)); return;
+    }
     // Double-clic sur un coude d'une flèche sélectionnée : il disparaît.
     const wp = under.closest?.("[data-handle^='wp:']")?.getAttribute("data-handle");
     if (wp && sel.ids.length === 1 && sync.editable) {
@@ -79,10 +90,16 @@ export function install(): void {
       edit(d => { const o = d.objects[id]; if (!o) return; const w = [...(connectorProps(o).waypoints ?? [])]; w.splice(i, 1); setProps(d, [id], { waypoints: w.length ? w : undefined }); });
       return;
     }
-    const g = under.closest?.("svg.page g.obj.text, svg.page g.obj.shape, svg.page g.obj.block, svg.page g.obj.connector, svg.page g.obj.state, svg.page g.obj.table, svg.page g.obj.code, svg.page g.obj.math, svg.page g.obj.caption, svg.page g.obj.timing, svg.page g.obj.bitfield");
+    const g = under.closest?.("svg.page g.obj.text, svg.page g.obj.shape, svg.page g.obj.block, svg.page g.obj.connector, svg.page g.obj.state, svg.page g.obj.table, svg.page g.obj.code, svg.page g.obj.math, svg.page g.obj.caption, svg.page g.obj.timing, svg.page g.obj.bitfield, svg.page g.obj.asmpipe, svg.page g.obj.filetree, svg.page g.obj.plot");
     const id = g?.getAttribute("data-id");
+    if (!id && sync.editable && fonts) {
+      // Suite d'un texte de cours : on modifie le texte d'origine, calé sur la page où l'on a cliqué.
+      const at = workspace.pageAt(e.clientX, e.clientY), part = at ? flowPartAt(sync.doc!, at.pageId, at.x, at.y, fonts) : null;
+      if (part) { sel.select([part.src.id]); openEditor(part.src.id, false, { pageId: at!.pageId, clientX: e.clientX, clientY: e.clientY }); }
+      return;
+    }
     if (!id || !sync.editable) return;
-    if (g!.classList.contains("code") || g!.classList.contains("math") || g!.classList.contains("caption") || g!.classList.contains("timing") || g!.classList.contains("bitfield")) { sel.select([id]); editSelection(); return; }
+    if (g!.classList.contains("code") || g!.classList.contains("math") || g!.classList.contains("caption") || g!.classList.contains("timing") || g!.classList.contains("bitfield") || g!.classList.contains("asmpipe") || g!.classList.contains("filetree") || g!.classList.contains("plot")) { sel.select([id]); editSelection(); return; }
     if (g!.classList.contains("table")) {
       // Double-clic : édition de la cellule visée.
       const t = sync.doc!.objects[id]!, pt = workspace.toPage(t.page, e.clientX, e.clientY);
@@ -141,6 +158,8 @@ export function install(): void {
     const blocks = objs.filter(o => o.type === "block"), wires = objs.filter(o => o.type === "connector");
     const one = objs.length === 1 ? objs[0]! : null;
     const tbl = one?.type === "table" ? one : null;
+    // 0. La sélection en image : copier ou exporter.
+    items.push(...selectionImageItems(), "-");
     // 1. Actions propres à ce qui est sélectionné (en tête, sans sous-menu).
     const et = editableText();
     if (et) items.push({ label: et.type === "text" ? "Modifier le texte" : "Modifier l'étiquette", hint: "Entrée", disabled: ro || locked, run: editSelection });
@@ -159,6 +178,7 @@ export function install(): void {
       { label: "Dupliquer", hint: "Ctrl+D", disabled: ro, run: duplicateSelection },
       "-"
     );
+    items.push(...anchorMenuItems(ro));
     // 3. Sous-menus : tableau, fils, style, disposition, composant.
     if (tbl) {
       const c = sel.cell?.id === tbl.id ? sel.cell : null;
@@ -299,6 +319,9 @@ export function install(): void {
     else if (mod && e.key === "End") { const d = sync.doc; const p = d?.pages[d.pages.length - 1]; if (p) workspace.scrollToPage(p.id); }
     else if (!mod && !e.altKey && k === "t" && ed) sel.setTool(sel.tool === "text" ? "select" : "text");
     else if (!mod && !e.altKey && k === "v") sel.setTool("select");
+    else if (!mod && !e.altKey && k === "a" && ed) openQuickAdd();
+    else if (!mod && !e.altKey && k === "r" && ed && turnSelection()) { /* composant analogique tourné */ }
+    else if (!mod && !e.altKey && k === "x" && ed && flipSelection()) { /* bornes inversées */ }
     else if (!mod && !e.altKey && presetByKey(k) && ed) toggleShapeTool(presetByKey(k)!.id);
     else if (!mod && !e.altKey && k === "b" && ed) openBlockMenu();
     else if (!mod && !e.altKey && k === "c" && ed) sel.setTool(sel.tool === "connector" ? "select" : "connector");

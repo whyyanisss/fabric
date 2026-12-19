@@ -13,6 +13,7 @@ import { staleBlocks, syncVerilog } from "../features/verilog.ts";
 import { fit, setZoom, stepZoom } from "../features/zoom.ts";
 import { toggleAutoHelp, toggleHelp } from "../features/help.ts";
 import { insertToc } from "../features/toc.ts";
+import { editFileTree } from "../features/filetree.ts";
 
 /** Boutons de l'interface (`data-a`) et champ du numéro de page. */
 
@@ -56,6 +57,8 @@ export const actions: Record<string, (el: HTMLElement) => void> = {
   prevPage: () => goRelative(-1),
   nextPage: () => goRelative(1),
   exportPdf,
+  repair: () => { sync.repair(); },
+  treeWindow: () => { const o = sync.doc?.objects[sel.ids[0] ?? ""]; if (o) editFileTree(o); },
   viewJson: () => { closeEditor(true); sync.flush(); vscode.postMessage({ type: "command", command: "viewJson" }); }
 };
 

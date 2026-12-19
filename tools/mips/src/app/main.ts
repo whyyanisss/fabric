@@ -135,8 +135,8 @@ async function main(): Promise<void> {
   const inspector = new Inspector($(".inspector"), runner, store, kind => void exportHex(kind, runner, doc));
   new Reference($("#panel"), mnemonic => table.setMnemonic(mnemonic));
   const drawer = new Drawer($(".drawer"), store, runner, {
-    value: prefs.get("depth") === "7" ? 7 : 5,
-    changed: depth => prefs.set("depth", String(depth))
+    value: { depth: prefs.get("depth") === "7" ? 7 : 5, ways: prefs.get("ways") === "2" ? 2 : 1 },
+    changed: ({ depth, ways }) => { prefs.set("depth", String(depth)); prefs.set("ways", String(ways)); }
   });
 
   function chrome(): void {

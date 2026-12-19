@@ -23,9 +23,37 @@ connexions, tableaux techniques, export PDF/SVG/PNG. Thème clair, pensé pour l
 - **Barre d'outils** au-dessus de la sélection (actions de l'objet) · double-clic sur un port ou un bloc : renommer sur place · « + » sur un côté : ajouter un port · Ctrl+Alt+C / Ctrl+Alt+V : pinceau de style · Ctrl+V : coller sous la souris · textes des fils décalés automatiquement s'ils chevauchent quelque chose · champs ({{page}}, {{author}}, champs personnalisés du panneau Document) : clic droit ▸ Insérer un champ.
 - **Fils droits** : clic droit sur un bloc ▸ Redresser les fils (déplacer les ports ou le bloc), sur un fil ▸ Redresser ce fil · Alt+glisser un port : le déplacer le long de son côté.
 - **Fils** : glisser depuis un port, ou outil **C** (port, bord ou point libre) · tracé orthogonal automatique · segments déplaçables · étiquette, pointes, bus.
-- **Formes ▾** ou **R** rectangle, **O** ellipse, **L** trait, **A** flèche, **N** note : clic ou glisser · double-clic sur une forme : son étiquette · poignée ronde : rotation (Maj : 15°).
+- **Formes ▾** ou **R** rectangle, **O** ellipse, **L** trait, **D** flèche, **N** note : clic ou glisser · double-clic sur une forme : son étiquette · poignée ronde : rotation (Maj : 15°).
+- **A** : recherche de blocs sous la souris, Entrée pose le bloc à cet endroit. **B** : le même catalogue, puis clic sur la page. Rien ne s'affiche tant qu'on n'a rien tapé avec **A**. Sur un composant : **R** le tourne, **X** inverse ses bornes ; les alimentations d'un amplificateur se masquent dans le panneau.
+- Composants analogiques (résistance, condensateur, diodes, transistors, AOP, sources, masse…) : **R** les tourne de 90°.
+  Ils se redressent seuls : dès qu'un fil est tiré (ou qu'on déplace un nœud), le composant se tourne pour que ses bornes regardent leurs fils ; pour garder une orientation à soi, décocher « Redressement automatique » dans le panneau du composant.
+- **Fonction de transfert** : numérateur et dénominateur dans deux cases du panneau (sur le dessin : numérateur, Maj+Entrée, dénominateur), dessinés en fraction.
+- **Formules** : dans le panneau, raccourcis, lignes d'une fonction par morceaux (grande accolade) et cases d'une matrice.
+- **Graphiques** (Insérer ▸ Graphique) : courbes y = f(x) et axes réglés dans le panneau, intervalle par courbe, échelle logarithmique, échantillons.
+- **Arborescence** : double-clic sur une ligne pour la renommer (Tab : suivante) ; niveaux et suppression dans le panneau.
+- **Barres latérales** : tirer leur bord pour les élargir ou les réduire ; double-clic : largeur d'origine.
+- Convertisseurs (CAN, CNA), PLL et VCO sont des blocs compacts qui portent simplement leur nom ; le symbole est facultatif (champ « Symbole » du panneau).
+- Bloc **Sommateur (rond)** : disque barré avec ses entrées « + » et « − » ; les signes sont les noms des ports, modifiables dans le panneau (et on peut en ajouter).
+- **Saisie rapide** dans un texte : `# `, `## `, `### ` (titres), `- ` / `1. ` (listes), ``` (code), `**gras**`, `*italique*`, `` `code` ``, `~~barré~~`, `==surligné==` · Ctrl+U souligné, Ctrl+Maj+X barré, Ctrl+Maj+H surligné, Ctrl+. exposant, Ctrl+, indice (docs/21).
+- **Texte de cours** (Insérer ▸ Texte de cours, ou case « Suite sur les pages suivantes » d'un texte) : le texte qui dépasse la marge du bas continue en haut de pages ajoutées ; coupé entre deux lignes, jamais un titre seul en bas ; les titres alimentent le sommaire avec la bonne page. Un clic sur une page de suite sélectionne le texte d'origine ; un double-clic l'édite sur place, le curseur sous le pointeur (le texte entier recouvre les pages le temps de la frappe, la mise en page reprend en sortant).
+- **Formules en ligne** : taper `$x^2$` dans un texte, une étiquette ou une cellule compose la formule au fil de la ligne (MathJax se charge à la première) ; elle suit le corps du bloc, n'agrandit jamais sa ligne, et Retour arrière la remet en code. `5 $ et 6 $` reste du texte.
+- **Ancrer dans le texte** (clic droit sur un objet, ou Insérer ▸ Ancrer la sélection dans le texte) : image, code, formule, schéma, légende… prennent place dans le flux du texte de leur page, après le bloc qui les couvre, avec leur décalage horizontal ; **Détacher du texte** les libère. Un objet ancré ne se déplace plus à la main : il suit le texte.
+- **Tableau dans le texte** (Insérer ▸ Tableau dans le texte, sur un texte sélectionné ou en cours d'édition) : un tableau ordinaire dont un repère est posé dans le texte ; il réserve sa place dans le flux, suit le texte quand on écrit avant lui et passe à la page suivante s'il ne tient pas. Dans l'éditeur du texte, une boîte pointillée tient sa place.
 - Ctrl+C/X/V/D, Ctrl+G, Ctrl+L, Ctrl+]/[, flèches, Suppr ; panneau Propriétés à droite.
 - Enregistrer et l’état « modifié » sont ceux de VS Code ; Ctrl+Z / Ctrl+Y annulent pas à pas dans l'historique de SPEC (0.21.1 : VS Code n'annule plus en même temps sa propre écriture du fichier).
+
+### Prise de notes de cours
+
+- **Blocs de cours** : Définition, Théorème, Propriété, Exemple, Remarque, À retenir, Exercice — cadre à barre colorée, numéroté par genre (« Définition 2 »), avec un titre facultatif. Créés par le menu `/` ou en tapant `:::def `, `:::thm `, `:::ex `… au début d'une ligne.
+- **Menu `/`** (au début d'une ligne vide du texte) : titres, listes, code, blocs de cours, tableau ancré dans le texte, formule.
+- **Modèles** : Cours (séance), TD / exercices, Fiche de révision — un texte qui coule sur les pages, avec pied de page numéroté. Dans le lanceur : `cours archi CM3` crée « Archi 2026-12-18 CM3 » ; `td archi 2` fait de même avec le modèle TD.
+- **Menu Document** : Rechercher (Ctrl+F, sans accents ni casse, mène à la bonne page), Fiche de révision (reprend À retenir, définitions, théorèmes et propriétés sous leur titre, en fin de document), Copier le document en Markdown, Coller du Markdown comme texte (titres, listes, code, gras/italique/barré/surligné, `$formule$`, `:::genre`, citations en remarques).
+- **Titre 4, filet, liens, cases à cocher** : `####`, `---` (puis un caractère), `[texte](adresse)` (le lien est coloré et souligné ; il n'est pas cliquable dans le PDF), `- [ ]` / `- [x]` (clic sur la case pour cocher) et, dans le menu `/`, « Liste de tâches » et « Séparateur ».
+- **Coller une image** (Ctrl+V d'une capture) dans un texte en cours d'édition : elle est enregistrée dans le dossier du document et ancrée dans le texte.
+- **Replier une section** : dans le panneau Plan, la flèche ▾ / ▸ à gauche d'un titre masque tout ce qui le suit jusqu'au titre de niveau égal ou supérieur. Replié = absent de la page et du PDF (l'éditeur, lui, montre tout).
+- **Lanceur** : `cours archi CM3` range la séance dans le dossier « Archi » (créé au besoin) ; `chercher mot` cherche dans le texte de tous les documents SPEC (Fabric de bureau) ; Entrée ouvre le document trouvé.
+- **Cahier** : menu Document ▸ « Exporter le cahier du dossier (PDF) » met bout à bout tous les documents SPEC du dossier, par ordre de nom, avec un signet par document (Fabric seulement, pas l'extension VS Code).
+- Pas encore : lien cliquable dans le PDF, repli visible sur la page (marqueur), glisser-déposer d'images dans un texte.
 
 ## Format
 
@@ -46,3 +74,7 @@ npm run refs       # régénère les sorties de référence (test/references/) a
 
 Le cœur (`src/core`) est du TypeScript pur, testé directement par `node --test` (Node ≥ 22.18).
 Organisation du code, règles de dépendance et choix de performance : `docs/ARCHITECTURE.md` (dans le dépôt).
+
+## Pipeline assembleur
+
+Insérer ▸ Pipeline assembleur : un code MIPS32 et son schéma d'exécution. C'est un outil de dessin : rien n'est assemblé, exécuté ni vérifié (étiquettes, adresses), chaque ligne est placée une fois, telle qu'écrite. Règles de timing de l'Atelier MIPS32 : branchements et sauts par registre ont besoin de leurs registres dans DEC (ils attendent avant DEC) ; calculs, chargements et rangements dans EXE ; avec bypass, un résultat est prêt après EXE et une donnée chargée après MEM. 5 ou 7 étages, avec ou sans bypass, et en plus le superscalaire à 2 voies. Le code se tape dans le tableau de l'Atelier (sélection, glisser des lignes, Alt+↑↓, clic droit), le schéma se dessine à côté, « Générer » (F5) le pose sur la page et un double-clic rouvre la fenêtre.

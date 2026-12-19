@@ -15,7 +15,7 @@ import { objectItem } from "../src/core/scene/scene.ts";
 import { FONTS } from "./fonts.ts";
 
 const NOW = "2026-11-27T10:00:00.000Z";
-const BUILTIN = JSON.parse(readFileSync("library/builtin.speclib.json", "utf8")) as Library;
+const BUILTIN = JSON.parse(readFileSync("test/fixtures/parametric.speclib.json", "utf8")) as Library; // composants paramétrés de test (le catalogue de blocs a pris la place des intégrés)
 const def = (id: string) => BUILTIN.components.find(c => c.id === id)!;
 
 function newDoc(): { d: SpecDocument; page: string; put: (o: SpecObject) => SpecObject } {
@@ -149,12 +149,12 @@ test("validation : composant absent, clé incohérente, définition incomplète"
 
 test("modèles de documents : chaque modèle donne un document valide, structuré (pages, textes, tableaux, schémas)", async () => {
   const { DOCUMENT_TEMPLATES } = await import("../src/core/library/docTemplates.ts");
-  assert.equal(DOCUMENT_TEMPLATES.length, 3);
+  assert.equal(DOCUMENT_TEMPLATES.length, 6);
   for (const t of DOCUMENT_TEMPLATES) {
     const d = t.build("UART", FONTS);
     assert.deepEqual(validateDocument(d), [], t.id);
     const types = new Set(Object.values(d.objects).map(o => o.type));
-    assert.ok(types.has("text") && types.has("table"), `${t.id} : ${[...types]}`);
+    assert.ok(types.has("text") && (types.has("table") || ["cours", "td", "fiche"].includes(t.id)), `${t.id} : ${[...types]}`);
     assert.ok(Object.values(d.objects).filter(o => o.type === "connector").every(o => connectorProps(o).points.length >= 2), "fils routés");
   }
 });

@@ -1,7 +1,9 @@
 import { canBreak } from "./breaks.ts";
 import { fallbackFont, pickFont, type Family, type FontKey, type FontSet } from "./fonts.ts";
-import type { Align, RtBlock, RtDoc, RtInline, RtListItem, RtMark } from "./richtext.ts";
-import { BLOCK_STYLES, CODE_BLOCK, INLINE_CODE_COLOR, LIST, PT_MM, TAB, baselineOffsetMm, lineHeightMm, snapMm, type BlockStyle } from "./styles.ts";
+import { INLINE_MATH_PT, type Align, type RtBlock, type RtDoc, type RtInline, type RtListItem, type RtMark, type RtMathRender } from "./richtext.ts";
+import { normalizePath } from "../geometry/paths.ts";
+import type { ScenePath } from "../shapes/shapes.ts";
+import { BLOCK_STYLES, CALLOUT_BOX, LINK_COLOR, RULE, TASK, CALLOUT_STYLE, CODE_BLOCK, DECO, HIGHLIGHT_COLOR, INLINE_CODE_COLOR, LIST, SCRIPT, PT_MM, TAB, baselineOffsetMm, lineHeightMm, snapMm, type BlockStyle } from "./styles.ts";
 
 /**
  * Moteur de mise en page du texte riche. PUR et DÉTERMINISTE : mêmes polices + même document + même largeur
@@ -45,12 +47,30 @@ export interface LayoutLine {
   baseline: number;
   /** Texte de la ligne, espaces suspendus exclus (comparaison écran / éditeur / PDF). */
   text: string;
+  /** Indice du bloc de premier niveau du document qui contient la ligne (coupures de pages, sommaire). */
+  block: number;
+  /** Ligne d'un titre : ne reste jamais seule en bas de page. */
+  head?: boolean;
+  /** Repère d'un objet ancré (tableau) : « ligne » de la hauteur de l'objet ; `ref` est son identifiant. */
+  ref?: string;
+}
+
+/** Formule en ligne placée : tracé `d` (repère de la formule, mm) à l'échelle `k`, coin haut-gauche en (x, y). */
+export interface MathItem {
+  x: number;
+  y: number;
+  k: number;
+  d: string;
+  color: string;
+  /** Ligne de base de la ligne qui la porte (affectation à une page, pour les textes qui continuent). */
+  base: number;
 }
 
 export interface TextLayout {
   width: number;
   height: number;
   fragments: TextFragment[];
+  math: MathItem[];
   rects: TextRect[];
   lines: LayoutLine[];
 }
@@ -62,6 +82,13 @@ interface Style {
   font: FontKey;
   size: number; // mm
   color: string;
+  /** Décalage vertical (mm, vers le bas) : exposant / indice. */
+  shift: number;
+  /** Formule en ligne : tracé composé et échelle (corps du bloc / corps de composition). */
+  math?: { r: RtMathRender; k: number };
+  underline?: boolean;
+  strike?: boolean;
+  highlight?: boolean;
 }
 
 interface Piece {
@@ -87,6 +114,8 @@ export interface LayoutOptions {
   align?: Align;
   /** Famille qui remplace celle du texte (zone de texte en police supplémentaire, J15) ; le code reste en mono. */
   family?: Family;
+  /** Réduction du texte (corps choisi) : la hauteur des repères d'objets, en mm de page, est divisée par ce facteur. */
+  embedK?: number;
 }
 
 /** Mise en page réduite ou agrandie d'un facteur k (corps de texte choisi, cellules de tableau). */
@@ -95,13 +124,15 @@ export function scaleLayout(l: TextLayout, k: number): TextLayout {
   return {
     width: l.width * k, height: l.height * k, lines: l.lines.map(x => ({ ...x, top: x.top * k, height: x.height * k, baseline: x.baseline * k })),
     fragments: l.fragments.map(fr => ({ ...fr, x: fr.x * k, y: fr.y * k, size: fr.size * k })),
+    math: l.math.map(m => ({ ...m, x: m.x * k, y: m.y * k, k: m.k * k, base: m.base * k })),
     rects: l.rects.map(rc => ({ ...rc, x: rc.x * k, y: rc.y * k, w: rc.w * k, h: rc.h * k }))
   };
 }
 
 export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: LayoutOptions = {}): TextLayout {
-  const out: TextLayout = { width, height: 0, fragments: [], rects: [], lines: [] };
+  const out: TextLayout = { width, height: 0, fragments: [], math: [], rects: [], lines: [] };
   const measure = (text: string, s: Style): number => {
+    if (s.math) return s.math.r.w * s.math.k;
     const f = fonts[s.font];
     return (f.advance(text) / f.unitsPerEm) * s.size;
   };
@@ -119,13 +150,19 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
 
   /* ----- En ligne : nœuds → morceaux stylés → jetons (mots, espaces, sauts) ----- */
 
-  const inlineStyle = (base: BlockStyle, marks: RtMark[] = [], inCode = false): Style => {
+  const inlineStyle = (base: BlockStyle, marks: RtMark[] = [], inCode = false, math?: RtMathRender): Style => {
     const has = (t: string) => marks.some(m => m.type === t);
     const code = has("code");
     const family = inCode || code ? "mono" : base.family === "sans" && opts.family ? opts.family : base.family;
     const weight = has("strong") ? 700 : base.weight;
-    const color = marks.find(m => m.type === "color")?.attrs?.color ?? (code && !inCode ? INLINE_CODE_COLOR : !inCode && opts.color ? opts.color : base.color);
-    return { font: pickFont(family, weight, has("em")), size: base.size * PT_MM, color };
+    const color = marks.find(m => m.type === "color")?.attrs?.color ?? (has("link") && !inCode ? LINK_COLOR : code && !inCode ? INLINE_CODE_COLOR : !inCode && opts.color ? opts.color : base.color);
+    const script = has("sup") ? SCRIPT.supShift : has("sub") ? SCRIPT.subShift : 0;
+    const size = base.size * PT_MM;
+    return {
+      font: pickFont(family, weight, has("em")), size: script ? size * SCRIPT.scale : size, color, shift: script * size,
+      ...(math ? { math: { r: math, k: base.size / INLINE_MATH_PT } } : {}),
+      ...(has("underline") || has("link") ? { underline: true } : {}), ...(has("strike") ? { strike: true } : {}), ...(has("highlight") ? { highlight: true } : {})
+    };
   };
 
   /**
@@ -137,7 +174,10 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
   const tokenize = (nodes: RtInline[], base: BlockStyle, inCode: boolean): Token[] => {
     let text = "";
     const styleAt: Style[] = [];
-    for (const n of nodes) {
+    for (const n0 of nodes) {
+      // Formule sans tracé (écrite à la main) : son code, en police de code.
+      const n: RtInline = n0.type === "math" && !n0.attrs.render ? { type: "text", text: `$${n0.attrs.tex}$`, marks: [...(n0.marks ?? []), { type: "code" }] } : n0;
+      if (n.type === "math") { text += "\uFFFC"; styleAt.push(inlineStyle(base, n.marks, inCode, n.attrs.render!)); continue; }
       if (n.type === "hard_break") { text += "\n"; styleAt.push(inlineStyle(base, [], inCode)); continue; }
       const style = inlineStyle(base, n.marks, inCode);
       // Le trait d'union conditionnel (U+00AD) est invisible avec `hyphens: none` : il n'occupe aucune place.
@@ -247,6 +287,17 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
     return lines;
   };
 
+  /** Surlignage, souligné et barré d'un morceau : de fines barres dans `rects` (le surlignage est dessiné sous le texte). */
+  const decorate = (p: Piece, x: number, baseline: number): void => {
+    const st = p.style, base = st.size / (st.shift ? SCRIPT.scale : 1), t = Math.max(0.12, base * DECO.thickness);
+    if (st.highlight) out.rects.unshift({ x, y: baseline + base * DECO.hlTop, w: p.width, h: base * (DECO.hlBottom - DECO.hlTop), fill: HIGHLIGHT_COLOR });
+    if (st.underline) out.rects.push({ x, y: baseline + base * DECO.underlineAt, w: p.width, h: t, fill: st.color });
+    if (st.strike) out.rects.push({ x, y: baseline + base * DECO.strikeAt, w: p.width, h: t, fill: st.color });
+  };
+
+  let curBlock = 0;
+  const counters: Record<string, number> = {};
+
   /* ----- Placement d'un bloc de texte (paragraphe, titre, ligne de code) ----- */
 
   const textBlock = (nodes: RtInline[], base: BlockStyle, x0: number, top: number, W: number, align: Align, inCode: boolean): number => {
@@ -277,15 +328,28 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
         }
         if (it.kind === "word") seenWord = true;
         for (const p of it.pieces) {
-          if (frag && frag.font === p.style.font && frag.color === p.style.color && frag.size === p.style.size) frag.text += p.text;
+          if (p.style.math) {
+            const m = p.style.math;
+            out.math.push({ x, y: y - m.r.baseline * m.k, k: m.k, d: m.r.d, color: p.style.color, base: y });
+            frag = null;
+            decorate(p, x, y);
+            x += p.width;
+            continue;
+          }
+          const py = y + p.style.shift;
+          if (frag && frag.font === p.style.font && frag.color === p.style.color && frag.size === p.style.size && frag.y === py) frag.text += p.text;
           else {
-            frag = { x, y, text: p.text, font: p.style.font, size: p.style.size, color: p.style.color };
+            frag = { x, y: py, text: p.text, font: p.style.font, size: p.style.size, color: p.style.color };
             out.fragments.push(frag);
           }
+          decorate(p, x, y);
           x += p.width;
         }
       }
-      out.lines.push({ top: top + li * lh, height: lh, baseline: y, text: items.map(i => i.pieces.map(p => p.text).join("")).join("") });
+      out.lines.push({
+        top: top + li * lh, height: lh, baseline: y, text: items.map(i => i.pieces.map(p => p.text).join("")).join(""),
+        block: curBlock, ...(base === BLOCK_STYLES.h1 || base === BLOCK_STYLES.h2 || base === BLOCK_STYLES.h3 || base === BLOCK_STYLES.h4 ? { head: true } : {})
+      });
     });
     return lines.length * lh;
   };
@@ -293,9 +357,9 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
   /* ----- Blocs et conteneurs ----- */
 
   const blockStyle = (b: RtBlock): BlockStyle =>
-    b.type === "heading" ? BLOCK_STYLES[(["h1", "h2", "h3"] as const)[b.attrs.level - 1]!] : b.type === "code_block" ? BLOCK_STYLES.code : BLOCK_STYLES.paragraph;
+    b.type === "heading" ? BLOCK_STYLES[(["h1", "h2", "h3", "h4"] as const)[b.attrs.level - 1]!] : b.type === "code_block" ? BLOCK_STYLES.code : BLOCK_STYLES.paragraph;
 
-  const spaceBefore = (b: RtBlock): number => (b.type === "bullet_list" || b.type === "ordered_list" ? LIST.spaceBefore : blockStyle(b).spaceBefore);
+  const spaceBefore = (b: RtBlock): number => (b.type === "rule" ? RULE.space : b.type === "bullet_list" || b.type === "ordered_list" ? LIST.spaceBefore : blockStyle(b).spaceBefore);
 
   /** Dispose une suite de blocs ; retourne la hauteur occupée. `depth` : profondeur de liste à puces. */
   const container = (blocks: RtBlock[], x0: number, top: number, W: number, depth: number): number => {
@@ -312,6 +376,24 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
       case "paragraph":
       case "heading":
         return textBlock(b.content ?? [], blockStyle(b), x0, top, W, b.attrs?.align || opts.align || "left", false);
+      case "callout": {
+        const st = CALLOUT_STYLE[b.attrs.kind], bx = CALLOUT_BOX, n = (counters[b.attrs.kind] = (counters[b.attrs.kind] ?? 0) + 1);
+        const padY = snapMm(bx.padY), ix = x0 + bx.bar + bx.padX, iw = Math.max(0, W - bx.bar - 2 * bx.padX);
+        const bg: TextRect = { x: x0, y: top, w: W, h: 0, fill: st.bg }, bar: TextRect = { x: x0, y: top, w: bx.bar, h: 0, fill: st.color };
+        out.rects.push(bg, bar);
+        const title: BlockStyle = { family: "sans", weight: 700, size: bx.titleSize, lineHeight: bx.titleLine, color: st.color, spaceBefore: 0 };
+        const li = out.lines.length;
+        const th = textBlock([{ type: "text", text: `${st.label} ${n}${b.attrs.title ? ` — ${b.attrs.title}` : ""}` }], title, ix, top + padY, iw, "left", false);
+        if (out.lines[li]) out.lines[li]!.head = true; // le titre reste avec la première ligne qui le suit
+        const ch = container(b.content, ix, top + padY + th + snapMm(bx.gap), iw, 0);
+        bg.h = bar.h = padY * 2 + th + snapMm(bx.gap) + ch;
+        return bg.h;
+      }
+      case "embed": {
+        const h = Math.max(0, b.attrs.h) / (opts.embedK ?? 1);
+        out.lines.push({ top, height: h, baseline: top + h, text: "", block: curBlock, ref: b.attrs.ref });
+        return h;
+      }
       case "code_block": {
         const padX = CODE_BLOCK.padX, padY = snapMm(CODE_BLOCK.padY);
         const rect: TextRect = { x: x0, y: top, w: W, h: 0, fill: CODE_BLOCK.background, stroke: CODE_BLOCK.border, strokeWidth: CODE_BLOCK.borderWidth };
@@ -320,6 +402,9 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
         rect.h = h + 2 * padY;
         return rect.h;
       }
+      case "rule":
+        out.rects.push({ x: x0, y: top, w: W, h: RULE.h, fill: RULE.color });
+        return RULE.h;
       case "bullet_list":
       case "ordered_list": {
         const ordered = b.type === "ordered_list";
@@ -328,14 +413,18 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
         let y = top;
         b.content.forEach((li: RtListItem, i) => {
           if (i > 0) y += snapMm(LIST.itemSpace);
-          const marker = ordered ? `${start + i}.` : LIST.bullets[Math.min(depth, LIST.bullets.length - 1)]!;
+          const task = typeof li.attrs?.checked === "boolean" ? li.attrs.checked : null;
+          const marker = task !== null ? "" : ordered ? `${start + i}.` : LIST.bullets[Math.min(depth, LIST.bullets.length - 1)]!;
           const linesBefore = out.lines.length;
           const h = container(li.content, cx, y, cw, ordered ? depth : depth + 1);
           // Le marqueur est aligné sur la PREMIÈRE ligne de l'élément, au style paragraphe (comme ::before).
-          const p = BLOCK_STYLES.paragraph, s: Style = { font: pickFont(opts.family ?? "sans", 400, false), size: p.size * PT_MM, color: opts.color ?? p.color };
+          const p = BLOCK_STYLES.paragraph, s: Style = { font: pickFont(opts.family ?? "sans", 400, false), size: p.size * PT_MM, color: opts.color ?? p.color, shift: 0 };
           const base = baselineOffsetMm(p.size, lineHeightMm(p), asc, desc);
           const firstTop = out.lines[linesBefore]?.top ?? y;
-          out.fragments.push({ x: cx - LIST.markerGap - measure(marker, s), y: firstTop + base, text: marker, font: s.font, size: s.size, color: s.color });
+          if (task !== null) {
+            const side = p.size * PT_MM * TASK.box, hw = TASK.stroke / 2;
+            out.rects.push({ x: cx - LIST.markerGap - side + hw, y: firstTop + (lineHeightMm(p) - side) / 2 + hw, w: side - TASK.stroke, h: side - TASK.stroke, fill: task ? TASK.on : TASK.off, stroke: TASK.line, strokeWidth: TASK.stroke });
+          } else out.fragments.push({ x: cx - LIST.markerGap - measure(marker, s), y: firstTop + base, text: marker, font: s.font, size: s.size, color: s.color });
           y += h;
         });
         return y - top;
@@ -343,9 +432,75 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
     }
   };
 
-  out.height = container(doc.content, 0, 0, width, 0);
+  // Blocs de premier niveau (comme `container`), en notant lequel contient chaque ligne.
+  let y = 0;
+  let hideBelow = 0, shown = 0; // niveau du titre replié en cours (0 : aucun)
+  doc.content.forEach((b, i) => {
+    curBlock = i;
+    if (b.type === "heading") {
+      if (hideBelow && b.attrs.level <= hideBelow) hideBelow = 0;
+      if (!hideBelow && b.attrs.folded === true) { hideBelow = b.attrs.level; }
+      else if (hideBelow) return;
+    } else if (hideBelow && b.type !== "embed") return; // un repère d'objet garde sa place : l'objet ne se perd pas
+    if (shown++ > 0) y += snapMm(spaceBefore(b));
+    y += block(b, 0, y, width, 0);
+  });
+  out.height = y;
   return out;
+}
+
+/* ---------- Coupure en pages (flux de texte) ---------- */
+
+/** Début de chaque partie après la première : ordonnée de sa première ligne et indice de son bloc de premier niveau. */
+export type FlowBreak = [y: number, block: number];
+
+/**
+ * Coupures d'un texte qui continue de page en page. `avail(i)` : hauteur (mm) disponible pour la partie i. On coupe
+ * entre deux lignes, jamais après un titre qui resterait seul en bas de page ni au milieu d'un titre.
+ */
+export function flowBreaks(lines: LayoutLine[], avail: (part: number) => number): FlowBreak[] {
+  const out: FlowBreak[] = [];
+  let start = 0;
+  while (start < lines.length && out.length < 500) {
+    const limit = lines[start]!.top + avail(out.length);
+    let j = start;
+    while (j < lines.length && lines[j]!.top + lines[j]!.height <= limit + EPS) j++;
+    if (j >= lines.length) break;
+    if (j === start) j++; // même une ligne qui ne tient pas est posée : on avance toujours
+    for (;;) {
+      if (j > start + 1 && lines[j]!.head && lines[j - 1]!.block === lines[j]!.block) j--; // pas au milieu d'un titre
+      else if (j > start + 1 && lines[j - 1]!.head) j--; // pas de titre seul en bas
+      else break;
+    }
+    out.push([lines[j]!.top, lines[j]!.block]);
+    start = j;
+  }
+  return out;
+}
+
+/** Partie [from, to) d'une mise en page (ordonnées de lignes), recalée en haut : lignes, textes et fonds coupés. */
+export function sliceLayout(l: TextLayout, from: number, to: number): TextLayout {
+  const keep = l.lines.filter(x => x.top >= from - EPS && x.top < to - EPS);
+  const bottom = keep.length ? keep[keep.length - 1]!.top + keep[keep.length - 1]!.height : from;
+  const rects: TextRect[] = [];
+  for (const r of l.rects) {
+    const y0 = Math.max(r.y, from), y1 = Math.min(r.y + r.h, to);
+    if (y1 - y0 > EPS) rects.push({ ...r, y: y0 - from, h: y1 - y0 });
+  }
+  return {
+    width: l.width, height: bottom - from, rects,
+    math: l.math.filter(m => m.base >= from - EPS && m.base < to - EPS).map(m => ({ ...m, y: m.y - from, base: m.base - from })),
+    lines: keep.map(x => ({ ...x, top: x.top - from, baseline: x.baseline - from })),
+    fragments: l.fragments.filter(f => f.y >= from - EPS && f.y < to - EPS).map(f => ({ ...f, y: f.y - from }))
+  };
 }
 
 
 const charCount = (pieces: Piece[]): number => pieces.reduce((s, p) => s + Array.from(p.text).length, 0);
+
+/** Formules en ligne d'une mise en page, en chemins de scène (remplis de la couleur du texte), décalées de (dx, dy). */
+export function mathPaths(l: TextLayout, dx = 0, dy = 0): ScenePath[] {
+  return l.math.map(m => ({
+    d: normalizePath(m.d, [m.k, 0, 0, m.k, m.x + dx, m.y + dy]), fill: m.color, fillOpacity: 1, stroke: null, width: 0, dash: null, cap: "butt" as const, opacity: 1
+  }));
+}

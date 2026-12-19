@@ -22,6 +22,10 @@ export interface DocMenuContext {
   tables(): void;
   image(): void;
   timing(): void;
+  flowText(): void;
+  tableInText(): void;
+  anchor(): void;
+  detach(): void;
 }
 
 /** Menu « Insérer » : objets moins courants que texte, formes, blocs et fils (tableau, code, formule, légendes…). */
@@ -35,11 +39,19 @@ export function insertMenuItems(c: DocMenuContext): (MenuItem | "-")[] {
     run: () => c.setTool(`toc:${k}`, `${TOC_LABEL[k]} : clic sur la page`)
   });
   return [
+    { label: "Texte de cours", hint: "suite sur les pages", run: () => c.flowText() },
+    { label: "Tableau dans le texte", hint: "ancré au flux", run: () => c.tableInText() },
+    { label: "Ancrer la sélection dans le texte", hint: "image, code, formule…", run: () => c.anchor() },
+    { label: "Détacher du texte", run: () => c.detach() },
+    "-",
     { label: "Tableau…", hint: "G", checked: c.tool.startsWith("table:"), run: () => c.tables() },
     { label: "Image…", hint: "PNG, JPEG, SVG", run: () => c.image() },
     { label: "Chronogramme", hint: "W", checked: c.tool === "timing", run: () => c.timing() },
+    { label: "Pipeline assembleur", hint: "MIPS32", checked: c.tool === "asmpipe", run: () => c.setTool(c.tool === "asmpipe" ? "select" : "asmpipe", "Pipeline assembleur : clic sur la page") },
+    { label: "Arborescence de fichiers", checked: c.tool === "filetree", run: () => c.setTool(c.tool === "filetree" ? "select" : "filetree", "Arborescence : clic sur la page") },
     { label: "Champs de bits", hint: "F", checked: c.tool === "bitfield", run: () => c.setTool(c.tool === "bitfield" ? "select" : "bitfield", "Champs de bits : clic sur la page") },
     { label: "Bloc de code", hint: "K", checked: c.tool === "code", run: () => c.setTool(c.tool === "code" ? "select" : "code", "Code : clic sur la page") },
+    { label: "Graphique (courbes)", checked: c.tool === "plot", run: () => c.setTool(c.tool === "plot" ? "select" : "plot", "Graphique : clic sur la page") },
     { label: "Formule TeX", hint: "M", checked: c.tool === "math", run: () => c.setTool(c.tool === "math" ? "select" : "math", "Formule : clic sur la page") },
     "-",
     caption("figure"), caption("table"), caption("equation"), "-",
@@ -56,6 +68,11 @@ export interface DocumentMenuContext {
   grid(): void;
   newMaster(): void;
   viewJson(): void;
+  find(): void;
+  copyMarkdown(): void;
+  pasteMarkdown(): void;
+  revision(): void;
+  notebook(): void;
 }
 
 /** Menu « Document » : réglages du document entier (mise en page, polices, grille, pages modèles, source JSON). */
@@ -67,6 +84,12 @@ export function documentMenuItems(c: DocumentMenuContext): (MenuItem | "-")[] {
     { label: "Mise en page de la page…", disabled: !c.editable, run: () => c.pageSetup() },
     { label: "Grille et magnétisme…", run: () => c.grid() },
     { label: "Nouvelle page modèle (en-tête, pied numéroté)", disabled: !c.editable, run: () => c.newMaster() },
+    "-",
+    { label: "Rechercher dans le document…", hint: "Ctrl+F", run: () => c.find() },
+    { label: "Fiche de révision (À retenir, définitions…)", disabled: !c.editable, run: () => c.revision() },
+    { label: "Copier le document en Markdown", run: () => c.copyMarkdown() },
+    { label: "Exporter le cahier du dossier (PDF)", hint: "Fabric", run: () => c.notebook() },
+    { label: "Coller du Markdown comme texte", disabled: !c.editable, run: () => c.pasteMarkdown() },
     "-",
     { label: "Ouvrir le fichier JSON", hint: "éditeur texte", run: () => c.viewJson() },
     ...(broken.length ? ["-" as const, { label: `⚠ Renvoi${broken.length > 1 ? "s" : ""} cassé${broken.length > 1 ? "s" : ""} : ${broken.join(", ")}`, disabled: true, run: () => {} }] : [])

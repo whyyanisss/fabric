@@ -12,6 +12,16 @@ import { fontEpoch, type FontKey, type FontSet } from "../text/fonts.ts";
 import type { TextFragment } from "../text/layout.ts";
 import { PT_MM } from "../text/styles.ts";
 import type { ScenePath } from "../shapes/shapes.ts";
+import { expandTabs, tabWidth } from "./indent.ts";
+
+// Assembleur : celui de Prism (x86), étendu au MIPS32 — registres `r8`, `$8` et `$t0` d'une même couleur, `#` commente.
+Prism.languages.nasm = Prism.languages.extend("nasm", {
+  comment: /(?:[;#]|\/\/).*$/m,
+  register: [
+    /\$(?:zero|at|v[01]|a[0-3]|t\d|s[0-8]|k[01]|gp|sp|fp|ra|[12]?\d|3[01])\b/i,
+    /\b(?:r(?:[12]?\d|3[01])|st\d|[xyz]mm\d\d?|[cdt]r\d|r\d\d?[bwd]?|[er]?[abcd]x|[abcd][hl]|[er]?(?:bp|di|si|sp)|[cdefgs]s)\b/i
+  ]
+});
 
 /**
  * Blocs de code (jalon J10) : coloration syntaxique par Prism (Verilog/SystemVerilog, VHDL, C, C++, Python, Tcl,
@@ -30,6 +40,8 @@ export interface CodeProps {
   language: string;
   source: string;
   lineNumbers?: boolean;
+  /** Assembleur, C et C++ : remis en colonnes à la validation (sauf false). */
+  autoFormat?: boolean;
   /** Corps en points (8,5 par défaut). */
   size?: number;
 }
@@ -45,7 +57,7 @@ const COLORS: Record<string, string> = {
   string: "#0A3069", char: "#0A3069", "attr-value": "#0A3069", regex: "#0A3069",
   number: "#0550AE", boolean: "#0550AE", constant: "#0550AE", property: "#0550AE", symbol: "#0550AE",
   function: "#8250DF", "class-name": "#953800", builtin: "#953800", directive: "#8250DF", macro: "#8250DF", property_access: "#8250DF",
-  operator: "#24292F", punctuation: "#57606A", variable: "#953800", tag: "#116329", "attr-name": "#0550AE"
+  register: "#953800", operator: "#24292F", punctuation: "#57606A", variable: "#953800", tag: "#116329", "attr-name": "#0550AE"
 };
 const TEXT = "#1F2937";
 
@@ -81,7 +93,7 @@ export function layoutCode(o: { props: Record<string, unknown>; w: number }, fon
   const font: FontKey = "mono-regular", m = fonts[font];
   const cw = (m.advance("0") / m.unitsPerEm) * size, line = size * LINE;
   const ascent = (m.ascent / m.unitsPerEm) * size, descent = (m.descent / m.unitsPerEm) * size;
-  const srcLines = p.source.replace(/\t/g, "    ").split("\n");
+  const srcLines = p.source.split("\n").map(l => expandTabs(l, tabWidth(p.language)));
   const gutter = p.lineNumbers ? (String(srcLines.length).length + 1.5) * cw : 0;
   const cols = Math.max(8, Math.floor((o.w - 2 * PAD - gutter) / cw));
   const fragments: TextFragment[] = [];
@@ -141,6 +153,7 @@ export function validateCode(o: { props: Record<string, unknown> }, path: string
   if (typeof p.source !== "string") e.push(`${path}.props.source : texte attendu`);
   if (!LANGUAGES.some(([k]) => k === p.language)) e.push(`${path}.props.language : langage inconnu « ${String(p.language)} »`);
   if (p.lineNumbers !== undefined && typeof p.lineNumbers !== "boolean") e.push(`${path}.props.lineNumbers : booléen attendu`);
+  if (p.autoFormat !== undefined && typeof p.autoFormat !== "boolean") e.push(`${path}.props.autoFormat : booléen attendu`);
   if (p.size !== undefined && (typeof p.size !== "number" || p.size < 5 || p.size > 20)) e.push(`${path}.props.size : corps de 5 à 20 pt attendu`);
   return e;
 }

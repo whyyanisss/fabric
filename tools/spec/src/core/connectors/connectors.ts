@@ -1,7 +1,8 @@
 import type { Id, SpecDocument, SpecObject } from "../model/types.ts";
+import { junctionDots, type WireEnd } from "./junctions.ts";
 import type { FontKey, FontSet } from "../text/fonts.ts";
 import type { TextFragment } from "../text/layout.ts";
-import { PT_MM } from "../text/styles.ts";
+import { PT_MM, textScale } from "../text/styles.ts";
 import { HEAD_KINDS, dashPattern, headLength, headPaths, headTrim, type Dash, type Head, type ScenePath } from "../shapes/shapes.ts";
 import { blockProps, portPlaces, type Side } from "../blocks/blocks.ts";
 import { arcPoints, circleOf, loopPoints, onCircle } from "../fsm/fsm.ts";
@@ -52,6 +53,8 @@ export interface ConnectorProps {
    * en petit pont. [indice du segment, abscisse locale].
    */
   jumps?: [number, number][];
+  /** Points de jonction à noircir (repère du fil), calculés avec les sauts (voir junctions.ts). */
+  dots?: [number, number][];
   /** Pas de sauts sur ce fil. */
   noJumps?: boolean;
   /**
@@ -169,6 +172,24 @@ function crosses(a: Pt, b: Pt, r: Rect): boolean {
   return x1 > r.x + e && x0 < r.x + r.w - e && y1 > r.y + e && y0 < r.y + r.h - e;
 }
 
+function crossesAny(a: Pt, b: Pt, rects: Rect[]): boolean {
+  return rects.some(r => crosses(a, b, r));
+}
+
+/**
+ * Position du coude d'un tracé en Z, sur l'axe k : au milieu des deux départs de 5 mm, sur la grille. Quand les deux
+ * ports sont trop proches pour que les départs tiennent entre eux, le coude se met au milieu de l'écart réel (un coude
+ * entre les ports, jamais derrière l'un d'eux).
+ */
+function joint(k: "x" | "y", a: EndPoint, b: EndPoint, A: Pt, B: Pt, A2: Pt, B2: Pt): number {
+  const m = snap((A2[k] + B2[k]) / 2), lo = Math.min(A[k], B[k]), hi = Math.max(A[k], B[k]);
+  const na = k === "x" ? a.nx : a.ny, nb = k === "x" ? b.nx : b.ny;
+  const facing = na * (B[k] - A[k]) > 0 && nb * (A[k] - B[k]) > 0;
+  if (!facing || hi - lo > 2 * STUB) return m;
+  const g = snap((lo + hi) / 2);
+  return g >= lo + 2 && g <= hi - 2 ? g : (lo + hi) / 2;
+}
+
 /**
  * Fil orthogonal automatique de A à B. A et B partent perpendiculairement à leur bord (départ de 5 mm) ; on essaie
  * les tracés en L, en Z et en U, et l'on garde le plus court qui ne revient pas dans un bloc relié, avec le moins de
@@ -177,10 +198,10 @@ function crosses(a: Pt, b: Pt, r: Rect): boolean {
 export function orthogonal(a: EndPoint, b: EndPoint, avoid: Rect[] = []): Pt[] {
   const A: Pt = { x: a.x, y: a.y }, B: Pt = { x: b.x, y: b.y };
   const A2: Pt = { x: a.x + a.nx * STUB, y: a.y + a.ny * STUB }, B2: Pt = { x: b.x + b.nx * STUB, y: b.y + b.ny * STUB };
-  // Face à face, alignés : fil direct.
-  if ((Math.abs(A.y - B.y) < 1e-6 && a.ny === 0 && b.ny === 0 && (a.nx === 0 || Math.sign(B.x - A.x) === a.nx) && (b.nx === 0 || Math.sign(A.x - B.x) === b.nx))
-    || (Math.abs(A.x - B.x) < 1e-6 && a.nx === 0 && b.nx === 0 && (a.ny === 0 || Math.sign(B.y - A.y) === a.ny) && (b.ny === 0 || Math.sign(A.y - B.y) === b.ny))) return [A, B];
-  const mx = snap((A2.x + B2.x) / 2), my = snap((A2.y + B2.y) / 2);
+  // Face à face, alignés : fil direct (sauf s'il traverserait un bloc : on le contourne).
+  if (!crossesAny(A, B, avoid) && ((Math.abs(A.y - B.y) < 1e-6 && a.ny === 0 && b.ny === 0 && (a.nx === 0 || Math.sign(B.x - A.x) === a.nx) && (b.nx === 0 || Math.sign(A.x - B.x) === b.nx))
+    || (Math.abs(A.x - B.x) < 1e-6 && a.nx === 0 && b.nx === 0 && (a.ny === 0 || Math.sign(B.y - A.y) === a.ny) && (b.ny === 0 || Math.sign(A.y - B.y) === b.ny)))) return [A, B];
+  const mx = joint("x", a, b, A, B, A2, B2), my = joint("y", a, b, A, B, A2, B2);
   const far = (k: "x" | "y", s: number) => (s > 0 ? Math.max(A2[k], B2[k]) : Math.min(A2[k], B2[k]));
   const cands: Pt[][] = [
     [A2, { x: B2.x, y: A2.y }, B2],
@@ -209,13 +230,21 @@ export function orthogonal(a: EndPoint, b: EndPoint, avoid: Rect[] = []): Pt[] {
     const s0 = pts[1]!, s1 = pts[pts.length - 2]!;
     if ((a.nx || a.ny) && (s0.x - A.x) * a.nx + (s0.y - A.y) * a.ny < -1e-6) back++;
     if ((b.nx || b.ny) && (s1.x - B.x) * b.nx + (s1.y - B.y) * b.ny < -1e-6) back++;
-    const score = len + (pts.length - 2) * 2 + back * 1000 + hit * 200;
+    // Un tronçon de moins de 2 mm entre deux coudes est un décrochement inutile.
+    let tiny = 0;
+    for (let i = 1; i < pts.length; i++) if (Math.abs(pts[i]!.x - pts[i - 1]!.x) + Math.abs(pts[i]!.y - pts[i - 1]!.y) < 2 - 1e-6) tiny++;
+    const score = len + (pts.length - 2) * 2 + back * 1000 + hit * 200 + tiny * 3;
     if (score < bestScore) { bestScore = score; best = pts; }
   }
   return best!;
 }
 
-/** Fil orthogonal passant par des coudes fixés : les raccords sont complétés par des coudes à angle droit. */
+/**
+ * Fil orthogonal passant par des coudes fixés (posés à la main). Chaque raccord entre deux points non alignés se fait
+ * par un coude, horizontal d'abord ou vertical d'abord : on essaie toutes les combinaisons et l'on garde celle qui a le
+ * moins de coudes, le moins de longueur, sans repartir en arrière dans le bloc. Un bloc déplacé ne laisse donc pas de
+ * décrochements : les segments se recollent.
+ */
 export function orthogonalVia(a: EndPoint, b: EndPoint, wps: Pt[]): Pt[] {
   const A: Pt = { x: a.x, y: a.y }, B: Pt = { x: b.x, y: b.y };
   const chain: Pt[] = [A];
@@ -223,16 +252,41 @@ export function orthogonalVia(a: EndPoint, b: EndPoint, wps: Pt[]): Pt[] {
   chain.push(...wps);
   if (b.nx || b.ny) chain.push({ x: b.x + b.nx * STUB, y: b.y + b.ny * STUB });
   chain.push(B);
-  const out: Pt[] = [chain[0]!];
-  let horizontal = a.ny === 0; // premier coude : dans le prolongement du départ
-  for (let i = 1; i < chain.length; i++) {
-    const p = out[out.length - 1]!, q = chain[i]!;
-    if (Math.abs(p.x - q.x) > 1e-6 && Math.abs(p.y - q.y) > 1e-6) out.push(horizontal ? { x: q.x, y: p.y } : { x: p.x, y: q.y });
-    out.push(q);
-    const last = out[out.length - 2]!;
-    horizontal = Math.abs(last.y - q.y) < 1e-6 ? false : true; // on alterne
+  const free: number[] = [];
+  for (let i = 1; i < chain.length; i++) if (Math.abs(chain[i - 1]!.x - chain[i]!.x) > 1e-6 && Math.abs(chain[i - 1]!.y - chain[i]!.y) > 1e-6) free.push(i);
+  const build = (mask: number): Pt[] => {
+    const out: Pt[] = [chain[0]!];
+    let k = 0;
+    for (let i = 1; i < chain.length; i++) {
+      const p = chain[i - 1]!, q = chain[i]!;
+      if (free[k] === i) { out.push((mask >> k) & 1 ? { x: p.x, y: q.y } : { x: q.x, y: p.y }); k++; }
+      out.push(q);
+    }
+    return simplify(out);
+  };
+  const score = (pts: Pt[]): number => {
+    let len = 0, back = 0;
+    for (let i = 1; i < pts.length; i++) len += Math.abs(pts[i]!.x - pts[i - 1]!.x) + Math.abs(pts[i]!.y - pts[i - 1]!.y);
+    if (pts.length > 2) {
+      if ((a.nx || a.ny) && (pts[1]!.x - A.x) * a.nx + (pts[1]!.y - A.y) * a.ny < -1e-6) back++;
+      const e = pts[pts.length - 2]!;
+      if ((b.nx || b.ny) && (e.x - B.x) * b.nx + (e.y - B.y) * b.ny < -1e-6) back++;
+    }
+    // Chaque coude posé à la main reste sur le tracé.
+    let missed = 0;
+    for (const w of wps) if (!pts.some((q, i) => i > 0 && w.x >= Math.min(q.x, pts[i - 1]!.x) - 1e-6 && w.x <= Math.max(q.x, pts[i - 1]!.x) + 1e-6 && w.y >= Math.min(q.y, pts[i - 1]!.y) - 1e-6 && w.y <= Math.max(q.y, pts[i - 1]!.y) + 1e-6)) missed++;
+    // De préférence, les coudes posés restent des coudes (sans quoi un point de passage devenu inutile est absorbé).
+    let notBend = 0;
+    for (const w of wps) if (!pts.some(q => Math.abs(q.x - w.x) < 1e-6 && Math.abs(q.y - w.y) < 1e-6)) notBend++;
+    return len + (pts.length - 2) * 3 + back * 1000 + missed * 500 + notBend * 4;
+  };
+  if (free.length > 12) return build(0); // beaucoup de points de passage : tracé simple
+  let best: Pt[] | null = null, bestScore = Infinity;
+  for (let mask = 0; mask < 1 << free.length; mask++) {
+    const pts = build(mask), sc = score(pts);
+    if (sc < bestScore - 1e-9) { best = pts; bestScore = sc; }
   }
-  return simplify(out);
+  return best!;
 }
 
 /** Courbe : départ et arrivée tangents à leur bord (ou dirigés l'un vers l'autre pour un point libre). */
@@ -453,6 +507,28 @@ export function computeJumps(doc: SpecDocument, only?: Set<Id>): void {
         if (Math.abs(a.x - b.x) < eps && Math.abs(a.y - b.y) > eps) verticals.push({ x: a.x, y0: Math.min(a.y, b.y), y1: Math.max(a.y, b.y) });
       }
     }
+    computeDots(doc, wires);
+  }
+}
+
+/** Points de jonction des fils sans pointe (schémas) d'une page, enregistrés dans les fils (`dots`). */
+function computeDots(doc: SpecDocument, wires: SpecObject[]): void {
+  const plain = wires.filter(o => { const c = connectorProps(o); return (c.route === "orthogonal" || c.route === "straight") && c.heads?.start === "none" && c.heads?.end === "none"; });
+  const end = (e: End): WireEnd => {
+    if (isFree(e)) return { key: null, lead: null };
+    const p = "port" in e ? resolveEnd(id => doc.objects[id], e) : null;
+    // La patte du composant part de la borne vers l'intérieur : à l'opposé de la normale.
+    return { key: JSON.stringify(e), lead: p ? { x: -p.nx, y: -p.ny } : null };
+  };
+  const dots = junctionDots(plain.map(o => {
+    const c = connectorProps(o);
+    return { pts: (c.points ?? []).map(([x, y]) => ({ x: x + o.x, y: y + o.y })), ends: [end(c.from), end(c.to)] };
+  }));
+  for (const o of wires) {
+    const next = (dots[plain.indexOf(o)] ?? []).map(p => [r4(p.x - o.x), r4(p.y - o.y)] as [number, number]);
+    if (JSON.stringify(next) === JSON.stringify(connectorProps(o).dots ?? [])) continue;
+    const { dots: _d, ...rest } = o.props;
+    o.props = next.length ? { ...rest, dots: next } : rest;
   }
 }
 
@@ -549,6 +625,7 @@ function bezier(p: Pt[], n = 24): Pt[] {
 }
 
 export function connectorScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; fragments: TextFragment[] } {
+  const labelSize = LABEL_SIZE * textScale(o);
   const c = connectorProps(o), s = connectorStyle(o);
   const pts = (c.points ?? []).map(([x, y]) => ({ x, y }));
   if (pts.length < 2) return { paths: [], fragments: [] };
@@ -579,7 +656,7 @@ export function connectorScene(o: SpecObject, fonts: FontSet): { paths: ScenePat
   const fragments: TextFragment[] = [];
   const line = curved ? bezier(pts) : pts;
   const m = fonts[LABEL_FONT], adv = (t: string, size: number) => (m.advance(t) / m.unitsPerEm) * size;
-  const ascent = (m.ascent / m.unitsPerEm) * LABEL_SIZE, descent = (m.descent / m.unitsPerEm) * LABEL_SIZE;
+  const ascent = (m.ascent / m.unitsPerEm) * labelSize, descent = (m.descent / m.unitsPerEm) * labelSize;
   // Notation de bus : petite barre oblique et largeur, loin des ports (dont les noms sont écrits près du fil) : au
   // milieu du plus long tronçon INTÉRIEUR (qui ne touche aucun bout), sinon sur le plus long tronçon. Deux fils qui
   // partent du même port ne superposent pas leurs marques.
@@ -598,7 +675,7 @@ export function connectorScene(o: SpecObject, fonts: FontSet): { paths: ScenePat
     paths.push(base(`M${f(cx - sx)} ${f(cy - sy)}L${f(cx + sx)} ${f(cy + sy)}`, { dash: null }));
     // Largeur écrite du côté opposé aux noms des ports (ceux-ci sont au-dessus d'un fil horizontal, à droite d'un fil
     // vertical) : dessous, ou à gauche. Le nombre ne chevauche jamais le nom du port d'où part le fil.
-    const t = String(c.bus), size = LABEL_SIZE * 0.8, cap = (m.ascent / m.unitsPerEm) * size * 0.72;
+    const t = String(c.bus), size = labelSize * 0.8, cap = (m.ascent / m.unitsPerEm) * size * 0.72;
     const horizontal = Math.abs(ux) >= Math.abs(uy);
     const [bx, bY] = c.nudge?.bus ?? [0, 0];
     fragments.push({ text: t, font: LABEL_FONT, size, color: s.textColor, x: (horizontal ? cx - adv(t, size) / 2 : cx - 1.2 - adv(t, size)) + bx, y: (horizontal ? cy + 1.3 + cap : cy + cap / 2) + bY, role: "bus" });
@@ -618,7 +695,7 @@ export function connectorScene(o: SpecObject, fonts: FontSet): { paths: ScenePat
   const [lx, ly] = c.nudge?.label ?? [0, 0];
   const cond = c.label && c.route === "arc" && "angle" in c.from && "angle" in c.to && pts.length === 4 ? c.label.split(" / ")[0]!.trim() : "";
   if (cond) {
-    const at = along(line, c.labelT ?? 0.5), nx = -at.dy, ny = at.dx, tw = adv(c.label!.trim(), LABEL_SIZE);
+    const at = along(line, c.labelT ?? 0.5), nx = -at.dy, ny = at.dx, tw = adv(c.label!.trim(), labelSize);
     // Côté du texte : l'extérieur de l'arc (ou de la boucle) ; flèche droite : vers le haut, sinon vers la droite.
     let ox = outward?.x ?? nx, oy = outward?.y ?? ny;
     if (!outward && (oy > 1e-6 || (Math.abs(oy) <= 1e-6 && ox < 0))) { ox = -ox; oy = -oy; }
@@ -627,19 +704,23 @@ export function connectorScene(o: SpecObject, fonts: FontSet): { paths: ScenePat
     const px = at.x + sx * (TICK + 0.7), py = at.y + sy * (TICK + 0.7);
     const x = sx > 0.3 ? px : sx < -0.3 ? px - tw : px - tw / 2;
     const by = sy > 0.3 ? py + ascent : sy < -0.3 ? py - descent : py + (ascent - descent) / 2;
-    fragments.push({ text: c.label!.trim(), font: LABEL_FONT, size: LABEL_SIZE, color: s.textColor, x: x + lx, y: by + ly, role: "label" });
+    fragments.push({ text: c.label!.trim(), font: LABEL_FONT, size: labelSize, color: s.textColor, x: x + lx, y: by + ly, role: "label" });
   } else if (c.label && outward) {
-    const at = along(line, c.labelT ?? 0.5), tw = adv(c.label, LABEL_SIZE), gap = 1.2;
+    const at = along(line, c.labelT ?? 0.5), tw = adv(c.label, labelSize), gap = 1.2;
     let x: number, by: number;
     if (Math.abs(outward.x) >= Math.abs(outward.y)) { x = outward.x > 0 ? at.x + gap : at.x - gap - tw; by = at.y + (ascent - descent) / 2; }
     else { x = at.x - tw / 2; by = outward.y > 0 ? at.y + gap + ascent : at.y - gap - descent; }
-    fragments.push({ text: c.label, font: LABEL_FONT, size: LABEL_SIZE, color: s.textColor, x: x + lx, y: by + ly, role: "label" });
+    fragments.push({ text: c.label, font: LABEL_FONT, size: labelSize, color: s.textColor, x: x + lx, y: by + ly, role: "label" });
   } else if (c.label) {
-    const at = along(line, c.labelT ?? 0.5), tw = adv(c.label, LABEL_SIZE), pad = 0.6;
+    const at = along(line, c.labelT ?? 0.5), tw = adv(c.label, labelSize), pad = 0.6;
     const x = at.x - tw / 2 + lx, by = at.y + (ascent - descent) / 2 + ly;
     // Fond blanc qui coupe le trait sous l'étiquette (convention de la conception).
     paths.push({ d: `M${f(x - pad)} ${f(by - ascent - pad / 2)}L${f(x + tw + pad)} ${f(by - ascent - pad / 2)}L${f(x + tw + pad)} ${f(by + descent + pad / 2)}L${f(x - pad)} ${f(by + descent + pad / 2)}Z`, fill: "#FFFFFF", fillOpacity: 1, stroke: null, width: 0, dash: null, cap: "butt", opacity: 1 });
-    fragments.push({ text: c.label, font: LABEL_FONT, size: LABEL_SIZE, color: s.textColor, x, y: by, role: "label" });
+    fragments.push({ text: c.label, font: LABEL_FONT, size: labelSize, color: s.textColor, x, y: by, role: "label" });
+  }
+  for (const [x, y] of c.dots ?? []) {
+    const r = Math.max(0.75, s.strokeWidth * 2.2), k = r * 0.5523;
+    paths.push(base(`M${f(x - r)} ${f(y)}C${f(x - r)} ${f(y - k)} ${f(x - k)} ${f(y - r)} ${f(x)} ${f(y - r)}C${f(x + k)} ${f(y - r)} ${f(x + r)} ${f(y - k)} ${f(x + r)} ${f(y)}C${f(x + r)} ${f(y + k)} ${f(x + k)} ${f(y + r)} ${f(x)} ${f(y + r)}C${f(x - k)} ${f(y + r)} ${f(x - r)} ${f(y + k)} ${f(x - r)} ${f(y)}Z`, { fill: s.stroke, stroke: null, dash: null }));
   }
   return { paths, fragments };
 }

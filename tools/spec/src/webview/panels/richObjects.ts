@@ -1,6 +1,7 @@
+import { formatter } from "../../core/code/format.ts";
+import { newlineEdit, tabEdit, tabWidth, type TextEdit } from "../../core/code/indent.ts";
 import type { SpecObject } from "../../core/model/types.ts";
 import { DEFAULT_CODE_SIZE, LANGUAGES, codeProps } from "../../core/code/code.ts";
-import { DEFAULT_MATH_SIZE, mathProps } from "../../core/math/math.ts";
 import { PT_MM } from "../../core/text/styles.ts";
 
 /**
@@ -8,7 +9,6 @@ import { PT_MM } from "../../core/text/styles.ts";
  * bloc, même police et même taille), sections « Code » et « Formule » du panneau Propriétés.
  */
 
-const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
 
 /* ---------- Édition du code ---------- */
 
@@ -25,6 +25,7 @@ export function openCodeEditor(host: HTMLElement, o: SpecObject, scale: number, 
   ta.spellcheck = false;
   ta.value = p.source;
   ta.style.cssText = `left:${o.x * scale}px;top:${o.y * scale}px;width:${o.w * scale}px;min-height:${o.h * scale}px;font-size:${size}px;line-height:${size * 1.45}px;padding:${2 * scale}px`;
+  ta.style.tabSize = String(tabWidth(p.language));
   host.append(ta);
   const fit = () => { ta.style.height = "auto"; ta.style.height = `${Math.max(o.h * scale, ta.scrollHeight)}px`; };
   fit();
@@ -33,21 +34,33 @@ export function openCodeEditor(host: HTMLElement, o: SpecObject, scale: number, 
     if (closed) return;
     closed = true;
     ta.remove();
-    done(commit && ta.value !== p.source ? ta.value : null);
+    const format = p.autoFormat === false ? undefined : formatter(p.language);
+    const source = format ? format(ta.value) : ta.value;
+    done(commit && source !== p.source ? source : null);
   };
   ta.addEventListener("input", fit);
   ta.addEventListener("keydown", e => {
     e.stopPropagation();
-    if (e.key === "Tab") {
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+    if (plain && (e.key === "Tab" || e.key === "Enter")) {
       e.preventDefault();
-      const s = ta.selectionStart, end = ta.selectionEnd;
-      ta.setRangeText("  ", s, end, "end");
+      const { selectionStart: from, selectionEnd: to, value } = ta;
+      apply(ta, e.key === "Tab" ? tabEdit(value, from, to, tabWidth(p.language), e.shiftKey) : newlineEdit(value, from, to));
       fit();
     } else if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) { e.preventDefault(); close(true); }
   });
   ta.addEventListener("blur", () => close(true));
   ta.focus();
   return { close, contains: t => t === ta };
+}
+
+/** Passe par la commande d'insertion du navigateur pour que Ctrl+Z annule aussi l'indentation. */
+function apply(ta: HTMLTextAreaElement, edit: TextEdit): void {
+  ta.setSelectionRange(edit.from, edit.to);
+  if (edit.from !== edit.to || edit.text) {
+    if (!document.execCommand(edit.text ? "insertText" : "delete", false, edit.text)) ta.setRangeText(edit.text, edit.from, edit.to);
+  }
+  ta.setSelectionRange(edit.start, edit.end);
 }
 
 /* ---------- Panneau ---------- */
@@ -61,35 +74,17 @@ export function codeSection(o: SpecObject | null, dis: string): string {
       <label class="pp-line"><span>Corps</span><input data-ck="size" type="number" min="5" max="20" step="0.5" value="${p.size ?? DEFAULT_CODE_SIZE}"${dis}><i>pt</i></label>
     </div>
     <label class="pp-chk2"><input type="checkbox" data-ck="lineNumbers"${p.lineNumbers ? " checked" : ""}${dis}> Numéros de ligne</label>
-    <p class="pp-desc">Modifier le code : double-clic sur le bloc, ou Entrée.</p>
+    ${formatter(p.language) ? `<label class="pp-chk2" title="${p.language === "nasm" ? "À la validation : étiquettes, instructions, opérandes et commentaires alignés en colonnes" : "À la validation : retraits refaits et déclarations alignées en colonnes"}"><input type="checkbox" data-ck="autoFormat"${p.autoFormat !== false ? " checked" : ""}${dis}> Formatage automatique</label>` : ""}
+    <p class="pp-desc">Modifier le code : double-clic sur le bloc, ou Entrée. <kbd>Tab</kbd> va à la colonne suivante (tous les ${tabWidth(p.language)}), <kbd>Maj+Tab</kbd> revient.</p>
   </section>`;
 }
 
-export function mathSection(o: SpecObject | null, dis: string): string {
-  if (!o || o.type !== "math") return "";
-  const p = mathProps(o);
-  return `<section><h5>Formule <span>TeX</span></h5>
-    <label class="pp-text"><span>Source</span><textarea data-mk="tex" rows="3" spellcheck="false"${dis}>${esc(p.tex)}</textarea></label>
-    ${p.error ? `<div class="pp-warn">⚠ ${esc(p.error)} — la formule précédente reste affichée.</div>` : ""}
-    <div class="pp-grid2">
-      <label class="pp-chk2"><input type="checkbox" data-mk="display"${p.display ? " checked" : ""}${dis}> Formule centrée</label>
-      <label class="pp-line"><span>Corps</span><input data-mk="size" type="number" min="4" max="72" step="0.5" value="${p.size ?? DEFAULT_MATH_SIZE}"${dis}><i>pt</i></label>
-    </div>
-    <p class="pp-desc">Ex. <code>f = \\frac{1}{2\\pi\\sqrt{LC}}</code>, <code>\\sum_{i=0}^{N-1} x_i</code>. Ctrl+Entrée pour appliquer.</p>
-  </section>`;
-}
-
-/** Saisie dans la section Code ou Formule : correctif des propriétés, ou null. */
-export function richChange(t: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): { kind: "code" | "math"; patch: Record<string, unknown> } | null {
+/** Saisie dans la section Code : correctif des propriétés, ou null. */
+export function richChange(t: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): { kind: "code"; patch: Record<string, unknown> } | null {
   if (t.dataset.ck) {
     const k = t.dataset.ck;
-    const v = k === "lineNumbers" ? (t as HTMLInputElement).checked : k === "size" ? Math.max(5, Math.min(20, Number(t.value) || DEFAULT_CODE_SIZE)) : t.value;
+    const v = k === "lineNumbers" || k === "autoFormat" ? (t as HTMLInputElement).checked : k === "size" ? Math.max(5, Math.min(20, Number(t.value) || DEFAULT_CODE_SIZE)) : t.value;
     return { kind: "code", patch: { [k]: v } };
-  }
-  if (t.dataset.mk) {
-    const k = t.dataset.mk;
-    const v = k === "display" ? (t as HTMLInputElement).checked : k === "size" ? Math.max(4, Math.min(72, Number(t.value) || DEFAULT_MATH_SIZE)) : t.value;
-    return { kind: "math", patch: { [k]: v } };
   }
   return null;
 }

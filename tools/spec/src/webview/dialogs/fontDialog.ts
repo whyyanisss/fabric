@@ -15,9 +15,9 @@ export function openFontDialog(anchor: HTMLElement, current: Record<Family, stri
   const c = { ...current };
   const opts = (k: Family) => {
     const all = list ?? [];
-    // Code : polices à chasse fixe d'abord (les autres restent possibles, mais les colonnes ne s'aligneraient plus).
-    const sorted = k === "mono" ? [...all.filter(f => f.mono), ...all.filter(f => !f.mono)] : all;
-    return [DEFAULT_FAMILIES[k], ...sorted.map(f => f.name).filter(n => n !== DEFAULT_FAMILIES[k])]
+    // Code : polices à chasse fixe seulement, sans quoi les colonnes ne s'alignent plus.
+    const usable = k === "mono" ? all.filter(f => f.mono) : all;
+    return [DEFAULT_FAMILIES[k], ...usable.map(f => f.name).filter(n => n !== DEFAULT_FAMILIES[k])]
       .map(n => `<option value="${esc(n)}">${esc(n)}${n === DEFAULT_FAMILIES[k] ? " (embarquée)" : ""}</option>`).join("");
   };
   const row = (k: Family, label: string) => `<div class="cd-row fd-row"><span>${label}</span>

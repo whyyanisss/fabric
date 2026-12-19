@@ -85,7 +85,7 @@ test("avec delay slot : à 5 étages, aucun cycle perdu", () => {
 
 test("branchement suspendu puis pris : l'attente et l'annulation s'enchaînent", () => {
   const { forwarded } = trace("addiu r8, r0, 1\nbne r8, r0, fin\naddiu r9, r0, 1\nfin: nop");
-  assert.deepEqual(diagram(forwarded), ["IFC DEC EXE MEM WBK", ". IFC DEC dec EXE MEM WBK", ". . IFC ifc X", ". . . . IFC DEC EXE MEM WBK"]);
+  assert.deepEqual(diagram(forwarded), ["IFC DEC EXE MEM WBK", ". IFC ifc DEC EXE MEM WBK", ". . . IFC X", ". . . . IFC DEC EXE MEM WBK"]);
 });
 
 test("r0 ne crée pas de dépendance ; l'appel système attend ses arguments", () => {
@@ -157,9 +157,9 @@ test("7 étages, branchement suspendu puis pris", () => {
   const p = seven("lw r8, 0(r29)\nbeq r8, r8, fin\nnop\nnop\nfin: nop").forwarded;
   assert.deepEqual(diagram(p), [
     "IFC1 IFC2 DEC EXE MEM1 MEM2 WBK",
-    ". IFC1 IFC2 DEC dec dec dec EXE MEM1 MEM2 WBK",
-    ". . IFC1 IFC2 ifc2 ifc2 ifc2 X",
-    ". . . IFC1 ifc1 ifc1 ifc1 X",
+    ". IFC1 IFC2 ifc2 ifc2 ifc2 DEC EXE MEM1 MEM2 WBK",
+    ". . IFC1 ifc1 ifc1 ifc1 IFC2 X",
+    ". . . . . . IFC1 X",
     ". . . . . . . IFC1 IFC2 DEC EXE MEM1 MEM2 WBK"
   ]);
 });
@@ -209,4 +209,57 @@ test("le chronogramme ne garde que les dernières lignes, sans fausser les totau
   while (sim.step());
   assert.ok(p[5].forwarded.slots.length <= 150);
   assert.equal(p[7].forwarded.stats.instructions, 6001);
+});
+
+/* ---------- Superscalaire ×2 ---------- */
+
+/** Chronogramme SS2 : une lettre par cycle, minuscule quand l'instruction attend. */
+function wide(source: string, delaySlot = true) {
+  const sim = new Simulator(build(source), { delaySlot });
+  const p = tracePipelines(sim);
+  while (sim.step());
+  assert.equal(sim.error, null);
+  const { slots, stats } = p.ss2.forwarded.view();
+  const lines = slots.map(s => `${s.text.split(" ")[0]!.padEnd(6)}${Array.from({ length: stats.cycles }, (_, i) => {
+    const c = cellAt(s, i + 1, stageNames(5)), letter = c ? c.stage[0]! : ".";
+    return c?.wait ? letter.toLowerCase() : letter;
+  }).join("")}`);
+  return { lines, stats, slots, models: p };
+}
+
+test("superscalaire : deux instructions indépendantes par cycle", () => {
+  const { lines, stats } = wide("addiu r8, r0, 1\naddiu r9, r0, 2\naddiu r10, r0, 3\naddiu r11, r0, 4");
+  assert.deepEqual(lines, ["addiu IDEMW.", "addiu IDEMW.", "addiu .IDEMW", "addiu .IDEMW"]);
+  assert.deepEqual(stats, { instructions: 4, cycles: 6, stalls: 0, flushes: 0 });
+});
+
+test("superscalaire : un saut pris retarde la cible d'un cycle et annule ce qui la précédait", () => {
+  const { lines, stats } = wide("b fin\nnop\naddiu r8, r0, 1\naddiu r9, r0, 1\nfin: nop");
+  assert.deepEqual(lines, [
+    "beq   IDEMW..",
+    "nop   IDEMW..",
+    "addiu .IX....",
+    "addiu .IX....",
+    "nop   ..IDEMW",
+    "nop*  ..IDEMW"
+  ]);
+  assert.deepEqual([stats.instructions, stats.flushes], [3, 1]);
+});
+
+test("superscalaire : une cible non alignée est chargée seule", () => {
+  const { lines } = wide("b fin\nnop\nnop\nfin: addiu r8, r0, 1\naddiu r9, r0, 1");
+  assert.deepEqual(lines.slice(-4), ["addiu ..IDEMW.", "nop*  ..IDEMW.", "addiu ...IDEMW", "nop*  ...IDEMW"]);
+});
+
+test("superscalaire : consulter en cours d'exécution ne change pas le résultat", () => {
+  const source = "li r8, 30\nb: lw r9, 0(r29)\naddu r10, r9, r8\naddiu r8, r8, -1\nbne r8, r0, b\nnop";
+  for (const delaySlot of [false, true]) {
+    const sim = new Simulator(build(source), { delaySlot });
+    const p = tracePipelines(sim);
+    while (sim.step()) p.ss2.forwarded.view();
+    const step = p.ss2.forwarded.view(), once = wide(source, delaySlot);
+    assert.deepEqual(step, { slots: once.slots, stats: once.stats });
+    assert.equal(step.stats.instructions, once.models[5].forwarded.stats.instructions);
+    assert.ok(step.stats.cycles < once.models[5].forwarded.stats.cycles);
+  }
 });

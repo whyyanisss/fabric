@@ -1,8 +1,8 @@
 import { cycleAt, cyclesOf, timingProps } from "../../core/timing/timing.ts";
 import { bitfieldDown, bitfieldHandle, bitfieldMove, bitfieldUp } from "./bitfieldGestures.ts";
-import { portMoveDown, portMoveMove, portMoveUp } from "./portGestures.ts";
+import { flowDown, portMoveDown, portMoveMove, portMoveUp } from "./portGestures.ts";
 import { bitfieldProps, layoutBitfield, sizeBitfield } from "../../core/bitfield/bitfield.ts";
-import type { Id, SpecDocument, SpecObject } from "../../core/model/types.ts";
+import type { Id, SpecObject } from "../../core/model/types.ts";
 import {
   boundsOf, boxOf, containedObjects, deleteObjects, duplicateObjects, expandGroups, moveObjects, moveToPage, setBox, setProps,
   setRotation, type Clip
@@ -14,8 +14,10 @@ import { DEFAULT_SIZE, lineEnds, lineFromPoints, shapeProps, snapAngle45, type P
 import { newId } from "../../core/model/ids.ts";
 import { presetById, type ShapePreset } from "./shapeTools.ts";
 import { blockMinSize } from "../../core/blocks/blocks.ts";
+import { createConnectorFor } from "./connect.ts";
+import { groupDown, groupMove, groupUp } from "./groupScale.ts";
 import { layoutCode } from "../../core/code/code.ts";
-import { connectorProps, connectorsOf, createConnector as createConnectorCore, createTransition, type Route, nearestT, resolveEnd } from "../../core/connectors/connectors.ts";
+import { connectorProps, connectorsOf, createTransition, nearestT, resolveEnd } from "../../core/connectors/connectors.ts";
 import { circleOf } from "../../core/fsm/fsm.ts";
 import {
   MIN_COL, TABLE_TEMPLATES, anchorOf, blankTable, cellAt, insertCol, insertRow, layoutTable, scaleCols, setColWidth, tableProps, type TableProps
@@ -24,7 +26,7 @@ import { attachAt, bendFor, fixedAngle, moveSegment, pagePoints, rerouted, sameA
 
 import { DRAG_THRESHOLD, SNAP_PX, SVG_NS, type Gesture, type HandleId, type InteractContext, type Tool } from "./gesture.ts";
 import {
-  createText, createShape, createBlockAt, createTableAt, createComponentAt, createCodeAt, createTimingAt, createBitfieldAt, createDocObjectAt, createMathAt, createStateAt
+  createText, createShape, createBlockAt, createTableAt, createComponentAt, createCodeAt, createTimingAt, createBitfieldAt, createAsmPipeAt, createFileTreeAt, createDocObjectAt, createMathAt, createPlotAt, createStateAt
 } from "./creation.ts";
 import { drawOverlay } from "./overlay.ts";
 export type { Tool, TimingEdit, InteractContext } from "./gesture.ts";
@@ -40,7 +42,6 @@ export type { Tool, TimingEdit, InteractContext } from "./gesture.ts";
  * - Échap annule le geste en cours ; Alt désactive le magnétisme ; Maj contraint (axe, proportions, 45°, 15°).
  */
 
-
 export class Interaction {
   /** Sélection : objets d'une seule page. */
   pageId: Id | null = null;
@@ -52,9 +53,8 @@ export class Interaction {
   /** @internal Utilisé par creation.ts / overlay.ts. */
   moving: { layer: SVGGElement; extra: SVGGElement } | null = null;
   /** Connexions reliées aux objets d'un geste : leur tracé est prévisualisé à chaque image. */
-  private wires: SpecObject[] = [];
+  wires: SpecObject[] = [];
   /** Bloc survolé (noms de ports) et port visé. */
-  /** @internal Utilisé par creation.ts / overlay.ts. */
   hover: { pageId: Id; block: Id | null; port: string | null; ring?: Id; obj?: Id } | null = null;
   private hoverKey = "";
   /** Cellules sélectionnées d'un tableau (le tableau seul étant sélectionné) : plage de cellules maîtresses. */
@@ -125,7 +125,6 @@ export class Interaction {
     const target = e.target as Element;
     const W = this.ctx.workspace, doc = this.ctx.doc()!;
     const hit = W.pageAt(e.clientX, e.clientY);
-
     if (this.tool === "connector") {
       if (!hit || !this.ctx.editable()) return false;
       const from = this.attach(hit.pageId, hit.x, hit.y, e.altKey);
@@ -139,7 +138,6 @@ export class Interaction {
       this.g = { kind: "create", pageId: hit.pageId, tool: this.tool, x0: p.x, y0: p.y, x1: p.x, y1: p.y, moved: false, shift: e.shiftKey };
       return true;
     }
-
     const handle = target.closest?.("[data-handle]")?.getAttribute("data-handle") as HandleId | null;
     // Point d'accroche d'un objet survolé : une flèche part du milieu de ce bord.
     const linkEl = target.closest?.("[data-handle^='link:']");
@@ -153,6 +151,7 @@ export class Interaction {
         return true;
       }
     }
+    if (handle?.startsWith("grp:")) return groupDown(this, handle);
     if (handle && this.ids.length === 1 && this.ctx.editable()) {
       const o = this.selectedObjects()[0]!;
       if (o.locked) return false;
@@ -243,8 +242,7 @@ export class Interaction {
         if (c) {
           this.cell = e.shiftKey && this.cell?.id === tobj.id ? { ...this.cell, r2: c.r, c2: c.c } : { id: tobj.id, r1: c.r, c1: c.c, r2: c.r, c2: c.c };
           this.g = { kind: "csel", pageId: hit!.pageId, id: tobj.id };
-          this.ctx.changed();
-          this.draw();
+          this.ctx.changed(); this.draw();
           return true;
         }
       }
@@ -264,6 +262,7 @@ export class Interaction {
         return true;
       }
     }
+    if (!id && hit && flowDown(this, hit)) return true; // suite d'un texte de cours : sélectionne le texte d'origine
     if (id && hit) {
       const toggle = e.shiftKey || e.ctrlKey || e.metaKey;
       const inSel = this.ids.includes(id);
@@ -290,6 +289,7 @@ export class Interaction {
     const g = this.g;
     if (!g) { this.hoverAt(e); return; }
     const W = this.ctx.workspace, k = W.scale;
+    if (g.kind === "gscale") return groupMove(this, g, e);
     if (g.kind === "portmove") { portMoveMove(this, g, e.clientX, e.clientY, e.shiftKey); return; }
     if (g.kind === "wire" || g.kind === "rewire") {
       const pt = W.toPage(g.pageId, e.clientX, e.clientY);
@@ -522,6 +522,7 @@ export class Interaction {
     const W = this.ctx.workspace;
     if (g.kind === "wire") { this.finishWire(g); return; }
     if (g.kind === "portmove") { portMoveUp(this, g); return; }
+    if (g.kind === "gscale") return groupUp(this, g);
     if (g.kind === "rewire") {
       if (g.to) {
         const to = g.to;
@@ -637,9 +638,12 @@ export class Interaction {
       else if (g.tool.startsWith("comp:")) createComponentAt(this, g);
       else if (g.tool === "code") createCodeAt(this, g);
       else if (g.tool === "timing") createTimingAt(this, g);
+      else if (g.tool === "asmpipe") createAsmPipeAt(this, g);
+      else if (g.tool === "filetree") createFileTreeAt(this, g);
       else if (g.tool === "bitfield") createBitfieldAt(this, g);
       else if (g.tool.startsWith("caption:") || g.tool.startsWith("toc:")) createDocObjectAt(this, g);
       else if (g.tool === "math") createMathAt(this, g);
+      else if (g.tool === "plot") createPlotAt(this, g);
       else createShape(this, g);
     }
   }
@@ -684,11 +688,11 @@ export class Interaction {
     this.ctx.edit(d => {
       const c = from.kind === "state" && to.kind === "state" ? createTransition(d, id, g.pageId, from.obj!, to.obj!) : createConnectorFor(d, id, g.pageId, from, to);
       d.objects[id] = this.ctx.withDefaults(c);
-      d.pages.find(p => p.id === g.pageId)!.order.push(id);
+      d.pages.find(p => p.id === g.pageId)!.order.push(id); this.ctx.afterWire(d, id);
     });
     this.select([id]);
     if (from.kind === "state" && to.kind === "state") this.ctx.flash(loop ? "Boucle créée." : "Transition créée.");
-    else this.ctx.flash(this.tool === "connector" ? "Connexion créée." : "Connexion créée.");
+    else this.ctx.flash("Connexion créée.");
   }
 
   /** Aperçu des fils reliés à des objets modifiés (déplacement, redimensionnement, rotation en cours). */
@@ -782,7 +786,7 @@ export class Interaction {
 
   /* ---------- Magnétisme ---------- */
 
-  private gridOf(pageId: Id): { step: number; ox: number; oy: number } | undefined {
+  gridOf(pageId: Id): { step: number; ox: number; oy: number } | undefined {
     const doc = this.ctx.doc();
     const page = doc?.pages.find(p => p.id === pageId);
     if (!doc || !page || !doc.settings.grid.snap) return undefined;
@@ -849,13 +853,14 @@ export function handlesFor(o: SpecObject): HandleId[] {
   if (o.type === "table") return ["w", "e"];
   // Instance de composant composite : contenu figé par la définition, on la déplace seulement.
   if (o.type === "instance") return [];
-  // Chronogramme : taille donnée par ses signaux et la largeur d'un cycle (panneau).
-  if (o.type === "timing") return [];
+  // Chronogramme, pipeline assembleur : taille donnée par leur contenu (panneau).
+  if (o.type === "timing" || o.type === "asmpipe" || o.type === "filetree") return [];
   // Champs de bits : la largeur règle celle d'un bit, la hauteur l'échelle (textes compris).
   if (o.type === "bitfield") return ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
   // Code : largeur seulement (hauteur = lignes) ; formule : taille réglée par son corps (panneau).
   if (o.type === "code" || o.type === "caption" || o.type === "toc") return ["w", "e"];
   if (o.type === "math") return [];
+  if (o.type === "plot") return ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
   const k = shapeProps(o).shape;
   if (k === "line") return ["p1", "p2"];
   if (k === "separator") return ["w", "e", "rot"];
@@ -881,12 +886,6 @@ export const fmt = (v: number) => (Math.round(v * 10) / 10).toFixed(1).replace("
 
 export type { Clip };
 export { SVG_NS, deleteObjects };
-
-/** Connexion entre deux accroches : fil de schéma orthogonal entre ports de blocs, flèche libre (droite) sinon. */
-export function createConnectorFor(doc: SpecDocument, id: Id, page: Id, from: Attach, to: Attach): SpecObject {
-  const route: Route = from.kind === "port" || to.kind === "port" ? "orthogonal" : "straight";
-  return createConnectorCore(doc, id, page, from.end, to.end, { route });
-}
 
 /** Propriétés du tableau d'un outil « table:<modèle> » ou « table:<lignes>x<colonnes> ». */
 export function tableFromTool(tool: string, width: number): TableProps {

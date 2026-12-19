@@ -79,6 +79,15 @@ pub async fn mkdir(path: String) -> Result<(), String> {
     fs::create_dir_all(&path).map_err(|e| err(e, &path))
 }
 
+/// Renomme ou déplace, sans rien écraser (un changement de casse seul est permis).
+#[tauri::command]
+pub async fn rename(from: String, to: String) -> Result<(), String> {
+    if Path::new(&to).exists() && from.to_lowercase() != to.to_lowercase() {
+        return Err(format!("{to} : existe déjà"));
+    }
+    fs::rename(&from, &to).map_err(|e| err(e, &from))
+}
+
 #[derive(Serialize)]
 pub struct Entry {
     name: String,

@@ -1,11 +1,10 @@
 import { connectorProps, connectorScene } from "../../core/connectors/connectors.ts";
 import type { SpecObject } from "../../core/model/types.ts";
 import { pieces, bitfieldProps } from "../../core/bitfield/bitfield.ts";
-import { edit, fonts, sel, sync, workspace } from "../app/context.ts";
+import { edit, fonts, sync, workspace } from "../app/context.ts";
 import { openInline } from "./inline.ts";
 import { renameBlockInline } from "./blockInline.ts";
 import { bitSel, editBitfieldInline } from "./bitfield.ts";
-import { richEdit } from "./text.ts";
 
 /**
  * Règle unique (V1) : double-clic ou Entrée = éditer le texte principal de l'objet, SUR PLACE (jamais dans le
@@ -43,13 +42,6 @@ export function editPrimaryInline(o: SpecObject): boolean {
   }
   if (o.type === "caption") {
     openInline({ rect: clientRect(o, o.x, o.y, o.w, Math.max(5, o.h)), value: String((o.props as { text?: string }).text ?? ""), placeholder: "texte de la légende", minWidth: 220, onCommit: v => setProp(o.id, "text", v) });
-    return true;
-  }
-  if (o.type === "math") {
-    openInline({
-      rect: clientRect(o, o.x, o.y, o.w, Math.max(6, o.h)), value: String((o.props as { tex?: string }).tex ?? ""), placeholder: "source TeX", minWidth: 260,
-      onCommit: v => { if (sel.ids[0] !== o.id) sel.select([o.id]); richEdit("math", { tex: v }); }
-    });
     return true;
   }
   return false;

@@ -1,0 +1,520 @@
+/** Fenêtre « Elastic Search » dans Fabric : cherche les offres d'un fichier `.jobs.json`, les note et suit les candidatures. */
+
+import { fs, openDialog, openDocument, ui, type DocumentSession } from "../../../../sdk/index.ts";
+import { parseFile, writeFile, type JobFile } from "../core/file.ts";
+import {
+  contractOf, domainsOf, merge, parseOffers, REGION_NAMES, regionOf, safeUrl, STATUS_LABEL, STATUSES, today, toFollowUp, type Offer, type Status
+} from "../core/offers.ts";
+import { parsePasted } from "../core/paste.ts";
+import { highlights, Index, sortHits, type Sort } from "../core/search.ts";
+import {
+  draftMessage, FOCUS_LABEL, matchOffer, mySkills, SKILLS, TRACKS, UES, uesOfTrack, type Focus, type Match, type Profile, type Track
+} from "../core/sesi.ts";
+import { fetchOffers } from "../core/sources.ts";
+
+const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  e.append(...children);
+  return e;
+}
+
+function button(label: string, run: () => void, attrs: Record<string, string> = {}): HTMLButtonElement {
+  const b = el("button", attrs, label);
+  b.onclick = run;
+  return b;
+}
+
+const PRESETS: [string, string][] = [
+  ["Stage FPGA", "contrat:stage competence:fpga"],
+  ["ASIC / VLSI", "competence:asic"],
+  ["SoC", "competence:soc"],
+  ["Vérification", "competence:vérification"],
+  ["Conception numérique RTL", "competence:rtl"],
+  ["Circuits analogiques", "competence:analogique"],
+  ["Noyau et drivers Linux", "competence:\"noyau linux\""],
+  ["CDI embarqué", "contrat:cdi embarqué"]
+];
+
+/** Employeurs sans API exploitable et sites généralistes : liens. Seuls les mots cherchés partent dans l'adresse. */
+const SITES: [string, (q: string) => string][] = [
+  ["CEA", () => "https://www.emploi.cea.fr/"],
+  ["Thales", () => "https://careers.thalesgroup.com/"],
+  ["NXP", q => `https://nxp.wd3.myworkdayjobs.com/careers?q=${q}`],
+  ["STMicroelectronics", () => "https://www.st.com/content/st_com/en/about/careers.html"],
+  ["Infineon", () => "https://www.infineon.com/careers"],
+  ["Renesas", () => "https://www.renesas.com/en/about/careers"],
+  ["Texas Instruments", () => "https://careers.ti.com/"],
+  ["Microchip", () => "https://careers.microchip.com/"],
+  ["Analog Devices", q => `https://analogdevices.wd1.myworkdayjobs.com/External?q=${q}`],
+  ["Nvidia", q => `https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite?q=${q}`],
+  ["Synopsys", () => "https://careers.synopsys.com/"],
+  ["Cadence", q => `https://cadence.wd1.myworkdayjobs.com/External_Careers?q=${q}`],
+  ["LIP6 (stages de labo)", () => "https://largo.lip6.fr/offres-demploi/"],
+  ["Indeed", q => `https://fr.indeed.com/jobs?q=${q}`],
+  ["LinkedIn", q => `https://www.linkedin.com/jobs/search/?keywords=${q}`],
+  ["Welcome to the Jungle", q => `https://www.welcometothejungle.com/fr/jobs?query=${q}`],
+  ["APEC", q => `https://www.apec.fr/candidat/recherche-emploi.html/emploi?motsCles=${q}`]
+];
+
+let doc: DocumentSession;
+let data: JobFile;
+let index = new Index([]);
+let matches = new Map<string, Match>();
+let shown: Offer[] = [];
+let selected: string | null = null;
+let juniorOnly = true;
+let sort: Sort = "adequation";
+let refreshing = false;
+const chosen = new Map<string, Set<string>>();
+/** Filtres dépliés : les plus utiles au départ, plus tout filtre déjà choisi. */
+const opened = new Set(["axis", "status", "contract"]);
+
+const query = () => $<HTMLInputElement>("#q").value;
+const current = () => data.offers.find(o => o.id === selected) ?? null;
+const match = (o: Offer) => matches.get(o.id)!;
+const isNew = (o: Offer) => o.addedAt === today() && o.status === "a-voir";
+
+const FACETS: [id: string, label: string, values: (o: Offer) => string[]][] = [
+  ["axis", "Axe", o => [match(o).axis]],
+  ["flag", "Alertes", o => [...isNew(o) ? ["Nouveau aujourd'hui"] : [], ...toFollowUp(o) ? ["À relancer"] : []]],
+  ["status", "Suivi", o => [STATUS_LABEL[o.status]]],
+  ["contract", "Contrat", o => [contractOf(o)]],
+  ["track", "Profil SESI", o => match(o).tracks.map(t => TRACKS[t])],
+  ["domain", "Domaine", domainsOf],
+  ["region", "Région", o => [regionOf(o.location)]],
+  ["company", "Entreprise", o => [o.company || "Non précisée"]]
+];
+for (const [id] of FACETS) chosen.set(id, new Set());
+
+/** Index et notes : à refaire dès qu'une offre ou le profil change. */
+function analyse(): void {
+  const mine = mySkills(data.profile);
+  matches = new Map(data.offers.map(o => [o.id, matchOffer(o, data.profile, mine)]));
+  index = new Index(data.offers);
+}
+
+/** Une modification est écrite tout de suite : un suivi de candidatures ne doit pas se perdre. */
+function commit(): void {
+  doc.setText(writeFile(data));
+  void doc.save();
+  analyse();
+}
+
+function setStatus(o: Offer, status: Status): void {
+  o.status = status;
+  if (status === "postule" && !o.appliedOn) o.appliedOn = today();
+  commit();
+  render();
+}
+
+function buildShell(): void {
+  $("#app").innerHTML = `
+    <header id="top">
+      <span class="logo"><i></i>ELASTIC SEARCH</span>
+      <input type="search" id="q" placeholder='Chercher : fpga "linux embarqué" -senior  ( / )' spellcheck="false" aria-label="Rechercher"
+        title='Mots, "expression exacte", -exclu, entreprise: lieu: contrat: ue: competence:'>
+      <select id="presets" aria-label="Recherches prêtes"></select>
+      <button id="save-search" class="icon" title="Enregistrer cette recherche">★</button>
+      <select id="sort" aria-label="Tri"><option value="adequation">Adéquation</option><option value="pertinence">Pertinence</option><option value="date">Plus récentes</option></select>
+      <span class="grow"></span>
+      <button id="refresh" class="p" title="Récupérer les nouvelles annonces chez les employeurs">↻ Actualiser</button>
+      <button id="profile">Mon profil SESI</button>
+      <button id="paste" title="Copie toute la page d'une annonce, puis colle-la ici">Coller une annonce</button>
+      <button id="add" title="Ajouter une offre à la main">+ Offre</button>
+      <button id="import" title="Ajouter les offres d'un autre fichier JSON">Importer…</button>
+    </header>
+    <aside id="panel"></aside>
+    <main id="ws"><div id="active"></div><ul id="results"></ul></main>
+    <aside id="props"></aside>
+    <footer id="status"><span id="st-count"></span><span id="st-info" class="grow"></span><span>/ chercher · ↑ ↓ parcourir · i intéressé · p postulé · x masquer · Entrée ouvrir</span></footer>`;
+}
+
+function renderPresets(): void {
+  const select = $<HTMLSelectElement>("#presets");
+  const option = ([name, q]: [string, string]) => el("option", { value: q }, name);
+  select.replaceChildren(el("option", { value: "" }, "Recherches…"),
+    el("optgroup", { label: "SESI" }, ...PRESETS.map(option)),
+    ...data.searches.length ? [el("optgroup", { label: "Mes recherches" }, ...data.searches.map(s => option([s.name, s.query])))] : []);
+}
+
+/** Offres qui passent les filtres, sauf celui de la facette `except` (pour compter ses valeurs). */
+function passes(o: Offer, except = ""): boolean {
+  // « Junior » ne cache jamais une offre qu'on suit déjà.
+  if (juniorOnly && o.status === "a-voir" && !match(o).junior) return false;
+  if (o.status === "masque" && !chosen.get("status")!.has(STATUS_LABEL.masque)) return false;
+  return FACETS.every(([id, , values]) => {
+    const set = chosen.get(id)!;
+    return id === except || !set.size || values(o).some(v => set.has(v));
+  });
+}
+
+function renderFacets(found: Offer[]): void {
+  const junior = el("input", { type: "checkbox" });
+  junior.checked = juniorOnly;
+  junior.onchange = () => { juniorOnly = junior.checked; render(); };
+  const panel = $("#panel");
+  const top = panel.scrollTop;
+  panel.replaceChildren(el("section", {}, el("label", { class: "check", title: "Cache les intitulés senior et les annonces qui demandent 3 ans ou plus" }, junior, "Accessible junior")));
+  for (const [id, label, values] of FACETS) {
+    const set = chosen.get(id)!;
+    const counts = new Map<string, number>([...set].map(v => [v, 0]));
+    for (const o of found) {
+      // « Masqué » reste comptée : c'est le seul chemin pour revoir une offre masquée.
+      if (!passes(o, id) && !(id === "status" && o.status === "masque")) continue;
+      for (const v of values(o)) counts.set(v, (counts.get(v) ?? 0) + 1);
+    }
+    if (!counts.size) continue;
+    const section = el("details", { class: "facet-group" }, el("summary", {}, label, ...set.size ? [el("em", {}, ` ${set.size}`)] : []));
+    section.open = opened.has(id) || set.size > 0;
+    section.ontoggle = () => { if (section.open) opened.add(id); else if (!set.size) opened.delete(id); };
+    for (const [v, n] of [...counts].sort((a, b) => b[1] - a[1]).slice(0, id === "company" ? 12 : 20)) {
+      const b = button("", () => { if (!set.delete(v)) set.add(v); render(); }, { class: "facet", "aria-pressed": String(set.has(v)) });
+      b.append(el("span", {}, v), el("small", {}, String(n)));
+      section.append(b);
+    }
+    panel.append(section);
+  }
+  panel.scrollTop = top;
+}
+
+/** Filtres choisis, retirables un par un, au-dessus des résultats. */
+function renderActive(): void {
+  const bar = $("#active");
+  const chips: HTMLElement[] = [];
+  for (const [id, label] of FACETS) {
+    for (const v of chosen.get(id)!) {
+      chips.push(button(`${label} : ${v}  ✕`, () => { chosen.get(id)!.delete(v); render(); }, { class: "tag-btn", title: "Retirer ce filtre" }));
+    }
+  }
+  if (chips.length) chips.push(button("Tout effacer", () => { for (const s of chosen.values()) s.clear(); render(); }, { class: "tag-btn clear" }));
+  bar.replaceChildren(...chips);
+}
+
+const grade = (score: number) => score >= 65 ? "good" : score >= 40 ? "fair" : "low";
+
+function renderResults(): void {
+  const list = $("#results");
+  list.replaceChildren(...shown.slice(0, 300).map(o => {
+    const m = match(o);
+    const flags = [isNew(o) ? "nouveau" : "", toFollowUp(o) ? "à relancer" : "", o.status === "a-voir" ? "" : STATUS_LABEL[o.status], o.description ? "" : "texte absent"].filter(Boolean);
+    const li = el("li", { class: `card st-${o.status}${o.id === selected ? " sel" : ""}` },
+      el("span", { class: `score ${grade(m.score)}`, title: "Adéquation à mon profil, sur 100" }, String(m.score)),
+      el("div", { class: "what" },
+        el("b", {}, o.title || "(sans titre)"),
+        el("span", {}, el("span", { class: `tag ${contractOf(o) === "Stage" ? "stage" : ""}` }, contractOf(o)), " ", [o.company, o.location, o.date].filter(Boolean).join(" · ")),
+        el("small", {}, m.have.slice(0, 5).map(s => s.label).join(" · ")),
+        ...flags.length ? [el("em", {}, flags.join(" · "))] : []));
+    li.onclick = () => select(o.id);
+    return li;
+  }));
+  if (!shown.length) {
+    list.append(el("li", { class: "empty" }, data.offers.length
+      ? "Aucune offre ne correspond. Retire un filtre ou décoche « Accessible junior »."
+      : "Liste vide : « ↻ Actualiser » récupère les annonces."));
+  }
+}
+
+/** Texte de l'annonce, avec les mots cherchés et les compétences surlignés. Uniquement des nœuds texte. */
+function adText(o: Offer): HTMLElement {
+  const box = el("div", { class: "ad" });
+  let at = 0;
+  const m = match(o);
+  for (const [from, to] of highlights(o.description, query(), m.have.concat(m.missing).map(s => s.re))) {
+    box.append(o.description.slice(at, from), el("mark", {}, o.description.slice(from, to)));
+    at = to;
+  }
+  box.append(o.description.slice(at));
+  return box;
+}
+
+type Editable = "title" | "company" | "location" | "date" | "type" | "url" | "description" | "notes";
+
+function field(o: Offer, key: Editable, label: string): HTMLElement {
+  const long = key === "description" || key === "notes";
+  const input = long ? el("textarea", { rows: key === "notes" ? "3" : "8" }) : el("input", { type: key === "date" ? "date" : "text" });
+  input.value = o[key];
+  input.onchange = () => {
+    o[key] = key === "url" ? safeUrl(input.value.trim()) : input.value;
+    commit();
+    // Le détail n'est pas reconstruit : le champ où l'on vient de passer garde le curseur.
+    renderList();
+  };
+  return el("label", { class: "field" }, el("span", {}, label), input);
+}
+
+function chips(m: Match, mine: boolean): HTMLElement {
+  const list = mine ? m.have : m.missing;
+  return el("p", { class: "chips" }, ...list.map(s => {
+    const taken = s.ues.filter(u => data.profile.ues.includes(u));
+    const where = mine ? taken.join(", ") || "acquis hors UE" : s.ues.length ? `UE ${s.ues.join(", ")}` : "hors programme";
+    return el("span", { class: mine ? "chip have" : "chip miss" }, s.label, el("small", {}, ` ${where}`));
+  }), ...list.length ? [] : [el("small", {}, mine ? "aucune reconnue" : "rien")]);
+}
+
+function sites(o: Offer | null): HTMLElement {
+  const q = encodeURIComponent(o?.title || "stage systèmes embarqués FPGA");
+  return el("section", {}, el("h3", {}, "Chercher aussi chez"),
+    el("p", { class: "sites" }, ...SITES.map(([name, url]) => el("a", { href: url(q), target: "_blank", rel: "noreferrer" }, name))));
+}
+
+async function copyDraft(o: Offer): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(draftMessage(o, match(o), data.profile));
+    ui.toast("Brouillon copié. Complète les crochets avant de l'envoyer.", { kind: "ok" });
+  } catch {
+    ui.toast("Copie refusée par le navigateur.", { kind: "error" });
+  }
+}
+
+async function removeOffer(o: Offer): Promise<void> {
+  const r = await ui.choose({ title: "Supprimer l'offre", message: `${o.title}\n\nSes notes sont perdues. « Masquer » la cache sans la supprimer.`, buttons: [{ id: "cancel", label: "Annuler" }, { id: "ok", label: "Supprimer", danger: true }] });
+  if (r !== "ok") return;
+  data.offers = data.offers.filter(x => x !== o);
+  selected = null;
+  commit();
+  render();
+}
+
+function renderDetail(): void {
+  const o = current();
+  const props = $("#props");
+  if (!o) {
+    props.replaceChildren(el("section", {}, el("p", { class: "hint" }, "Choisis une offre pour lire l'annonce. La note sur 100 compare ses compétences à tes UE (« Mon profil SESI »).")), sites(null));
+    return;
+  }
+  const m = match(o);
+  const status = el("select", { "aria-label": "Suivi" }, ...STATUSES.map(s => el("option", { value: s }, STATUS_LABEL[s])));
+  status.value = o.status;
+  status.onchange = () => setStatus(o, status.value as Status);
+  const actions = el("p", { class: "actions" });
+  if (o.url) actions.append(el("a", { class: "open", id: "open", href: o.url, target: "_blank", rel: "noreferrer" }, "Voir sur le site ↗"));
+  actions.append(status, button("Copier un message", () => void copyDraft(o)));
+  const facts = [contractOf(o), m.years === null ? "" : `${m.years} an(s) d'expérience demandés`, m.junior ? "" : "plutôt senior", o.date && `publiée le ${o.date}`, o.appliedOn && `postulé le ${o.appliedOn}`, o.source].filter(Boolean);
+  const edit = el("details", {}, el("summary", {}, "Modifier l'offre"),
+    field(o, "title", "Titre"), field(o, "company", "Entreprise"), field(o, "location", "Lieu (avec département)"), field(o, "type", "Contrat annoncé"),
+    field(o, "date", "Publiée le"), field(o, "url", "Lien"), field(o, "description", "Texte de l'annonce"), button("Supprimer l'offre", () => void removeOffer(o)));
+  props.replaceChildren(
+    el("section", {}, el("h2", {}, o.title), el("p", {}, [o.company, o.location].filter(Boolean).join(" · ")), el("p", { class: "hint" }, facts.join(" · ")), actions),
+    el("section", {}, el("h3", {}, `Adéquation ${m.score} / 100${m.tracks.length ? ` · profil ${m.tracks.join(", ")}` : ""}`),
+      el("p", { class: "hint" }, "Demandé, et tu l'as"), chips(m, true), el("p", { class: "hint" }, "Demandé, pas encore dans ton profil"), chips(m, false)),
+    el("section", {}, el("h3", {}, "Annonce"), o.description ? adText(o)
+      : el("p", { class: "hint" }, "Texte non récupéré pour cette offre. Ouvre-la sur le site, puis colle son texte dans « Modifier l'offre » pour la lire et la noter ici.")),
+    el("section", {}, field(o, "notes", "Mes notes"), edit),
+    sites(o));
+}
+
+/** Filtres, résultats et compteur. */
+function renderList(): void {
+  const hits = index.search(query());
+  shown = sortHits(hits.filter(h => passes(h.offer)), sort, o => match(o).score).map(h => h.offer);
+  renderFacets(hits.map(h => h.offer));
+  renderActive();
+  renderResults();
+  $("#st-count").textContent = `${shown.length} offre(s) sur ${data.offers.length}`;
+}
+
+function render(): void {
+  if (selected && !data.offers.some(o => o.id === selected)) selected = null;
+  renderList();
+  renderDetail();
+}
+
+function select(id: string): void {
+  selected = id;
+  renderResults();
+  renderDetail();
+  $("#props").scrollTop = 0;
+  document.querySelector(".card.sel")?.scrollIntoView({ block: "nearest" });
+}
+
+function search(q: string): void {
+  $<HTMLInputElement>("#q").value = q;
+  selected = null;
+  render();
+  if (shown[0]) select(shown[0].id);
+}
+
+function addOffer(): void {
+  const o: Offer = { id: `manuel-${Date.now()}`, title: "Nouvelle offre", company: "", location: "", date: "", type: "", url: "", source: "ajout manuel", description: "", status: "interesse", notes: "", addedAt: today(), appliedOn: "" };
+  data.offers.push(o);
+  for (const set of chosen.values()) set.clear();
+  commit();
+  search("");
+  select(o.id);
+  document.querySelector<HTMLDetailsElement>("#props details")!.open = true;
+  const title = document.querySelector<HTMLInputElement>("#props details input");
+  title?.focus();
+  title?.select();
+}
+
+/** Fenêtre « Coller une annonce » : le texte d'une page entière devient une offre, notée comme les autres. */
+function pasteAd(): void {
+  const back = el("div", { class: "sheet-back" });
+  const box = el("div", { class: "profile paste", role: "dialog", "aria-modal": "true", "aria-label": "Coller une annonce" });
+  back.append(box);
+  const area = el("textarea", { rows: "16", placeholder: "Sélectionne toute la page de l'annonce (Ctrl+A), copie (Ctrl+C), colle ici (Ctrl+V).", spellcheck: "false" });
+  const close = () => back.remove();
+  const add = (): void => {
+    if (!area.value.trim()) { close(); return; }
+    const o = parsePasted(area.value);
+    const known = data.offers.find(x => x.title === o.title && x.company === o.company);
+    if (!known) { data.offers.push(o); for (const set of chosen.values()) set.clear(); commit(); }
+    close();
+    search("");
+    select((known ?? o).id);
+    if (!known && !o.company) {
+      document.querySelector<HTMLDetailsElement>("#props details")!.open = true;
+      ui.toast("Offre ajoutée. Vérifie l'entreprise et le lieu.", { kind: "ok" });
+    } else ui.toast(known ? "Cette offre était déjà dans la liste." : "Offre ajoutée.", { kind: "ok" });
+  };
+  box.append(el("h2", {}, "Coller une annonce"),
+    el("p", { class: "hint" }, "Le titre, le lieu, le contrat, le lien et le texte sont reconnus automatiquement ; tu corriges ensuite si besoin."),
+    area, el("p", { class: "actions" }, button("Ajouter à ma liste", add, { class: "p" }), button("Annuler", close)));
+  back.onkeydown = e => { if (e.key === "Escape") close(); e.stopPropagation(); };
+  document.body.append(back);
+  area.focus();
+}
+
+async function importFile(): Promise<void> {
+  const file = await openDialog({ defaultPath: doc.dir, filters: [{ name: "Offres (JSON)", extensions: ["json"] }] });
+  if (!file) return;
+  try {
+    const r = merge(data.offers, parseOffers(await fs.readText(file)).map(o => ({ ...o, addedAt: today() })));
+    data.offers = r.offers;
+    commit();
+    render();
+    ui.toast(`${r.added} offre(s) ajoutée(s).`, { kind: "ok" });
+  } catch (e) {
+    ui.toast(`Import impossible : ${(e as Error).message ?? e}`, { kind: "error" });
+  }
+}
+
+async function refresh(): Promise<void> {
+  if (refreshing) return;
+  refreshing = true;
+  const b = $<HTMLButtonElement>("#refresh");
+  b.disabled = true;
+  try {
+    const found = await fetchOffers(url => fetch(url), new Set(data.offers.map(o => o.id)), m => { $("#st-info").textContent = m; });
+    // Fusion à la fin : ce qui a été modifié pendant le chargement est gardé.
+    const r = merge(data.offers, found.offers.map(o => ({ ...o, addedAt: today() })));
+    data.offers = r.offers;
+    commit();
+    renderList();
+    ui.toast(`${r.added} nouvelle(s) offre(s).${found.errors.length ? `\n${found.errors.join("\n")}` : ""}`, { kind: found.errors.length ? "warn" : "ok" });
+  } catch (e) {
+    ui.toast(`Actualisation impossible : ${(e as Error).message}`, { kind: "error" });
+  } finally {
+    refreshing = false;
+    b.disabled = false;
+    $("#st-info").textContent = "";
+  }
+}
+
+/** Panneau « Mon profil SESI » : UE suivies, compétences en plus, régions et contrats cherchés. */
+function editProfile(): void {
+  const draft: Profile = structuredClone(data.profile);
+  const back = el("div", { class: "sheet-back" });
+  const box = el("div", { class: "profile", role: "dialog", "aria-modal": "true", "aria-label": "Mon profil SESI" });
+  back.append(box);
+  const toggles = (title: string, items: [value: string, label: string][], list: string[]) =>
+    el("fieldset", {}, el("legend", {}, title), ...items.map(([value, label]) => {
+      const c = el("input", { type: "checkbox" });
+      c.checked = list.includes(value);
+      c.onchange = () => { const i = list.indexOf(value); if (c.checked && i < 0) list.push(value); else if (!c.checked && i >= 0) list.splice(i, 1); };
+      return el("label", { class: "check" }, c, label);
+    }));
+  const close = () => back.remove();
+  const focus = el("select", { "aria-label": "Cœur de cible" }, ...(Object.keys(FOCUS_LABEL) as Focus[]).map(f => el("option", { value: f }, FOCUS_LABEL[f])));
+  focus.value = draft.focus;
+  focus.onchange = () => { draft.focus = focus.value as Focus; };
+  const paint = (): void => box.replaceChildren(
+    el("h2", {}, "Mon profil SESI"),
+    el("p", { class: "actions" }, el("span", { class: "hint" }, "Cocher les UE d'un profil :"),
+      ...(Object.keys(TRACKS) as Track[]).map(t => button(TRACKS[t], () => { draft.ues = [...new Set([...draft.ues, ...uesOfTrack(t)])]; paint(); })),
+      button("Tout décocher", () => { draft.ues = []; paint(); })),
+    el("p", { class: "actions" }, el("span", { class: "hint" }, "Je cherche d'abord :"), focus),
+    el("div", { class: "cols" }, ...(["S1", "S2", "S3"] as const).map(s =>
+      toggles(s === "S3" ? "M2 · S3" : `M1 · ${s}`, UES.filter(u => u.semester === s).map(u => [u.code, `${u.code} — ${u.name}`]), draft.ues))),
+    toggles("Compétences acquises ailleurs (projets, licence, stages)", SKILLS.map(s => [s.label, s.label]), draft.skills),
+    el("div", { class: "cols" },
+      toggles("Régions préférées (aucune cochée : mobile partout)", REGION_NAMES.map(r => [r, r]), draft.regions),
+      toggles("Contrats cherchés", ["Stage", "CDI", "CDD / intérim", "Alternance"].map(c => [c, c]), draft.contracts)),
+    el("p", { class: "actions" }, button("Enregistrer", () => { data.profile = draft; commit(); render(); close(); }, { class: "p" }), button("Annuler", close)));
+  paint();
+  back.onkeydown = e => { if (e.key === "Escape") close(); e.stopPropagation(); };
+  document.body.append(back);
+  box.querySelector<HTMLElement>("button")?.focus();
+}
+
+async function saveSearch(): Promise<void> {
+  const q = query().trim();
+  if (!q) { ui.toast("Tape d'abord une recherche."); return; }
+  const name = (await ui.ask({ title: "Enregistrer la recherche", value: q }))?.trim();
+  if (!name) return;
+  data.searches = [...data.searches.filter(s => s.name !== name), { name, query: q }];
+  commit();
+  renderPresets();
+}
+
+function keys(e: KeyboardEvent): void {
+  if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector(".sheet-back, .fx-back")) return;
+  const target = e.target as HTMLElement;
+  const inSearch = target.id === "q";
+  const typing = /INPUT|TEXTAREA|SELECT/.test(target.tagName);
+  if (e.key === "/" && !typing) { e.preventDefault(); $("#q").focus(); return; }
+  if (!inSearch && typing) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const i = shown.findIndex(o => o.id === selected) + (e.key === "ArrowDown" ? 1 : -1);
+    const next = shown[Math.max(0, Math.min(shown.length - 1, i))];
+    if (next) select(next.id);
+  } else if (e.key === "Enter" && target.tagName !== "BUTTON" && target.tagName !== "A") document.querySelector<HTMLAnchorElement>("#open")?.click();
+  else if (e.key === "Escape" && inSearch) target.blur();
+  else if (!inSearch) {
+    const o = current();
+    const status = ({ i: "interesse", p: "postule", x: "masque" } as const)[e.key as "i" | "p" | "x"];
+    if (o && status) { e.preventDefault(); setStatus(o, status); }
+  }
+}
+
+function load(text: string): void {
+  data = parseFile(text);
+  analyse();
+}
+
+async function main(): Promise<void> {
+  const session = await openDocument({
+    tool: "elastic-search", toolName: "Elastic Search", suffix: ".jobs.json", label: "Offres d'emploi",
+    create: async () => ({ text: writeFile(parseFile("")), name: "offres" })
+  });
+  if (!session) return;
+  doc = session;
+  // Fichier illisible : on s'arrête avant toute écriture, pour ne pas l'écraser.
+  try { load(doc.text); }
+  catch (e) { await ui.alertBox("Fichier illisible", (e as Error).message); return; }
+  buildShell();
+  renderPresets();
+  doc.onReload(text => {
+    try { load(text); renderPresets(); render(); }
+    catch (e) { ui.toast(`Fichier modifié mais illisible : ${(e as Error).message}`, { kind: "error" }); }
+  });
+  $("#q").oninput = () => { selected = null; render(); };
+  const presets = $<HTMLSelectElement>("#presets");
+  presets.onchange = () => { search(presets.value); presets.value = ""; presets.blur(); };
+  $<HTMLSelectElement>("#sort").onchange = e => { sort = (e.target as HTMLSelectElement).value as Sort; render(); };
+  $("#save-search").onclick = () => void saveSearch();
+  $("#refresh").onclick = () => void refresh();
+  $("#profile").onclick = editProfile;
+  $("#add").onclick = addOffer;
+  $("#paste").onclick = pasteAd;
+  $("#import").onclick = () => void importFile();
+  addEventListener("keydown", keys);
+  render();
+  if (shown[0]) select(shown[0].id);
+}
+
+void main();

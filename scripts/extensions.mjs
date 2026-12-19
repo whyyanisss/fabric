@@ -1,5 +1,5 @@
 // Extensions VS Code hébergées par Fabric : `extensions/<id>/package.json`, paquets dans `extensions/<id>/releases/`.
-//   node scripts/extensions.mjs           construit les deux .vsix
+//   node scripts/extensions.mjs           construit tous les .vsix
 //   node scripts/extensions.mjs venturi   un seul
 // SPEC partage son code (tools/spec/src) avec l'outil de bureau ; seul l'hôte VS Code vit dans extensions/spec/host.
 import * as esbuild from "esbuild";
@@ -35,7 +35,7 @@ async function buildSpec(dir) {
 }
 
 const wanted = process.argv.slice(2);
-for (const id of wanted.length ? wanted : ["spec", "venturi"]) {
+for (const id of wanted.length ? wanted : ["spec", "venturi", "file-marks"]) {
   const dir = join(root, "extensions", id);
   const { version } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
   if (id === "spec") await buildSpec(dir);

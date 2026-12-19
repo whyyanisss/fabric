@@ -31,6 +31,30 @@ export interface PdfOptions {
   rasterizeSvg?: (svg: string, wMm: number, hMm: number) => Promise<Uint8Array>;
 }
 
+/** Met bout à bout des PDF (le cahier d'un dossier) : pages dans l'ordre, un signet par document si `titles` est donné. */
+export async function mergePdfs(parts: Uint8Array[], titles: string[] = []): Promise<Uint8Array> {
+  const out = await PDFDocument.create();
+  const marks: { title: string; page: PDFRef }[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const src = await PDFDocument.load(parts[i]!);
+    const pages = await out.copyPages(src, src.getPageIndices());
+    pages.forEach(p => out.addPage(p));
+    if (titles[i] && pages[0]) marks.push({ title: titles[i]!, page: out.getPages().find(p => p === pages[0])!.ref });
+  }
+  if (marks.length) {
+    const ctx = out.context, root = ctx.nextRef(), refs = marks.map(() => ctx.nextRef());
+    marks.forEach((m, i) => ctx.assign(refs[i]!, ctx.obj({
+      Title: PDFHexString.fromText(m.title), Parent: root,
+      Dest: [m.page, PDFName.of("Fit")],
+      ...(i > 0 ? { Prev: refs[i - 1]! } : {}), ...(i < marks.length - 1 ? { Next: refs[i + 1]! } : {})
+    })));
+    ctx.assign(root, ctx.obj({ Type: "Outlines", First: refs[0]!, Last: refs[refs.length - 1]!, Count: marks.length }));
+    out.catalog.set(PDFName.of("Outlines"), root);
+  }
+  out.setProducer("SPEC (pdf-lib)");
+  return out.save();
+}
+
 export async function exportPdf(doc: SpecDocument, fontBytes: Record<FontKey, Uint8Array>, opts: PdfOptions = {}): Promise<Uint8Array> {
   const metrics = {} as FontSet;
   for (const k of FONT_KEYS) metrics[k] = fontkitMetrics(fontkit.create(fontBytes[k]) as never);

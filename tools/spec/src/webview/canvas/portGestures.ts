@@ -1,6 +1,7 @@
 import { blockProps, portRange } from "../../core/blocks/blocks.ts";
 import { alignTargets } from "../../core/blocks/align.ts";
 import type { Id } from "../../core/model/types.ts";
+import { flowPartAt } from "../../core/docs/docfields.ts";
 import type { Gesture } from "./gesture.ts";
 import type { Interaction } from "./interact.ts";
 import type { Attach } from "./wires.ts";
@@ -19,6 +20,15 @@ export function portMoveDown(ix: Interaction, port: Attach, pageId: Id): boolean
   if (!o || o.type !== "block" || o.locked || o.rot || !end.port) return false;
   ix.g = { kind: "portmove", pageId, id: o.id, port: end.port, v: null, side: null };
   ix.select([o.id]);
+  return true;
+}
+
+/** Clic sur la suite d'un texte de cours (page de suite) : le texte d'origine est sélectionné (case « Suite sur les pages suivantes »…). */
+export function flowDown(ix: Interaction, hit: { pageId: Id; x: number; y: number }): boolean {
+  const doc = ix.ctx.doc(), fonts = ix.ctx.fonts(), part = doc && fonts ? flowPartAt(doc, hit.pageId, hit.x, hit.y, fonts) : null;
+  if (!part) return false;
+  ix.select([part.src.id]);
+  ix.g = null;
   return true;
 }
 

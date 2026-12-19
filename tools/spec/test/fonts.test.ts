@@ -52,12 +52,15 @@ test("document : polices choisies validées et conservées ; PDF avec une famill
   if (back.status === "ok") assert.equal(docFamilies(back.doc).sans, "Arial");
   (doc.meta as unknown as Record<string, unknown>).fonts = { sans: 3 };
   assert.ok(validateDocument(doc).some(e => e.includes("meta.fonts.sans")));
-  // Famille « mono » remplacée par les fichiers sans (convertis du WOFF) : le PDF s'écrit et embarque la police.
-  doc.meta.fonts = { mono: "IBM Plex Sans" };
-  const bytes = { ...readFontBytes("media/fonts"), ...familyBytes(scanFonts(["media/fonts"]).get("ibm plex sans"), "mono")! };
+  // Famille « sans » remplacée par d'autres fichiers (convertis du WOFF) : le PDF s'écrit et embarque la police.
+  const index = scanFonts(["media/fonts"]);
+  doc.meta.fonts = { sans: "IBM Plex Mono" };
+  const bytes = { ...readFontBytes("media/fonts"), ...familyBytes(index.get("ibm plex mono"), "sans")! };
   const pdf = await exportPdf(doc, bytes);
   assert.equal(new TextDecoder().decode(pdf.slice(0, 5)), "%PDF-");
-  assert.ok(metricsFromBytes(bytes)["mono-regular"].advance("iiii") < metricsFromBytes(readFontBytes("media/fonts"))["mono-regular"].advance("iiii"), "chasse variable : « iiii » plus étroit");
+  assert.ok(metricsFromBytes(bytes)["sans-regular"].advance("iiii") > metricsFromBytes(readFontBytes("media/fonts"))["sans-regular"].advance("iiii"), "chasse fixe : « iiii » plus large");
+  // Une police à chasse variable est refusée pour le code : les colonnes ne s'aligneraient plus.
+  assert.equal(familyBytes(index.get("ibm plex sans"), "mono"), null);
 });
 
 test("polices envoyées à la webview : chaque fichier une seule fois", async () => {

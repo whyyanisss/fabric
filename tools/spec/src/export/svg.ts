@@ -88,6 +88,14 @@ export function selectionSvg(doc: SpecDocument, ids: Id[], fonts: FontSet, opts:
   const page = doc.pages.find(p => ids.some(id => p.order.includes(id)));
   if (!page) return null;
   const set = new Set(ids);
+  // Un fil dont les deux bouts sont choisis fait partie de la sélection, même sans avoir été cliqué.
+  const endId = (e: unknown) => (typeof e === "string" ? e : (e as { obj?: Id } | undefined)?.obj);
+  for (const id of page.order) {
+    const o = doc.objects[id];
+    if (o?.type !== "connector" && o?.type !== "transition") continue;
+    const from = endId(o.props.from), to = endId(o.props.to);
+    if (from && to && set.has(from) && set.has(to)) set.add(id);
+  }
   const objs = page.order.filter(id => set.has(id)).map(id => doc.objects[id]!).filter(Boolean);
   const items = objs.map(o => objectItem(o, fonts)).filter((x): x is SceneItem => !!x);
   if (!items.length) return null;

@@ -90,6 +90,7 @@
 .pipeline .why{left:234px;width:200px;min-width:200px;max-width:200px;overflow:hidden;text-overflow:ellipsis;color:var(--mut);font-size:10.5px;border-right:1px solid var(--line2)}
 .pipeline tr.flushed th{color:#55555C;text-decoration:line-through}
 .pipeline tr.flushed th.why{text-decoration:none;color:#E5786D}
+.pipeline tr.bubble th.asm,.pipeline tr.bubble td{color:var(--mut);opacity:.55}
 .pipeline td.s-ifc{background:#26334F}
 .pipeline td.s-dec{background:#43361C}
 .pipeline td.s-exe{background:#1F3B2A}

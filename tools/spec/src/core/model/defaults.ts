@@ -17,7 +17,10 @@ const KEEP: Record<string, string[]> = {
   transition: ["heads"],
   code: ["language", "lineNumbers", "size"],
   timing: ["cycleW", "grid", "numbers"],
-  block: ["variant", "compact", "hidePortNames"],
+  filetree: ["theme", "guides", "row"],
+  asmpipe: ["depth", "ways", "dependencies", "arrows", "stats", "cell"],
+  block: ["variant", "hidePortNames"],
+  analog: [],
   state: [],
   text: [],
   math: []
@@ -25,6 +28,7 @@ const KEEP: Record<string, string[]> = {
 
 /** Genre d'un objet pour les styles par défaut (une forme : son type, rectangle, ellipse…), ou null. */
 export function defaultKey(o: SpecObject): string | null {
+  if (o.type === "block" && (o.props as { symbol?: unknown }).symbol) return "analog"; // composants de schéma : leur propre style
   if (o.type === "shape") return `shape:${String((o.props as { shape?: string }).shape ?? "rect")}`;
   if (o.type === "connector") return (o.props as { from?: { angle?: unknown } }).from && "angle" in ((o.props as { from: object }).from) ? "transition" : "connector";
   return o.type in KEEP ? o.type : null;
@@ -32,7 +36,7 @@ export function defaultKey(o: SpecObject): string | null {
 
 /** Libellé du genre (messages). */
 export function defaultLabel(key: string): string {
-  const L: Record<string, string> = { table: "tableaux", bitfield: "barres de bits", connector: "connexions", transition: "transitions", code: "blocs de code", timing: "chronogrammes", block: "blocs", state: "états", text: "zones de texte", math: "formules" };
+  const L: Record<string, string> = { table: "tableaux", bitfield: "barres de bits", connector: "connexions", transition: "transitions", code: "blocs de code", timing: "chronogrammes", asmpipe: "pipelines assembleur", filetree: "arborescences", block: "blocs", analog: "composants analogiques", state: "états", text: "zones de texte", math: "formules" };
   return key.startsWith("shape:") ? "formes de ce type" : L[key] ?? key;
 }
 

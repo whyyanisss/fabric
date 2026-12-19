@@ -1,5 +1,6 @@
 import { createDocument, parseDocument, serializeDocument, type SpecDocument } from "../../core/model/index.ts";
 import { Tracker, type Patch } from "../../core/model/history.ts";
+import { repairDocument, type Repair } from "../../core/model/repair.ts";
 import type { WebviewMessage } from "../../shared/protocol.ts";
 
 export type SyncState =
@@ -206,6 +207,25 @@ export class DocSync {
     this.tracker = this.doc ? new Tracker(this.doc) : null;
     this.undos = [];
     this.redos = [];
+  }
+
+  /** Ce que « Réparer » changerait au document verrouillé ; null : rien à proposer. */
+  proposedRepair(): Repair | null {
+    return this.state.kind === "locked" && this.state.reason === "invalid" && this.lastText !== null ? repairDocument(this.lastText) : null;
+  }
+
+  /** Applique la réparation : le document redevient modifiable et le fichier est réécrit. */
+  repair(): boolean {
+    const r = this.proposedRepair();
+    if (!r) return false;
+    this.doc = r.doc;
+    this.state = { kind: "ready", migratedFrom: null };
+    this.normalizer?.(r.doc);
+    this.saved = null;
+    this.resetHistory();
+    this.write();
+    this.onChange();
+    return true;
   }
 
   private lock(reason: "invalid-json" | "invalid" | "newer", detail: string): void {

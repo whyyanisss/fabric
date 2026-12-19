@@ -1,5 +1,6 @@
 import { Schema, type DOMOutputSpec } from "prosemirror-model";
-import { INLINE_CODE_COLOR } from "../../core/text/styles.ts";
+import { INLINE_CODE_COLOR, PT_MM } from "../../core/text/styles.ts";
+import { INLINE_MATH_PT, type RtMathRender } from "../../core/text/richtext.ts";
 
 /**
  * Schéma ProseMirror du texte riche SPEC. Ses noms et attributs produisent EXACTEMENT le JSON décrit dans
@@ -10,9 +11,38 @@ const alignAttr = { align: { default: null as string | null } };
 const alignStyle = (a: string | null) => (a ? { style: `text-align:${a}` } : {});
 const alignFrom = (el: HTMLElement) => ({ align: ["left", "center", "right", "justify"].includes(el.style.textAlign) ? el.style.textAlign : null });
 
+/**
+ * Formule en ligne : une boîte de largeur la formule mais de hauteur NULLE, ligne de base sur celle du texte, qui porte
+ * le tracé en position absolue. Elle n'agrandit donc jamais sa ligne (comme le moteur, dont les lignes ont une hauteur
+ * fixe). Dimensions en em : elles suivent le corps du bloc (titre, paragraphe), comme l'échelle du moteur.
+ */
+function mathDom(tex: string, r: RtMathRender | null): Node {
+  const em = (mm: number) => `${+(mm / (INLINE_MATH_PT * PT_MM)).toFixed(4)}em`;
+  if (!r) {
+    const code = document.createElement("code");
+    code.textContent = `$${tex}$`;
+    code.dataset.tex = tex;
+    return code;
+  }
+  const span = document.createElement("span");
+  span.className = "math-in";
+  span.contentEditable = "false";
+  span.dataset.tex = tex;
+  span.dataset.render = JSON.stringify(r);
+  span.style.cssText = `display:inline-block;position:relative;width:${em(r.w)};height:0;vertical-align:baseline`;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `0 0 ${r.w} ${r.h}`);
+  svg.style.cssText = `position:absolute;left:0;top:${em(-r.baseline)};width:${em(r.w)};height:${em(r.h)};overflow:visible;fill:currentColor`;
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", r.d);
+  svg.append(path);
+  span.append(svg);
+  return span;
+}
+
 export const schema = new Schema({
   nodes: {
-    doc: { content: "block+" },
+    doc: { content: "(block | embed | callout)+" },
     paragraph: {
       group: "block",
       content: "inline*",
@@ -24,10 +54,11 @@ export const schema = new Schema({
       group: "block",
       content: "inline*",
       defining: true,
-      attrs: { level: { default: 1 }, ...alignAttr },
-      parseDOM: [1, 2, 3].map(level => ({ tag: `h${level}`, getAttrs: (el: HTMLElement) => ({ level, ...alignFrom(el) }) })),
+      attrs: { level: { default: 1 }, folded: { default: null }, ...alignAttr },
+      parseDOM: [1, 2, 3, 4].map(level => ({ tag: `h${level}`, getAttrs: (el: HTMLElement) => ({ level, ...alignFrom(el) }) })),
       toDOM: n => [`h${n.attrs.level as number}`, alignStyle(n.attrs.align as string | null), 0] as DOMOutputSpec
     },
+    rule: { group: "block", parseDOM: [{ tag: "hr" }], toDOM: () => ["hr"] as DOMOutputSpec },
     code_block: {
       group: "block",
       content: "text*",
@@ -55,10 +86,47 @@ export const schema = new Schema({
       // Même règle que le modèle (`validateRichText`) : un élément contient au moins un bloc, quel qu'il soit.
       content: "block+",
       defining: true,
-      parseDOM: [{ tag: "li" }],
-      toDOM: () => ["li", 0] as DOMOutputSpec
+      // `checked` : null = puce ordinaire, false / true = case à cocher décochée / cochée.
+      attrs: { checked: { default: null } },
+      parseDOM: [{ tag: "li", getAttrs: el => { const t = (el as HTMLElement).dataset.task; return { checked: t === "x" ? true : t === "o" ? false : null }; } }],
+      toDOM: n => (n.attrs.checked === null ? ["li", 0] : ["li", { "data-task": n.attrs.checked ? "x" : "o" }, 0]) as DOMOutputSpec
     },
     text: { group: "inline" },
+    // Bloc de cours (définition, théorème, exemple…) : cadre à barre colorée, numéroté par genre (compteurs CSS).
+    callout: {
+      group: "callout",
+      content: "block+",
+      defining: true,
+      attrs: { kind: { default: "definition" }, title: { default: "" } },
+      parseDOM: [{ tag: "div.spec-callout", getAttrs: el => ({ kind: (el as HTMLElement).dataset.kind ?? "definition", title: (el as HTMLElement).dataset.title ?? "" }) }],
+      toDOM: n => ["div", { class: `spec-callout k-${n.attrs.kind as string}`, "data-kind": n.attrs.kind as string, "data-title": n.attrs.title as string, "data-suffix": n.attrs.title ? ` — ${n.attrs.title as string}` : "" }, 0] as DOMOutputSpec
+    },
+    // Repère d'un objet de la page (tableau) ancré dans le texte : une boîte de la hauteur de l'objet, qui réserve sa place.
+    embed: {
+      group: "embed",
+      atom: true,
+      selectable: true,
+      draggable: true,
+      attrs: { ref: { default: "" }, h: { default: 0 }, dx: { default: 0 }, kind: { default: "" } },
+      parseDOM: [{ tag: "div.spec-embed[data-ref]", getAttrs: el => { const d = (el as HTMLElement).dataset; return { ref: d.ref ?? "", h: Number(d.h) || 0, dx: Number(d.dx) || 0, kind: d.kind ?? "" }; } }],
+      toDOM: n => ["div", { class: "spec-embed", "data-ref": n.attrs.ref as string, "data-h": String(n.attrs.h), "data-dx": String(n.attrs.dx), "data-kind": n.attrs.kind as string, style: `--eh:${n.attrs.h as number}mm` }, ["span", `▦ ${(n.attrs.kind as string) || "Objet"} — visible en quittant l'édition (Échap)`]] as DOMOutputSpec
+    },
+    math: {
+      group: "inline",
+      inline: true,
+      atom: true,
+      attrs: { tex: { default: "" }, render: { default: null } },
+      parseDOM: [{
+        tag: "span.math-in[data-tex]",
+        getAttrs: el => {
+          const e = el as HTMLElement;
+          let render: unknown = null;
+          try { render = JSON.parse(e.dataset.render ?? "null"); } catch { /* sans tracé : affichée comme son code */ }
+          return { tex: e.dataset.tex ?? "", render };
+        }
+      }],
+      toDOM: n => mathDom(n.attrs.tex as string, n.attrs.render as RtMathRender | null) as unknown as DOMOutputSpec
+    },
     hard_break: {
       group: "inline",
       inline: true,
@@ -71,6 +139,18 @@ export const schema = new Schema({
     strong: { parseDOM: [{ tag: "strong" }, { tag: "b" }], toDOM: () => ["strong", 0] as DOMOutputSpec },
     em: { parseDOM: [{ tag: "em" }, { tag: "i" }], toDOM: () => ["em", 0] as DOMOutputSpec },
     code: { parseDOM: [{ tag: "code" }], toDOM: () => ["code", 0] as DOMOutputSpec },
+    underline: { parseDOM: [{ tag: "u" }, { style: "text-decoration=underline" }], toDOM: () => ["u", 0] as DOMOutputSpec },
+    strike: { parseDOM: [{ tag: "s" }, { tag: "del" }, { style: "text-decoration=line-through" }], toDOM: () => ["s", 0] as DOMOutputSpec },
+    highlight: { parseDOM: [{ tag: "mark" }], toDOM: () => ["mark", 0] as DOMOutputSpec },
+    // Exposant et indice s'excluent : un texte ne peut pas être les deux.
+    sup: { excludes: "sub sup", parseDOM: [{ tag: "sup" }], toDOM: () => ["sup", 0] as DOMOutputSpec },
+    sub: { excludes: "sub sup", parseDOM: [{ tag: "sub" }], toDOM: () => ["sub", 0] as DOMOutputSpec },
+    link: {
+      attrs: { href: { default: "" } },
+      inclusive: false,
+      parseDOM: [{ tag: "a[href]", getAttrs: el => ({ href: (el as HTMLElement).getAttribute("href") ?? "" }) }],
+      toDOM: m => ["a", { href: m.attrs.href as string }, 0] as DOMOutputSpec
+    },
     color: {
       attrs: { color: { default: INLINE_CODE_COLOR } },
       parseDOM: [{ style: "color", getAttrs: v => (/^#[0-9a-f]{6}$/i.test(v as string) ? { color: v } : false) }],

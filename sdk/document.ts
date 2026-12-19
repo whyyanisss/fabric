@@ -89,7 +89,7 @@ export class DocumentSession {
       await this.updateTitle();
       return true;
     } catch (e) {
-      ui.toast(`Enregistrement impossible — ${(e as Error).message ?? e}`, { kind: "error" });
+      ui.saveFailed(e);
       return false;
     }
   }
@@ -99,7 +99,7 @@ export class DocumentSession {
     const target = await askPath(this.opts, this._file);
     if (!target) return false;
     try { await fs.writeText(target, this._text); }
-    catch (e) { ui.toast(`Enregistrement impossible — ${(e as Error).message ?? e}`, { kind: "error" }); return false; }
+    catch (e) { ui.saveFailed(e); return false; }
     this._file = target;
     this.saved = this._text;
     addRecent(target, this.opts.tool);
@@ -110,7 +110,7 @@ export class DocumentSession {
 
   /** Nouveau document, dans une autre fenêtre du même outil. */
   async openNew(): Promise<void> {
-    await this.openSame({ action: "new" });
+    await this.openSame({ action: "new", dir: this.dir });
   }
 
   /** Choisit un fichier et l'ouvre dans une autre fenêtre du même outil. */
@@ -120,7 +120,7 @@ export class DocumentSession {
     if (file) await this.openSame({ file });
   }
 
-  private async openSame(p: { file?: string; action?: string }): Promise<void> {
+  private async openSame(p: { file?: string; action?: string; dir?: string }): Promise<void> {
     const t = (await listTools()).find(x => x.id === this.opts.tool);
     if (t) await openTool(t, p);
   }
@@ -166,7 +166,7 @@ export async function openDocument(o: DocumentOptions): Promise<DocumentSession 
   if (!file) {
     const created = await o.create(q.get("template") ?? "");
     if (!created) { await win.close(); return null; }
-    const target = await newPath(o.tool, q.get("name") ?? created.name, o.suffix);
+    const target = await newPath(o.tool, q.get("name") ?? created.name, o.suffix, q.get("dir"));
     await fs.writeText(target, created.text);
     file = target;
     history.replaceState(null, "", `?file=${encodeURIComponent(file)}`);

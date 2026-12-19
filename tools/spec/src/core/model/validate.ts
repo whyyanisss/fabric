@@ -1,5 +1,8 @@
 import { validateTiming } from "../timing/timing.ts";
+import { validateAsmPipe } from "../asmpipe/asmpipe.ts";
+import { validateFileTree } from "../filetree/filetree.ts";
 import { validateBitfield } from "../bitfield/bitfield.ts";
+import { validatePlot } from "../plot/plot.ts";
 import { validateImage } from "../images/image.ts";
 import { CURRENT_VERSION, FORMAT, type SpecDocument } from "./types.ts";
 import { validateRichText } from "../text/richtext.ts";
@@ -210,8 +213,11 @@ class Checker {
       if (o.type === "toc" && props) this.errors.push(...validateToc({ props }, path));
       if (o.type === "code" && props) this.errors.push(...validateCode({ props }, path));
       if (o.type === "timing" && props) this.errors.push(...validateTiming({ props }, path));
+      if (o.type === "asmpipe" && props) this.errors.push(...validateAsmPipe({ props }, path));
+      if (o.type === "filetree" && props) this.errors.push(...validateFileTree({ props }, path));
       if (o.type === "bitfield" && props) this.errors.push(...validateBitfield({ props }, path));
       if (o.type === "image" && props) this.errors.push(...validateImage({ props }, path, assets ?? null));
+      if (o.type === "plot" && props) this.errors.push(...validatePlot({ props }, path));
       if (o.type === "math" && props) this.errors.push(...validateMath({ props }, path));
       if (o.type === "instance" && props) this.errors.push(...validateInstance({ props }, path, components ?? {}));
       if (o.type === "block" && props && props.component !== undefined && (typeof props.component !== "string" || !components || !(props.component in components))) this.err(`${path}.props.component`, "composant absent de « components »");

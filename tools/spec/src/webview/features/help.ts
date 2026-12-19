@@ -25,9 +25,9 @@ export function syncAutoButton(el: HTMLElement | null = document.getElementById(
 /* ---------- Aide-mémoire ---------- */
 
 const SHEET: [string, [string, string][]][] = [
-  ["Créer", [["V", "Sélection"], ["T", "Texte"], ["R O L A N", "Rectangle, ellipse, trait, flèche, note"], ["B", "Blocs"], ["C", "Connexion (fil)"], ["S", "État (Maj : final)"], ["G", "Tableau"], ["K", "Code"], ["M", "Formule"], ["W", "Chronogramme"], ["F", "Champs de bits"]]],
+  ["Créer", [["V", "Sélection"], ["T", "Texte"], ["R O L D N", "Rectangle, ellipse, trait, flèche, note"], ["A", "Ajouter un bloc sous la souris (recherche)"], ["R sur un composant", "Le tourner de 90°"], ["X sur un composant", "Inverser ses bornes"], ["B", "Blocs"], ["C", "Connexion (fil)"], ["S", "État (Maj : final)"], ["G", "Tableau"], ["K", "Code"], ["M", "Formule"], ["W", "Chronogramme"], ["F", "Champs de bits"]]],
   ["Sélection", [["Clic, Maj+clic", "Choisir, ajouter"], ["Glisser sur la page", "Sélection par zone"], ["Ctrl+A", "Tout sélectionner"], ["Tab", "Objet suivant"], ["Flèches (Maj)", "Déplacer de 1 mm (10 mm)"], ["Alt+glisser", "Copier en déplaçant"]]],
-  ["Éditer sur le dessin", [["Double-clic ou Entrée", "Éditer le texte principal (texte, étiquette, cellule, code, nom de bloc, case)"], ["Double-clic sur un port", "Le renommer (Tab : port suivant)"], ["« + » sur un côté de bloc", "Ajouter un port"], ["Alt+glisser un port", "Le déplacer, ou le changer de côté"], ["Glisser depuis un port", "Tirer un fil"]]],
+  ["Éditer sur le dessin", [["Double-clic ou Entrée", "Éditer le texte principal (texte, étiquette, cellule, code, nom de bloc, case)"], ["Double-clic sur un port", "Le renommer (Tab : port suivant)"], ["« + » sur un côté de bloc", "Ajouter un port"], ["Alt+glisser un port", "Le déplacer, ou le changer de côté"], ["Glisser depuis un port", "Tirer un fil"], ["Tab après « -> »", "Dans un texte : en faire une flèche →"]]],
   ["Barre de bits", [["Clic sur une case", "La choisir"], ["Alt+clic", "Couper à cet endroit"], ["Double-clic sur une frontière", "Fusionner"], ["Tab pendant la saisie", "Nommer la case suivante"], ["Suppr", "Réserver"]]],
   ["Style et presse-papiers", [["Ctrl+C / X / V", "Copier, couper, coller sous la souris"], ["Ctrl+D", "Dupliquer"], ["Ctrl+Alt+C / V", "Copier / coller le style"], ["Ctrl+G, Ctrl+Maj+G", "Grouper, dégrouper"], ["Ctrl+L", "Verrouiller"]]],
   ["Vue et historique", [["Ctrl+Z / Ctrl+Y", "Annuler / rétablir"], ["Ctrl+molette", "Zoom"], ["Ctrl+0, Ctrl+1", "Taille réelle, ajuster"], ["Espace+glisser", "Déplacer la vue"], ["Échap", "Quitter, désélectionner"], ["?", "Cet aide-mémoire"]]]
@@ -66,6 +66,8 @@ const HINTS: Record<string, string> = {
   table: "Tableau : double-clic sur une cellule pour l'éditer · glisser dans le tableau pour choisir des cellules",
   text: "Texte : double-clic ou Entrée pour éditer",
   code: "Code : double-clic ou Entrée pour éditer · Échap ou Ctrl+Entrée pour valider",
+  asmpipe: "Pipeline assembleur : double-clic pour ouvrir le code",
+  filetree: "Arborescence : double-clic pour modifier les dossiers et fichiers",
   timing: "Chronogramme : clic ou glisser sur des cycles, puis 0 1 X Z P N ou = (bus)",
   shape: "Forme : double-clic pour écrire dedans · poignée ronde pour tourner (Maj : 15°)",
   math: "Formule : double-clic pour modifier la source TeX"

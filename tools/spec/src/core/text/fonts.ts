@@ -159,9 +159,10 @@ export const ALL_FAMILIES: Family[] = ["sans", "mono", ...EXTRA_FAMILIES];
  * graisse la plus proche (à égalité : la plus grasse pour le gras, la plus maigre sinon). Une famille sans italique
  * sert ses fichiers droits aux clés italiques : l'écran, le PDF et la mesure utilisent alors tous le même dessin.
  */
-export function chooseFaces<T extends { weight: number; italic: boolean }>(faces: T[], family: Family): Partial<Record<FontKey, T>> {
+export function chooseFaces<T extends { weight: number; italic: boolean; mono?: boolean }>(faces: T[], family: Family): Partial<Record<FontKey, T>> {
   const out: Partial<Record<FontKey, T>> = {};
-  if (!faces.length) return out;
+  // Le code est posé sur une grille de colonnes : une police à chasse variable y laisserait des trous. IBM Plex Mono reste.
+  if (!faces.length || (family === "mono" && faces.some(f => f.mono === false))) return out;
   for (const k of FONT_KEYS) {
     const info = FONT_FACES[k];
     if (info.family !== family) continue;

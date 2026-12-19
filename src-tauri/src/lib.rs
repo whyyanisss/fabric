@@ -57,6 +57,7 @@ pub fn run() {
             files::write_bytes,
             files::exists,
             files::mkdir,
+            files::rename,
             files::list_dir,
             files::mtimes,
             fonts::system_font_dirs,

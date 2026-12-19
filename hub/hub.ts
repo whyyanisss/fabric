@@ -1,13 +1,16 @@
 import {
-  listTools, openTool, toolForFile, recentFiles, removeRecent, openDialog, files, platform, shell, ui, path, fs, win,
+  listTools, openTool, byLastUse, toolForFile,recentFiles, removeRecent, openDialog, files, safeName, platform, shell, ui, path, fs, win,
   type ToolManifest
 } from "../sdk/index.ts";
 import { alias, complete, matches, parseCommand } from "./commands.ts";
+import { findIn } from "./search.ts";
+import * as folder from "./folder.ts";
+import { splitName } from "./library.ts";
 
 /**
- * Lanceur de Fabric : les outils puis les fichiers récents, parcourus aux flèches. ← → change le modèle sur la ligne,
- * Entrée ouvre : aucune question. Taper filtre la liste ; `spec réunion labo` crée le document sous ce nom. Les outils
- * viennent de dist/tools.json.
+ * Lanceur de Fabric : les outils puis les fichiers récents, parcourus aux flèches. Sur le bureau, un outil montre ses
+ * fichiers dans la même liste (folder.ts) ; « + nouveau » en crée un (← → : modèle, texte tapé : son nom). Dans le
+ * navigateur, l'outil crée directement un document. Les outils viennent de dist/tools.json.
  */
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
@@ -17,7 +20,10 @@ interface Item {
   group: string;
   name: string;
   tool?: ToolManifest;
-  /** Fichier récent (absent : la ligne crée un document). */
+  /** Ligne d'un dossier affiché : retour, nouveau document, nouveau dossier, ou un élément. */
+  row?: "up" | "new" | "mkdir" | "entry";
+  entry?: folder.Entry;
+  /** Fichier récent. */
   file?: string;
   where?: string;
   at?: number;
@@ -35,7 +41,11 @@ let index = 0;
 /** Modèle choisi (← →) par outil. */
 const chosen = new Map<string, number>();
 
+const desktop = platform.kind !== "web";
+/** Élément en cours de renommage (son nom est saisi dans la ligne). */
+let editing: string | null = null;
 const input = () => $<HTMLInputElement>("#cmd");
+const inFolder = () => folder.at !== null;
 const ready = () => tools.filter(t => !t.preview);
 const say = (text: string) => { $("#log").textContent = text; $("#screen").scrollTop = 0; };
 
@@ -118,6 +128,169 @@ async function runExtension(ext: Extension): Promise<void> {
   catch (e) { say(`Installation impossible : ${(e as Error).message ?? e}`); }
 }
 
+/* ---------- Fichiers d'un outil ---------- */
+
+const folderTool = () => ready().find(t => alias(t) === folder.app());
+
+async function guard(action: () => Promise<unknown>): Promise<void> {
+  try { await action(); }
+  catch (e) { say(String((e as Error).message ?? e)); await folder.reload(); render(); }
+}
+
+/** Redessine en plaçant le curseur sur `target` (chemin ou clé de ligne). */
+function renderAt(target?: string): void {
+  render();
+  const i = shown.findIndex(x => x.key === target);
+  if (i >= 0) select(i);
+}
+
+async function go(to: string | null): Promise<void> {
+  const from = folder.at;
+  editing = null;
+  input().value = "";
+  say("");
+  await folder.enter(to);
+  shown = [];
+  index = 0;
+  render();
+  // En remontant, la ligne d'où l'on vient reste choisie ; sinon, le premier élément.
+  const back = from && shown.findIndex(i => (to === null ? i.tool && alias(i.tool) === from : i.entry && folder.child(i.entry) === from));
+  const first = shown.findIndex(i => i.row === "entry");
+  select(typeof back === "number" && back >= 0 ? back : Math.max(0, first >= 0 ? first : shown.findIndex(i => i.row === "new")));
+  input().focus();
+}
+
+async function openEntry(e: folder.Entry): Promise<void> {
+  if (e.dir) await go(folder.child(e));
+  else if (toolForFile(tools, e.name)) await openFile(e.path);
+  else await openInCode(e.path);
+}
+
+async function createHere(name: string): Promise<void> {
+  const tool = folderTool()!;
+  animate("busy");
+  const template = tool.templates?.[chosen.get(tool.id) ?? 0]?.id;
+  await openTool(tool, { action: "new", template, name, dir: folder.dir() });
+}
+
+function startRename(e: folder.Entry): void {
+  closeMenu();
+  editing = e.path;
+  draw();
+}
+
+/** Champ de saisie à la place du nom : Entrée valide, Échap abandonne. */
+function renameField(e: folder.Entry): HTMLInputElement {
+  const field = document.createElement("input");
+  field.className = "rename";
+  field.value = e.dir ? e.name : splitName(e.name)[0];
+  field.spellcheck = false;
+  field.setAttribute("aria-label", "Nouveau nom");
+  const finish = (keep: boolean) => {
+    if (editing !== e.path || !field.isConnected) return;
+    editing = null;
+    void guard(async () => {
+      renderAt(keep ? await folder.rename(e, field.value) : e.path);
+      input().focus();
+    });
+  };
+  field.onkeydown = ev => {
+    ev.stopPropagation();
+    if (ev.key === "Enter" || ev.key === "Escape") { ev.preventDefault(); finish(ev.key === "Enter"); }
+  };
+  field.onblur = () => finish(true);
+  field.onclick = ev => ev.stopPropagation();
+  setTimeout(() => { field.focus(); field.select(); });
+  return field;
+}
+
+const removeEntry = (e: folder.Entry) => guard(async () => {
+  const next = Math.max(0, index - 1);
+  await folder.remove(e);
+  render();
+  select(Math.min(next + 1, shown.length - 1));
+  say(`« ${e.name} » est à la corbeille. Ctrl+Z pour le reprendre.`);
+});
+
+const closeMenu = (): boolean => { const m = document.querySelector(".menu"); m?.remove(); return !!m; };
+
+function popup(x: number, y: number, lines: [label: string, key: string, run: () => unknown][]): void {
+  closeMenu();
+  const box = document.createElement("div");
+  box.className = "menu";
+  box.setAttribute("role", "menu");
+  for (const [label, key, run] of lines) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "menuitem");
+    b.append(span("", label), span("", key));
+    b.onclick = () => { closeMenu(); void guard(async () => run()); };
+    box.append(b);
+  }
+  document.body.append(box);
+  box.style.left = `${Math.max(4, Math.min(x, innerWidth - box.offsetWidth - 4))}px`;
+  box.style.top = `${Math.max(4, Math.min(y, innerHeight - box.offsetHeight - 4))}px`;
+}
+
+function entryMenu(x: number, y: number, e: folder.Entry): void {
+  popup(x, y, [
+    ["Ouvrir", "↵", () => openEntry(e)],
+    ["Renommer", "F2", () => startRename(e)],
+    ["Mettre dans…", "", async () => popup(x, y, [
+      ...(await folder.destinations(e)).map((d): [string, string, () => unknown] => [d.label, "", async () => { await folder.moveInto(e, d.path); render(); }]),
+      ["+ nouveau dossier", "", async () => {
+        const target = await folder.newFolder();
+        await folder.moveInto(e, target);
+        render();
+        const made = folder.entries.find(f => f.path === target);
+        if (made) { renderAt(target); startRename(made); }
+      }]
+    ])],
+    ["Dupliquer", "^D", async () => renderAt(await folder.copy(e))],
+    ["Supprimer", "Suppr", () => removeEntry(e)]
+  ]);
+}
+
+/** Glisser une ligne sur un dossier (ou sur « .. ») la range dedans. */
+let dragged: folder.Entry | null = null;
+function dragAndDrop(li: HTMLElement, item: Item): void {
+  const e = item.entry;
+  if (e) {
+    li.draggable = true;
+    li.ondragstart = ev => { dragged = e; ev.dataTransfer!.setData("text/plain", e.name); };
+    li.ondragend = () => { dragged = null; };
+  }
+  const target = item.row === "up" && folder.parent() !== null ? path.dirname(folder.dir()) : e?.dir ? e.path : null;
+  if (!target) return;
+  li.ondragover = ev => { if (dragged && dragged.path !== target) { ev.preventDefault(); li.classList.add("over"); } };
+  li.ondragleave = () => li.classList.remove("over");
+  li.ondrop = ev => {
+    ev.preventDefault();
+    const what = dragged;
+    dragged = null;
+    if (what) void guard(async () => { await folder.moveInto(what, target); render(); });
+  };
+}
+
+/** Titre : « fabric / spec / projet », chaque partie ramène à son niveau. */
+function drawHead(): void {
+  const head = $("#head");
+  const parts = folder.at?.split("/") ?? [];
+  const mark = span("mark", "❯");
+  mark.setAttribute("aria-hidden", "true");
+  head.replaceChildren(mark, " ");
+  ["fabric", ...parts].forEach((name, i) => {
+    if (i) head.append(span("sep", " / "));
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = name;
+    b.onclick = () => void guard(() => go(i ? parts.slice(0, i).join("/") : null));
+    head.append(b);
+  });
+  $("#keys").textContent = inFolder() ? "↵ ouvrir · F2 renommer · clic droit ranger · Suppr · esc retour"
+    : desktop ? "↑↓ choisir · ↵ ouvrir · ^↵ VS Code · esc annuler · aide" : "↑↓ choisir · ←→ modèle · ↵ ouvrir · esc annuler · aide";
+}
+
 /* ---------- Liste ---------- */
 
 const DAY = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
@@ -128,9 +301,19 @@ function when(at: number): string {
   return min < 1440 ? `il y a ${Math.floor(min / 60)} h` : DAY.format(at);
 }
 
-function items(): Item[] {
+function folderItems(): Item[] {
   return [
-    ...ready().map((t): Item => ({ key: t.id, group: "", name: alias(t), tool: t })),
+    { key: "up", group: "", name: "..", row: "up" },
+    ...(folderTool() ? [{ key: "new", group: "", name: "+ nouveau", row: "new" as const, tool: folderTool() }] : []),
+    { key: "mkdir", group: "", name: "+ dossier", row: "mkdir" },
+    ...folder.entries.map((e): Item => ({ key: e.path, group: "fichiers", name: e.name, row: "entry", entry: e }))
+  ];
+}
+
+function items(): Item[] {
+  if (inFolder()) return folderItems();
+  return [
+    ...byLastUse(ready()).map((t): Item => ({ key: t.id, group: "", name: alias(t), tool: t })),
     ...(platform.kind === "web" ? [] : extensions).map((e): Item => ({ key: `code:${e.id}`, group: "vs code", name: e.id, ext: e })),
     ...recentFiles().map((r): Item => ({
       key: r.path, group: "récents", name: path.basename(r.path), file: r.path, at: r.at,
@@ -153,7 +336,30 @@ function row(item: Item, n: number): HTMLLIElement {
   li.setAttribute("role", "option");
   li.setAttribute("aria-selected", String(n === index));
   const mark = span("mark", n === index ? "❯" : "·");
-  if (item.file) {
+  const e = item.entry;
+  if (e) {
+    const [stem, ext] = e.dir ? [e.name, ""] : splitName(e.name);
+    const name = e.path === editing ? span("name", renameField(e)) : span(e.dir ? "name dir" : "name", stem, tag("i", e.dir ? "/" : ext));
+    name.style.gridColumn = "2 / 5";
+    li.append(mark, name, span("opt", e.at ? when(e.at) : ""));
+    li.oncontextmenu = ev => { ev.preventDefault(); select(n); entryMenu(ev.clientX, ev.clientY, e); };
+  } else if (item.row === "up" || item.row === "mkdir") {
+    const name = span("name", item.name);
+    name.style.gridColumn = "2 / 5";
+    li.append(mark, name, span("opt", item.row === "up" ? "retour" : ""));
+  } else if (item.row === "new") {
+    const t = item.tool!;
+    const typed = input().value.trim();
+    const template = t.templates?.[chosen.get(t.id) ?? 0];
+    const name = span("name", typed ? `+ nouveau « ${typed} »` : "+ nouveau");
+    name.style.gridColumn = "2 / 5";
+    const opt = span("opt");
+    if (template) {
+      if (n === index) opt.append(tag("b", "← "), template.label, tag("b", " →"));
+      else opt.append(template.label);
+    }
+    li.append(mark, name, opt);
+  } else if (item.file) {
     const name = span("name", item.name);
     name.style.gridColumn = "2 / 5";
     li.append(mark, name, span("opt", when(item.at!)));
@@ -168,14 +374,15 @@ function row(item: Item, n: number): HTMLLIElement {
     // Activité : un carré par fichier récent de l'outil, cinq au plus.
     const used = Math.min(5, recentFiles().filter(r => r.tool === t.id).length);
     const opt = span("opt");
-    const template = t.templates?.[chosen.get(t.id) ?? 0];
+    const template = desktop ? undefined : t.templates?.[chosen.get(t.id) ?? 0];
     if (template) {
       if (n === index) opt.append(tag("b", "← "), template.label, tag("b", " →"));
       else opt.append(template.label);
     }
     li.append(mark, span("name", item.name), span("meter", "■".repeat(used), tag("i", "■".repeat(5 - used))), span("what", t.name), opt);
   }
-  li.onclick = () => { select(n); void run(); };
+  li.onclick = () => { if (editing) return; select(n); void run(); };
+  dragAndDrop(li, item);
   return li;
 }
 
@@ -184,9 +391,37 @@ function visible(): Item[] {
   const line = input().value.trim();
   const all = items();
   if (!line) return all;
+  // Dans un dossier, le texte filtre les noms ; il sert aussi de nom au « + nouveau ».
+  if (inFolder()) return all.filter(i => i.row === "new" || (i.row === "entry" && matches(i.name, line)));
   const cmd = parseCommand(line, ready());
   if (cmd.type === "tool") return all.filter(i => !i.file && i.tool?.id === cmd.tool);
+  if (cmd.type === "search") return hitsFor === cmd.query ? hits : [];
   return all.filter(i => matches(`${i.name} ${i.tool?.name ?? ""} ${i.where ?? ""}`, line));
+}
+
+/** Résultats de `chercher` : une entrée par document (la première ligne trouvée). */
+let hits: Item[] = [];
+let hitsFor = "";
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function searchDocs(query: string): Promise<void> {
+  const spec = tools.find(t => t.id === "spec"), found: Item[] = [];
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    if (found.length >= 50 || depth > 4) return;
+    let list: { name: string; dir: boolean }[] = [];
+    try { list = await fs.listDir(dir); } catch { return; }
+    for (const e of list) {
+      if (found.length >= 50) return;
+      const p = path.join(dir, e.name);
+      if (e.dir) { if (!e.name.startsWith(".") && !e.name.endsWith(".assets")) await walk(p, depth + 1); continue; }
+      if (!e.name.endsWith(".spec.json")) continue;
+      const lines = findIn(await fs.readText(p), query, 1);
+      if (lines.length) found.push({ key: `hit:${p}`, group: "dans les documents", name: `${path.basename(p).slice(0, -10)} — ${lines[0]!.slice(0, 80)}`, file: p, where: dir, tool: spec });
+    }
+  };
+  await walk(path.join(await files.dataDir(), "spec"), 0);
+  const now = parseCommand(input().value, ready());
+  if (now.type === "search" && now.query === query) { hits = found; hitsFor = query; render(); }
 }
 
 function render(): void {
@@ -197,6 +432,7 @@ function render(): void {
 }
 
 function draw(): void {
+  drawHead();
   const list = $("#menu");
   list.textContent = "";
   shown.forEach((item, n) => {
@@ -234,11 +470,18 @@ async function drawInfo(item: Item | undefined, name: string): Promise<void> {
     );
     return;
   }
+  if (inFolder()) {
+    box.replaceChildren(
+      item?.row === "new" ? column("Nouveau", input().value.trim() || "nom automatique") : column("Choisi", item?.entry?.name ?? item?.name ?? ""),
+      column("Dossier", folder.dir())
+    );
+    return;
+  }
   if (!item?.tool) { box.textContent = ""; return; }
-  const folder = platform.kind === "web" ? "dans ce navigateur" : path.join(dir, alias(item.tool));
+  const place = platform.kind === "web" ? "dans ce navigateur" : path.join(dir, alias(item.tool));
   box.replaceChildren(
-    item.file ? column("Modifier avec", item.tool.name) : column("Nouveau", name || "nom automatique"),
-    column("Dossier", item.file ? item.where! : folder)
+    item.file ? column("Modifier avec", item.tool.name) : desktop && !name ? column("Ouvrir", `les fichiers ${item.tool.name}`) : column("Nouveau", name || "nom automatique"),
+    column("Dossier", item.file ? item.where! : place)
   );
 }
 
@@ -255,13 +498,44 @@ async function run(): Promise<void> {
   const item = shown[index];
   const clear = () => { input().value = ""; render(); };
   say("");
+  if (inFolder()) {
+    await guard(async () => {
+      if (item?.entry) await openEntry(item.entry);
+      else if (item?.row === "up") await go(folder.parent());
+      else if (item?.row === "new") await createHere(line);
+      else if (item?.row === "mkdir") {
+        const target = await folder.newFolder();
+        renderAt(target);
+        const made = folder.entries.find(e => e.path === target);
+        if (made) startRename(made);
+      }
+    });
+    return;
+  }
   if (cmd.type === "help") { say(help()); clear(); animate("wave"); }
   else if (cmd.type === "open") { clear(); await pickAndOpen(); }
   else if (cmd.type === "folder") { clear(); await openFolder(); }
-  else if (cmd.type === "tool") await create(tools.find(t => t.id === cmd.tool)!, cmd.name);
+  else if (cmd.type === "course") {
+    const spec = tools.find(t => t.id === "spec");
+    if (spec) {
+      animate("busy");
+      // Un dossier par matière, sous celui de SPEC (créé à la première séance) ; sur le web, pas de dossiers.
+      const dir = desktop ? path.join(await files.dataDir(), "spec", safeName(cmd.subject) || "Cours") : undefined;
+      await openTool(spec, { action: "new", template: cmd.template, name: cmd.name, dir });
+    }
+  }
+  else if (cmd.type === "tool" && (cmd.name || !desktop)) await create(tools.find(t => t.id === cmd.tool)!, cmd.name);
   else if (item?.ext) await runExtension(item.ext);
   else if (item?.file) await openFile(item.file);
-  else if (item?.tool) await create(item.tool);
+  else if (item?.tool?.single && desktop) await guard(() => openSingle(item.tool!));
+  else if (item?.tool) await (desktop ? guard(() => go(alias(item.tool!))) : create(item.tool));
+}
+
+/** Outil à fichier unique (« single » dans tool.json) : s'ouvre directement dessus, créé au premier lancement, sans liste de fichiers. */
+async function openSingle(tool: ToolManifest): Promise<void> {
+  const file = path.join(await files.dataDir(), tool.id.split("-")[0]!, `${tool.single}${tool.fileTypes[0]!.suffix}`);
+  if (await fs.exists(file)) await openFile(file);
+  else await create(tool, tool.single);
 }
 
 function keyboard(e: KeyboardEvent): void {
@@ -269,17 +543,28 @@ function keyboard(e: KeyboardEvent): void {
   const field = input();
   const mod = e.ctrlKey || e.metaKey;
   const item = shown[index];
+  if (e.key === "Escape" && closeMenu()) { e.preventDefault(); return; }
+  if (inFolder() && !field.value) {
+    const entry = item?.entry, key = e.key.toLowerCase();
+    const act = (action: () => unknown) => { e.preventDefault(); void guard(async () => action()); };
+    if (e.key === "Escape" || e.key === "Backspace") { act(() => go(folder.parent())); return; }
+    if (e.key === "F2" && entry) { act(() => startRename(entry)); return; }
+    if (e.key === "Delete" && entry) { act(() => removeEntry(entry)); return; }
+    if (mod && key === "d" && entry) { act(async () => renderAt(await folder.copy(entry))); return; }
+    if (mod && key === "z") { act(async () => { const back = await folder.restore(); if (back) { renderAt(back); say("Repris de la corbeille."); } }); return; }
+  }
   if (mod && e.key.toLowerCase() === "o") { e.preventDefault(); void pickAndOpen(); return; }
   // Ctrl+Entrée : la même chose, dans VS Code.
   if (mod && e.key === "Enter" && item) {
     e.preventDefault();
+    if (inFolder()) { void openInCode(item.entry?.path ?? folder.dir()); return; }
     const id = item.ext?.id ?? (item.tool && alias(item.tool));
     if (item.file) void openInCode(item.file);
     else if (id && extensions.some(x => x.id === id)) void folderOf(id).then(openInCode);
     return;
   }
   if (mod || e.altKey) return;
-  const templates = item?.ext ? extActions(item.ext) : item && !item.file ? item.tool?.templates : undefined;
+  const templates = item?.ext ? extActions(item.ext) : item && !item.file && (item.row === "new" || !desktop) ? item.tool?.templates : undefined;
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
     if (shown.length) select((index + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length);
@@ -299,13 +584,32 @@ async function main(): Promise<void> {
   void win.fit(640, 560);
   tools = await listTools();
   extensions = await fetch("extensions.json").then(r => (r.ok ? r.json() : [])).catch(() => []);
+  // Au retour d'un outil, on retrouve le dossier d'où il a été ouvert.
+  if (desktop) await folder.init();
   render();
+  // …avec le curseur sur le fichier qu'on vient de quitter.
+  if (inFolder()) {
+    const last = recentFiles().map(r => shown.findIndex(i => i.entry?.path === r.path)).find(i => i >= 0) ?? shown.findIndex(i => i.row === "entry");
+    if (last >= 0) select(last);
+  }
   input().focus();
-  input().addEventListener("input", () => { index = 0; shown = []; say(""); render(); });
+  input().addEventListener("input", () => {
+    index = 0;
+    shown = [];
+    say("");
+    const sc = parseCommand(input().value, ready());
+    clearTimeout(searchTimer);
+    if (sc.type === "search" && desktop) searchTimer = setTimeout(() => void searchDocs(sc.query), 250);
+    render();
+    const first = shown.findIndex(i => i.row === "entry");
+    if (inFolder() && first >= 0) select(first);
+  });
+  addEventListener("pointerdown", e => { if (!(e.target as HTMLElement).closest(".menu")) closeMenu(); }, true);
   addEventListener("keydown", keyboard);
   $("#mascot").addEventListener("click", e => { e.preventDefault(); animate("wave", 1500); });
   addEventListener("storage", e => { if (e.key === "fabric.recent") render(); });
-  addEventListener("focus", () => { render(); input().focus(); });
+  // Des fichiers ont pu changer dans Windows ou VS Code pendant que la fenêtre était en arrière-plan.
+  addEventListener("focus", () => { if (!editing) void guard(async () => { await folder.reload(); render(); input().focus(); }); });
 
   files.onDrop(
     dropped => void (async () => { for (const p of dropped) await openFile(p); })(),

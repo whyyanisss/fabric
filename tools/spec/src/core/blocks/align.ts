@@ -64,7 +64,7 @@ export function alignTargets(doc: SpecDocument, blockId: Id): Map<string, number
 /** Aligne les ports d'un bloc sur les fils qui leur font face ; renvoie le nombre de ports déplacés. */
 export function alignPorts(doc: SpecDocument, blockId: Id, onlyWire?: Id): number {
   const o = doc.objects[blockId];
-  if (!o || o.type !== "block") return 0;
+  if (!o || o.type !== "block" || blockProps(o).symbol) return 0; // les bornes d'un symbole sont fixes
   const want = targets(o, facingLinks(doc, o, onlyWire));
   if (!want.size) return 0;
   let n = 0;

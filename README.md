@@ -4,16 +4,21 @@ Fabric est un lanceur d'outils de conception (application de bureau **Tauri 2 + 
 outils installés, et l'outil choisi s'ouvre dans la même
 fenêtre (retour au lanceur : le logo de l'outil, ou Alt+Origine).
 
+Sur le bureau, choisir un outil montre ses fichiers dans la même liste : les ouvrir, en créer, les renommer (F2), les
+ranger dans des dossiers (clic droit ou glisser), les supprimer (`data/.corbeille/`, Ctrl+Z pour annuler). Un document
+SPEC emmène ses images et garde ses liens vers les sources Verilog.
+
 ```
 fabric/
   src-tauri/        coque native (Rust, minimale) : fichiers, polices de la machine, ouverture dans le système
   sdk/              API commune aux outils : native (fichiers, polices), path, ui (toasts, modales), tools, window
                     theme.css : style commun (celui de SPEC) des outils
-  hub/              lanceur en terminal : flèches, ← → modèle, fichiers récents ; documents dans data/<outil>/
+  hub/              lanceur en terminal : outils et leurs fichiers (data/<outil>/), récents
   tools/
     spec/           SPEC : éditeur de documentation technique (migré de l'extension VS Code)
     cmos-cells/     générateur de cellules CMOS + éditeur de layout (cahier des charges dans docs/)
     mips/           atelier MIPS32 : assembleur, simulateur, pipeline (réécriture d'un outil Python)
+    elastic-search/  recherche de stages et CDI junior (profil SESI) : plein texte, filtres, suivi
   scripts/
     build.mjs       construit le hub et chaque outil dans dist/
     dev-browser.mjs lance Fabric sans Tauri (npm start) ou sert de banc d'essai (commandes natives par Node)
@@ -49,7 +54,8 @@ Windows, Smart App Control bloque les exécutables compilés localement.
 ## Version web (GitHub Pages)
 
 La même construction (`dist/`) tourne dans un navigateur, sans rien installer : le SDK détecte qu'il n'y a pas de
-coque native et utilise les API du navigateur (`sdk/platform/web/`). Rien n'est envoyé sur le réseau.
+coque native et utilise les API du navigateur (`sdk/platform/web/`). Rien n'est envoyé sur le réseau, sauf quand tu
+cliques « Actualiser » dans Elastic Search (lecture des API publiques d'annonces).
 
 - **Chrome et Edge** : les documents sont lus et écrits directement sur le disque. Pour les images et les sources
   Verilog rangées à côté d'un document SPEC, le navigateur demande l'accès à son dossier. Les polices de la machine
@@ -137,7 +143,8 @@ l'alignement du `.word` ou `.half` qui vient après.
 
 ## Extensions VS Code
 
-`extensions/spec` (hôte VS Code ; le code de l'éditeur reste dans `tools/spec/src`) et `extensions/venturi`.
+`extensions/spec` (hôte VS Code ; le code de l'éditeur reste dans `tools/spec/src`), `extensions/venturi` et
+`extensions/file-marks`.
 
 ```powershell
 npm run ext
@@ -148,3 +155,7 @@ sur `data\<id>` ou installe le paquet ; Ctrl+Entrée ouvre un fichier récent da
 fournit pas encore ces deux commandes. L'empaquetage utilise `vsce` (celui de `../SPEC/node_modules`, ou `VSCE=<chemin>`).
 
 Venturi : Ctrl+Alt+D dans un fichier `.v` ouvre un tableau pour déclarer d'un coup les input, output, wire et reg.
+
+File Marks : clic droit dans l'Explorateur ▸ Marquer (ne pas toucher, à modifier, à vérifier), un badge sans
+déplacer les fichiers. La même extension aligne les déclarations C++ en colonnes (clic droit dans le fichier ▸ Aligner),
+et sa vue « Classe » liste les attributs et méthodes de la classe de l'onglet actif.

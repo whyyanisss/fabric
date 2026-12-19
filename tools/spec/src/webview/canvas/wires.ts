@@ -1,5 +1,5 @@
 import type { Id, SpecDocument, SpecObject } from "../../core/model/types.ts";
-import { blockProps, isCompact, portPlaces, type Side } from "../../core/blocks/blocks.ts";
+import { blockProps, portPlaces, type Side } from "../../core/blocks/blocks.ts";
 import {
   connectorProps, createConnector, isFree, relayoutConnector, resolveEnd, type End, labelPoint, polyRound, polySmooth } from "../../core/connectors/connectors.ts";
 import { shapeProps } from "../../core/shapes/shapes.ts";
@@ -201,6 +201,8 @@ export const pagePoints = (o: SpecObject) => (connectorProps(o).points ?? []).ma
 export function rerouted(doc: SpecDocument, c: SpecObject, overrides: Map<Id, SpecObject>): SpecObject {
   const tmp = { ...c };
   relayoutConnector(doc, tmp, id => overrides.get(id) ?? doc.objects[id]);
+  const { dots: _dots, ...props } = tmp.props; // les points de jonction sont recalculés à la fin du geste
+  tmp.props = props;
   return tmp;
 }
 
@@ -231,16 +233,13 @@ function tip(x: number, y: number, text: string, px: (v: number) => number, side
  */
 export function portTipsSvg(o: SpecObject, get: Lookup, px: (v: number) => number, hot: string | null): string {
   let s = "";
-  const showNames = isCompact(blockProps(o));
   for (const pl of portPlaces(o)) {
     const e = resolveEnd(get, { obj: o.id, port: pl.port.id });
     if (!e) continue;
     const isHot = pl.port.id === hot;
     s += `<circle class="port-hot${isHot ? " on" : ""}" cx="${e.x}" cy="${e.y}" r="${px(isHot ? 6 : 4.5)}" stroke-width="${px(1.5)}"/>`;
-    if (showNames || isHot) {
-      const side: Side = Math.abs(e.nx) >= Math.abs(e.ny) ? (e.nx < 0 ? "left" : "right") : (e.ny < 0 ? "top" : "bottom");
-      s += tip(e.x, e.y, `${pl.port.name}${pl.port.width > 1 ? ` [${pl.port.width - 1}:0]` : ""}`, px, side);
-    }
+    const side: Side = Math.abs(e.nx) >= Math.abs(e.ny) ? (e.nx < 0 ? "left" : "right") : (e.ny < 0 ? "top" : "bottom");
+    s += tip(e.x, e.y, `${pl.port.name}${pl.port.width > 1 ? ` [${pl.port.width - 1}:0]` : ""}`, px, side);
   }
   return s;
 }

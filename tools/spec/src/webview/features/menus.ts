@@ -2,17 +2,21 @@ import { SHAPE_PRESETS } from "../canvas/shapeTools.ts";
 import { insertFieldAnywhere } from "./fields.ts";
 import { CATEGORIES } from "../../core/blocks/blocks.ts";
 import { BLOCK_PRESETS } from "../../core/blocks/catalog.ts";
+import { analogIcon } from "../../core/blocks/analog.ts";
+import { createBlockAt, createComponentAt } from "../canvas/creation.ts";
 import { documentMenuItems, insertMenuItems } from "../panels/docPanel.ts";
 import { componentMenuItems } from "../panels/components.ts";
 import { openGrid, openPageSetup } from "../dialogs/pageSetup.ts";
 import { showMenu, type MenuItem } from "../dialogs/menu.ts";
 import { actions } from "../app/actions.ts";
-import { $, currentPage, flash, sel, sync, vscode } from "../app/context.ts";
+import { $, currentPage, flash, pointer, sel, sync, vscode, workspace } from "../app/context.ts";
 import { openFonts } from "./docFonts.ts";
 import { requestImage } from "./images.ts";
 import { gridCtx, newMaster, setupCtx } from "./pages.ts";
 import { openTables } from "./tables.ts";
-import { editor } from "./text.ts";
+import { addText, editor } from "./text.ts";
+import { anchorSelection, detachSelection, insertTableInText } from "./embed.ts";
+import { copyMarkdown, makeRevisionSheet, openFind, pasteMarkdown } from "./notes.ts";
 import { fit, setZoom, zoom } from "./zoom.ts";
 
 /** Menus de la barre d'outils : blocs, formes, Insérer, Document, zoom. */
@@ -20,24 +24,51 @@ import { fit, setZoom, zoom } from "./zoom.ts";
 /** Pastille de la couleur d'une catégorie (icône du menu des blocs). */
 export const chip = (color: string) => `<svg viewBox="0 0 18 14" width="18" height="14"><rect x="2" y="2" width="14" height="10" rx="1" fill="${color}"/></svg>`;
 
+/**
+ * Entrées du catalogue : blocs de base, fonctionnels, analogiques, puis composants des bibliothèques et du document.
+ * `choose` reçoit l'outil de création (`block:…` ou `comp:…`) et le nom à afficher.
+ */
+function catalogItems(choose: (tool: `block:${string}` | `comp:${string}`, label: string) => void): (MenuItem | "-")[] {
+  const item = (p: (typeof BLOCK_PRESETS)[number]): MenuItem => ({
+    label: p.label, icon: p.props.symbol ? analogIcon(p.props.symbol) : chip(p.color ?? CATEGORIES[p.props.category].color),
+    hint: p.props.glyph ?? CATEGORIES[p.props.category].label,
+    keywords: `${p.keywords} ${CATEGORIES[p.props.category].label}`, checked: sel.tool === `block:${p.id}`,
+    run: () => choose(`block:${p.id}`, p.label)
+  });
+  const comps = componentMenuItems(sync.doc, sel.tool, (key, def) => choose(`comp:${key}`, def.name));
+  return [
+    ...BLOCK_PRESETS.filter(p => p.group === "base").map(item), "-",
+    ...BLOCK_PRESETS.filter(p => p.group === "function").map(item), "-",
+    ...BLOCK_PRESETS.filter(p => p.group === "analog").map(item),
+    ...(comps.length ? ["-" as const, ...comps] : [])
+  ];
+}
+
+const arm = (tool: `block:${string}` | `comp:${string}`, label: string) => { sel.setTool(tool); flash(`${label} : clic sur la page`); };
+
 /** Catalogue des blocs : recherche (nom, catégorie, mots-clés), puis clic ou glisser sur la page. */
 export function openBlockMenu(el: HTMLElement = $("#tool-block")): void {
   const r = el.getBoundingClientRect();
-  const item = (p: (typeof BLOCK_PRESETS)[number]): MenuItem => ({
-    label: p.label, icon: chip(p.color ?? CATEGORIES[p.props.category].color),
-    hint: p.props.glyph ?? CATEGORIES[p.props.category].label,
-    keywords: `${p.keywords} ${CATEGORIES[p.props.category].label}`, checked: sel.tool === `block:${p.id}`,
-    run: () => { sel.setTool(`block:${p.id}`); flash(`${p.label} : clic sur la page`); }
-  });
-  // Blocs de base (style Venturi), blocs fonctionnels détaillés, puis composants des bibliothèques et du document.
-  const comps = componentMenuItems(sync.doc, sel.tool, (key, def) => { sel.setTool(`comp:${key}`); flash(`${def.name} : clic sur la page`); });
   showMenu(r.left, r.bottom + 2, [
-    ...BLOCK_PRESETS.filter(p => p.group === "base").map(item), "-",
-    ...BLOCK_PRESETS.filter(p => p.group === "function").map(item),
-    ...(comps.length ? ["-" as const, ...comps] : []),
+    ...catalogItems(arm),
     "-",
     { label: "Importer un module Verilog…", hint: ".v .sv", keywords: "verilog systemverilog module import rtl", run: () => vscode.postMessage({ type: "pickVerilog" }) }
   ], { search: "Rechercher un bloc ou un composant…" });
+}
+
+/**
+ * Ajout rapide (touche A) : la recherche s'ouvre sous la souris et le bloc choisi est posé à cet endroit. Souris hors
+ * d'une page : le bloc se pose au clic suivant, comme avec le catalogue.
+ */
+export function openQuickAdd(): void {
+  const at = pointer.inside && pointer.pageId ? { pageId: pointer.pageId, x: pointer.x, y: pointer.y } : null;
+  const box = $("#tool-block").getBoundingClientRect();
+  const where = at ? workspace.toClient(at.pageId, at.x, at.y) : { x: box.left, y: box.bottom + 2 };
+  showMenu(where.x, where.y, catalogItems((tool, label) => {
+    if (!at) return arm(tool, label);
+    const place = tool.startsWith("comp:") ? createComponentAt : createBlockAt;
+    place(sel, { kind: "create", tool, pageId: at.pageId, x0: at.x, y0: at.y, x1: at.x, y1: at.y, moved: false, shift: false });
+  }), { search: "Ajouter un bloc…", typedOnly: true });
 }
 
 /** Active (ou désactive, si elle l'est déjà) l'outil de création d'une forme. */
@@ -63,6 +94,10 @@ export function openInsertMenu(el: HTMLElement = $("#tool-insert")): void {
     insertField: f => insertFieldAnywhere(f),
     tables: () => openTables(el),
     image: () => requestImage(null),
+    flowText: () => addText(undefined, true, true),
+    tableInText: () => insertTableInText(),
+    anchor: () => anchorSelection(),
+    detach: () => detachSelection(),
     timing: () => { sel.setTool(sel.tool === "timing" ? "select" : "timing"); if (sel.tool === "timing") flash("Chronogramme : clic sur la page"); }
   }));
 }
@@ -75,7 +110,9 @@ export function openDocumentMenu(el: HTMLElement = $("#docbtn")): void {
     pageSetup: () => { const p = currentPage(); if (p) openPageSetup($("#pagefmt"), p.id, setupCtx); },
     grid: () => openGrid($("#gridbtn"), gridCtx),
     newMaster: () => newMaster(currentPage()?.id ?? sync.doc?.pages[0]?.id ?? ""),
-    viewJson: () => actions.viewJson!(el)
+    viewJson: () => actions.viewJson!(el),
+    find: openFind, copyMarkdown: () => void copyMarkdown(), pasteMarkdown: () => void pasteMarkdown(), revision: makeRevisionSheet,
+    notebook: () => { sync.flush(); vscode.postMessage({ type: "exportNotebook" }); }
   }));
 }
 

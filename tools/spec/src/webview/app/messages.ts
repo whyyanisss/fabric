@@ -1,7 +1,8 @@
+import { onClipboardImage } from "../features/export.ts";
 import { onMathCode } from "../services/mathLoader.ts";
 import { setLibraries } from "../panels/components.ts";
 import type { HostMessage } from "../../shared/protocol.ts";
-import { renderUpdateBanner } from "./chrome.ts";
+import { renderUpdateBanner, setFileState } from "./chrome.ts";
 import { fileName, props, sel, setFileName, sync, workspace } from "./context.ts";
 import { applyFonts, onFontList } from "../features/docFonts.ts";
 import { onAssetData, onAssetSaved } from "../features/images.ts";
@@ -18,6 +19,7 @@ import { setDefaults } from "../features/defaults.ts";
 export function install(): void {
   addEventListener("message", (e: MessageEvent<HostMessage>) => {
     const m = e.data;
+    if (m?.type === "fileState") { setFileState(m.state); return; }
     if (m?.type === "library") {
       setLibraries(m.libraries);
       renderUpdateBanner();
@@ -40,6 +42,7 @@ export function install(): void {
     }
     if (m?.type === "verilogFile") { onVerilogFile(m.file, m.text); return; }
     if (m?.type === "mathCode") { onMathCode(m.code); return; }
+    if (m?.type === "clipboardImage") { onClipboardImage(m.data); return; }
     if (m?.type === "assetSaved") { void onAssetSaved(m); return; }
     if (m?.type === "assetData") { onAssetData(m.data); return; }
     if (m?.type === "sources") {

@@ -1,5 +1,9 @@
+import { supplyWires } from "../../core/blocks/analog.ts";
+import { deleteObjects } from "../../core/model/objectOps.ts";
 import "./shell.ts";
 import { fitTiming } from "../../core/timing/timing.ts";
+import { fitAsmPipe } from "../../core/asmpipe/asmpipe.ts";
+import { fitFileTree } from "../../core/filetree/filetree.ts";
 import { fitBitfield } from "../../core/bitfield/bitfield.ts";
 import { declutterConnectors } from "../../core/connectors/declutter.ts";
 import { autoHelp } from "../features/help.ts";
@@ -7,10 +11,11 @@ import type { TimingEdit } from "../canvas/interact.ts";
 import {
   alignObjects, distributeObjects, movePage, renamePage, reorder, setLocked, setProps, setRotation, setStyle, ungroupObjects, type Page
 } from "../../core/model/index.ts";
-import { layoutTextObject } from "../../core/scene/scene.ts";
+import { TEXT_SIZE, layoutTextObject } from "../../core/scene/scene.ts";
 import { type FontSet } from "../../core/text/index.ts";
 import { blockNaturalSize, fitBlock } from "../../core/blocks/blocks.ts";
 import { relayoutConnectors } from "../../core/connectors/connectors.ts";
+import { uprightAnalog } from "../../core/blocks/upright.ts";
 import { fitState, stateMinD } from "../../core/fsm/fsm.ts";
 import { fitTable } from "../../core/tables/tables.ts";
 import { fitCode } from "../../core/code/code.ts";
@@ -38,7 +43,7 @@ import { busState, timingEdit } from "../features/timing.ts";
 import { bitSel, bitfieldEdit, editBitfieldInline } from "../features/bitfield.ts";
 import { defaultAction, hasDefault, withDefaults } from "../features/defaults.ts";
 import { signalTable } from "../features/signals.ts";
-import { snapMovedPorts } from "../features/align.ts";
+import { snapMovedPorts, snapNewWire } from "../features/align.ts";
 import { addPortInline } from "../features/blockInline.ts";
 import { fsmAction, type FsmAction } from "../features/fsm.ts";
 import { sourceStatus, syncVerilog } from "../features/verilog.ts";
@@ -67,9 +72,11 @@ export const sync = new DocSync(m => vscode.postMessage(m), () => render());
 // Après chaque modification : les connexions suivent les objets qu'elles relient (même étape d'annulation).
 // Les tableaux d'abord (leur hauteur suit leur contenu), puis les fils qui peuvent s'y accrocher.
 sync.setAfterEdit(d => {
-  if (fonts) for (const o of Object.values(d.objects)) { if (o.type === "table") fitTable(o, fonts); else if (o.type === "code") fitCode(o, fonts); else if (o.type === "timing") fitTiming(o, fonts); else if (o.type === "bitfield") fitBitfield(o, fonts); }
+  if (fonts) for (const o of Object.values(d.objects)) { if (o.type === "table") fitTable(o, fonts); else if (o.type === "code") fitCode(o, fonts); else if (o.type === "timing") fitTiming(o, fonts); else if (o.type === "asmpipe") fitAsmPipe(o, fonts); else if (o.type === "filetree") fitFileTree(o, fonts); else if (o.type === "bitfield") fitBitfield(o, fonts); }
   // Numéros des légendes, sommaires, pages modèles en fin de document (J11).
   if (fonts) relayoutDocument(d, fonts);
+  // Composants analogiques : ils se tournent seuls pour que leurs bornes regardent leurs fils.
+  uprightAnalog(d);
   relayoutConnectors(d);
   // Textes des fils (étiquettes, largeurs de bus) décalés s'ils chevauchent un nom de port, un texte ou un objet.
   if (fonts && autoHelp()) declutterConnectors(d, fonts);
@@ -98,6 +105,13 @@ export const panel = new PagePanel($("#panel"), {
   currentPageId: () => workspace.currentPageId,
   objects,
   goTo: id => workspace.scrollToPage(id),
+  toggleFold: (objId, block) => {
+    edit(d => {
+      const o = d.objects[objId], c = o?.props.content as { content: { type: string; attrs?: Record<string, unknown> }[] } | undefined, b = c?.content[block];
+      if (!o || !b || b.type !== "heading") return;
+      o.props = { ...o.props, content: { ...c, content: c.content.map((x, i) => (i === block ? { ...x, attrs: { ...x.attrs, folded: x.attrs?.folded === true ? null : true } } : x)) } };
+    });
+  },
   reveal: objId => {
     const o = sync.doc?.objects[objId];
     if (!o) return;
@@ -127,6 +141,7 @@ export const sel = new Interaction({
   editBitfield: (id, a, b, seed) => editBitfieldInline(id, a, b, seed),
   withDefaults: o => withDefaults(o),
   afterMove: (d, ids) => snapMovedPorts(d, ids),
+  afterWire: (d, id) => snapNewWire(d, id),
   addPort: (id, side) => addPortInline(id, side),
   openEditor: (id, isNew) => openEditor(id, isNew),
   component: key => findDef(sync.doc, key)?.def ?? null,
@@ -148,6 +163,13 @@ export const props = new PropsPanel($("#props"), {
   editText: () => editSelection(),
   setStyle: patch => edit(d => {
     setStyle(d, sel.ids, patch);
+    // Zone de texte : le grossissement commun de la sélection devient son corps en points.
+    if ("textScale" in patch) for (const id of sel.ids) {
+      const o = d.objects[id];
+      if (o?.type !== "text") continue;
+      const { textScale: k, ...style } = o.style;
+      o.style = { ...style, textSize: typeof k === "number" ? Math.round(TEXT_SIZE * k * 10) / 10 : null };
+    }
     for (const id of sel.ids) { const o = d.objects[id]; if (o?.type === "text") o.h = layoutTextObject(o, fonts!).height; } // corps ou police changés
   }),
   fontNames: () => {
@@ -205,6 +227,7 @@ export const props = new PropsPanel($("#props"), {
       return o.w >= n.w - 1e-6 && o.h >= n.h - 1e-6;
     }));
     setProps(d, sel.ids, patch);
+    if (patch.hideSupply) deleteObjects(d, supplyWires(d, sel.ids)); // une borne masquée ne reste pas câblée
     for (const id of sel.ids) {
       const o = d.objects[id];
       if (o?.type !== "block" && o?.type !== "state") continue;

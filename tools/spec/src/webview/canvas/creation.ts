@@ -1,4 +1,8 @@
 import { createTiming } from "../../core/timing/timing.ts";
+import { createAsmPipe, fitAsmPipe } from "../../core/asmpipe/asmpipe.ts";
+import { openAsmEditor } from "../dialogs/asmEditor.ts";
+import { createFileTree, fitFileTree } from "../../core/filetree/filetree.ts";
+import { SAMPLE_PLOT, createPlot } from "../../core/plot/plot.ts";
 import { createBitfield } from "../../core/bitfield/bitfield.ts";
 import type { Id, SpecObject } from "../../core/model/types.ts";
 import { newId } from "../../core/model/ids.ts";
@@ -136,6 +140,42 @@ export function createTimingAt(ix: Interaction, g: Extract<Gesture, { kind: "cre
   ix.ctx.flash("Chronogramme créé.");
 }
 
+/** Pipeline assembleur : le clic choisit l'emplacement, le schéma est posé quand la fenêtre le génère. */
+export function createAsmPipeAt(ix: Interaction, g: Extract<Gesture, { kind: "create" }>): void {
+  const fonts = ix.ctx.fonts(), page = ix.ctx.doc()?.pages.find(p => p.id === g.pageId);
+  ix.setTool("select");
+  if (!fonts || !page) return;
+  openAsmEditor({
+    fonts, create: true, pageWidth: page.size.w, props: { source: "" },
+    apply: props => {
+      const o = createAsmPipe(page.id, g.x0, g.y0, fonts, props.source);
+      o.props = { ...props };
+      fitAsmPipe(o, fonts);
+      // Le schéma reste sur la page, même posé près du bord droit.
+      o.x = Math.max(0, Math.min(o.x, page.size.w - o.w));
+      ix.ctx.withDefaults(o);
+      o.props = { ...o.props, ...props }; // les réglages choisis dans la fenêtre l'emportent
+      ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === page.id)!.order.push(o.id); });
+      ix.select([o.id]);
+      ix.ctx.flash("Schéma généré : double-clic pour le modifier.");
+    }
+  });
+}
+
+/** Arborescence : posée au clic avec un exemple, modifiée sur la page ou dans le panneau. */
+export function createFileTreeAt(ix: Interaction, g: Extract<Gesture, { kind: "create" }>): void {
+  const fonts = ix.ctx.fonts(), page = ix.ctx.doc()?.pages.find(p => p.id === g.pageId);
+  ix.setTool("select");
+  if (!fonts || !page) return;
+  const o = createFileTree(page.id, g.x0, g.y0, fonts);
+  ix.ctx.withDefaults(o);
+  fitFileTree(o, fonts);
+  o.x = Math.max(0, Math.min(o.x, page.size.w - o.w));
+  ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === page.id)!.order.push(o.id); });
+  ix.select([o.id]);
+  ix.ctx.flash("Arborescence posée : double-clic sur une ligne pour la renommer.");
+}
+
 /** Champs de bits d'exemple posés au clic (champs modifiables dans le panneau). */
 export function createBitfieldAt(ix: Interaction, g: Extract<Gesture, { kind: "create" }>): void {
   const fonts = ix.ctx.fonts();
@@ -163,18 +203,30 @@ export function createDocObjectAt(ix: Interaction, g: Extract<Gesture, { kind: "
   ix.ctx.flash(kind === "caption" ? "Légende créée." : "Sommaire créé.");
 }
 
-/** Formule TeX posée au clic (composée par MathJax, tracés enregistrés dans l'objet). */
+/** Formule TeX posée au clic (composée par MathJax, tracés enregistrés dans l'objet), modifiée dans le panneau. */
 export function createMathAt(ix: Interaction, g: Extract<Gesture, { kind: "create" }>): void {
   ix.setTool("select");
-  const o: SpecObject = { id: newId("o"), page: g.pageId, type: "math", x: g.x0, y: g.y0, w: 10, h: 5, rot: 0, locked: false, hidden: false, group: null, props: { tex: String.raw`f = \frac{1}{2\pi\sqrt{LC}}`, display: true }, style: {} };
+  const o: SpecObject = { id: newId("o"), page: g.pageId, type: "math", x: g.x0, y: g.y0, w: 10, h: 5, rot: 0, locked: false, hidden: false, group: null, props: { tex: String.raw`f(x) = \frac{1}{1 + x^2}`, display: true }, style: {} };
   // MathJax est chargé à la première formule (quelques dixièmes de seconde la première fois).
   void ix.ctx.math().then(retypeset => {
-    retypeset(o);
     ix.ctx.withDefaults(o);
-  ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === g.pageId)!.order.push(o.id); });
+    retypeset(o);
+    ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === g.pageId)!.order.push(o.id); });
     ix.select([o.id]);
-    ix.ctx.flash("Formule créée.");
+    ix.ctx.flash("Formule créée : modifie-la dans le panneau de droite.");
   }).catch(err => ix.ctx.flash(String((err as Error).message)));
+}
+
+/** Graphique posé au clic, courbes et axes dans le panneau. */
+export function createPlotAt(ix: Interaction, g: Extract<Gesture, { kind: "create" }>): void {
+  const page = ix.ctx.doc()?.pages.find(p => p.id === g.pageId);
+  ix.setTool("select");
+  if (!page) return;
+  const o = createPlot(page.id, newId("o"), g.x0, g.y0, SAMPLE_PLOT);
+  o.x = Math.max(0, Math.min(o.x, page.size.w - o.w));
+  ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === page.id)!.order.push(o.id); });
+  ix.select([o.id]);
+  ix.ctx.flash("Graphique posé : courbes et axes dans le panneau de droite.");
 }
 
 /** État centré sur le clic (Maj : état final). L'outil reste actif pour poser plusieurs états à la suite. */

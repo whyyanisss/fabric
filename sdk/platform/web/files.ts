@@ -83,6 +83,9 @@ export const webFs: Platform["fs"] = {
     try { await fileHandle(p); return true; }
     catch (e) { if (notFound(e) || e instanceof NeedFolderError) return false; throw e; }
   },
+  async rename() {
+    throw new Error("Déplacer des fichiers n'est possible que dans l'application de bureau.");
+  },
   async mkdir(p) {
     if (onDisk(p)) await dirHandle(p, true);
   },

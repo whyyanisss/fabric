@@ -4,6 +4,8 @@ import { fontEpoch } from "../../core/text/fonts.ts";
 import { createImage, imageSize, isImageMime } from "../../core/images/image.ts";
 import { setAssetResolver } from "../canvas/render.ts";
 import { render } from "../app/chrome.ts";
+import { editingId, editor } from "./text.ts";
+import { anchorObjectInText } from "./embed.ts";
 import { currentPage, edit, flash, objects, sel, sync, vscode, workspace, ws } from "../app/context.ts";
 
 /** Images (J15) : collées, glissées ou choisies ; fichiers rangés par l'hôte, données reçues à la demande. */
@@ -13,7 +15,7 @@ import { currentPage, edit, flash, objects, sel, sync, vscode, workspace, ws } f
 /** Données des images (chemin relatif → URL data:), demandes en cours, images à poser à leur arrivée. */
 export const assetUrls = new Map<string, string | null>();
 export const assetsRequested = new Set<string>();
-export const pendingImages = new Map<number, { pageId: string; x: number; y: number } | null>();
+export const pendingImages = new Map<number, { pageId: string; x: number; y: number; text?: string } | null>();
 export let imageReq = 0;
 
 export function checkAssets(doc: SpecDocument): void {
@@ -31,14 +33,29 @@ export function onAssetData(data: Record<string, string | null>): void {
   render();
 }
 
-/** Image à poser en `at` (point d'une page) ; null : au centre de la vue. */
+/**
+ * Image à poser en `at` (point d'une page) ; null : au centre de la vue. Le sélecteur de fichier est celui de la page,
+ * ouvert dans le clic même (identique dans VS Code, Fabric et le navigateur), puis le fichier suit le chemin du
+ * glisser-déposer.
+ */
 export function requestImage(at: { pageId: string; x: number; y: number } | null): void {
-  const req = ++imageReq;
-  pendingImages.set(req, at);
-  vscode.postMessage({ type: "pickImage", req });
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "image/png,image/jpeg,image/svg+xml";
+  input.hidden = true;
+  input.addEventListener("change", () => {
+    const file = input.files?.[0];
+    input.remove();
+    if (!file) return;
+    if (!isImageMime(file.type)) { flash("Seules les images PNG, JPEG et SVG sont prises en charge."); return; }
+    void sendImageFile(file, at);
+  });
+  input.addEventListener("cancel", () => input.remove());
+  document.body.append(input);
+  input.click();
 }
 
-export async function sendImageFile(file: File, at: { pageId: string; x: number; y: number } | null): Promise<void> {
+export async function sendImageFile(file: File, at: { pageId: string; x: number; y: number; text?: string } | null): Promise<void> {
   const buf = new Uint8Array(await file.arrayBuffer());
   let bin = "";
   for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
@@ -70,6 +87,13 @@ export async function onAssetSaved(m: Extract<HostMessage, { type: "assetSaved" 
   x = Math.max(0, Math.min(page.size.w - w, x)); y = Math.max(0, Math.min(page.size.h - h, y));
   const o = createImage(page.id, m.asset, Math.round(x), Math.round(y), w, h);
   edit(d => { d.assets[m.asset.id] = m.asset; d.objects[o.id] = o; d.pages.find(p => p.id === page.id)!.order.push(o.id); }, true);
+  // Collée dans un texte : l'image y est ancrée, à la suite du bloc courant (dans l'éditeur s'il est encore ouvert).
+  if (at0?.text) {
+    if (editor && editingId === at0.text) editor.insertEmbed(o.id, o.h, "Image");
+    else anchorObjectInText(o.id, at0.text);
+    flash("Image insérée dans le texte.");
+    return;
+  }
   sel.select([o.id]);
   flash("Image insérée.");
 }

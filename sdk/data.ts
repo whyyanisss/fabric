@@ -13,8 +13,8 @@ export const toolDir = async (tool: string): Promise<string> => path.join(await 
 export const safeName = (name: string): string => name.replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").replace(/^[. ]+|[. ]+$/g, "").slice(0, 80);
 
 /** Chemin libre pour un nouveau document ; le dossier est créé au besoin. Rien n'est jamais écrasé. */
-export async function newPath(tool: string, name: string, suffix: string): Promise<string> {
-  const dir = await toolDir(tool);
+export async function newPath(tool: string, name: string, suffix: string, folder?: string | null): Promise<string> {
+  const dir = folder || await toolDir(tool);
   await fs.mkdir(dir);
   const stem = safeName(name) || "document";
   for (let n = 1; ; n++) {

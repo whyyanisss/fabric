@@ -1,4 +1,5 @@
-import { applyDefault, captureDefault, defaultKey, defaultLabel, pasteStyle as applyStyle, type DefaultStyle, type Defaults } from "../../core/model/defaults.ts";
+import { blockColor } from "../../core/blocks/blocks.ts";
+import { applyDefault, captureDefault as capture, defaultKey, defaultLabel, pasteStyle as applyStyle, type DefaultStyle, type Defaults } from "../../core/model/defaults.ts";
 import type { SpecObject } from "../../core/model/types.ts";
 import { edit, flash, sel, sync, vscode } from "../app/context.ts";
 
@@ -8,6 +9,16 @@ import { edit, flash, sel, sync, vscode } from "../app/context.ts";
  */
 
 let defaults: Defaults = {};
+
+/**
+ * Aspect d'un objet à retenir. Pour un bloc, la couleur affichée (même celle de sa catégorie) est retenue : sans cela,
+ * un bloc resté à sa couleur de catégorie ne ferait rien reprendre aux suivants, qui gardent la leur.
+ */
+function captureDefault(o: SpecObject): DefaultStyle | null {
+  const v = capture(o);
+  if (v && o.type === "block" && defaultKey(o) === "block" && typeof v.style.color !== "string") v.style = { ...v.style, color: blockColor(o) };
+  return v;
+}
 
 export const setDefaults = (d: Defaults | undefined) => { defaults = d ?? {}; };
 export const withDefaults = (o: SpecObject): SpecObject => applyDefault(o, defaults);

@@ -1,9 +1,12 @@
 import type { Id, Page, SpecDocument, SpecObject } from "../model/types.ts";
+import { embedsOf, flowBreakList, isFlow, layoutTextFull, layoutTextObject, syncEmbeds } from "../text/textobject.ts";
+import { flowBreaks } from "../text/layout.ts";
 import { newId } from "../model/ids.ts";
 import type { FontSet, FontKey } from "../text/fonts.ts";
 import type { TextFragment } from "../text/layout.ts";
 import type { RtDoc } from "../text/richtext.ts";
 import { PT_MM } from "../text/styles.ts";
+import { fitCode } from "../code/code.ts";
 import { computeBreaks, fitTable, fragmentProps, layoutCell, layoutTable, tableProps } from "../tables/tables.ts";
 import { insertPage, setupOf } from "../model/pageOps.ts";
 import type { ScenePath } from "../shapes/shapes.ts";
@@ -75,10 +78,10 @@ export function setMaster(doc: SpecDocument, pageIds: Id[], masterId: Id | null)
 
 /* ---------- Titres, légendes, champs ---------- */
 
-interface Heading { page: number; level: number; text: string; y: number; x: number; obj: string }
+interface Heading { page: number; level: number; text: string; y: number; x: number; obj: string; block: number; folded: boolean }
 
-type RtNode = { type: string; attrs?: { level?: number }; content?: RtNode[]; text?: string };
-const plain = (n: RtNode): string => n.text ?? (n.content ?? []).map(plain).join("");
+type RtNode = { type: string; attrs?: { level?: number; tex?: string; folded?: boolean | null }; content?: RtNode[]; text?: string };
+const plain = (n: RtNode): string => n.type === "math" ? `$${n.attrs?.tex ?? ""}$` : n.text ?? (n.content ?? []).map(plain).join("");
 
 /** Objets d'une page dans l'ordre de lecture (haut en bas, puis gauche à droite). */
 const reading = (doc: SpecDocument, p: Page) => p.order.map(id => doc.objects[id]!).filter(o => o && !o.hidden).sort((a, b) => a.y - b.y || a.x - b.x);
@@ -101,14 +104,26 @@ export function headings(doc: SpecDocument): Heading[] {
     const objs = reading(doc, p), tocs = objs.filter(o => o.type === "toc");
     for (const o of objs) {
       if (o.type !== "text" || tocs.some(t => isTocTitle(o, t))) continue;
+      const br = isFlow(o) ? flowBreakList(o) : [];
       let dy = 0;
-      for (const b of ((o.props.content as RtDoc | undefined)?.content ?? []) as RtNode[]) {
-        if (b.type === "heading" && (b.attrs?.level ?? 1) <= 3) {
+      ((o.props.content as RtDoc | undefined)?.content ?? [] as RtNode[]).forEach((b: RtNode, bi: number) => {
+        // Texte de flux : un titre est sur la page de la partie qui contient son bloc (les parties suivantes sont traitées plus bas).
+        if (b.type === "heading" && (b.attrs?.level ?? 1) <= 3 && !br.some(k => k[1] <= bi)) {
           const t = plain(b).trim();
-          if (t && !t.includes("{{")) out.push({ page: i + 1, level: b.attrs?.level ?? 1, text: t, y: o.y + dy, x: o.x, obj: o.id });
+          if (t && !t.includes("{{")) out.push({ page: i + 1, level: b.attrs?.level ?? 1, text: t, y: o.y + dy, x: o.x, obj: o.id, block: bi, folded: b.attrs?.folded === true });
         }
         dy += 6;
-      }
+      });
+    }
+    // Page de suite d'un texte de flux : les titres de sa partie, en haut de page.
+    const src = p.continues ? doc.objects[p.continues] : undefined;
+    if (src && isFlow(src) && !src.hidden) {
+      const part = suitePages(doc, src.id).indexOf(p) + 1, br = flowBreakList(src);
+      ((src.props.content as RtDoc | undefined)?.content ?? [] as RtNode[]).forEach((b: RtNode, bi: number) => {
+        if (b.type !== "heading" || (b.attrs?.level ?? 1) > 3 || br.filter(k => k[1] <= bi).length !== part) return;
+        const t = plain(b).trim();
+        if (t && !t.includes("{{")) out.push({ page: i + 1, level: b.attrs?.level ?? 1, text: t, y: p.margins[0], x: src.x, obj: src.id, block: bi, folded: b.attrs?.folded === true });
+      });
     }
   });
   return out;
@@ -302,12 +317,15 @@ export function tocTargets(doc: SpecDocument, toc: SpecObject): { page: number; 
  */
 export function flowTables(doc: SpecDocument, fonts: FontSet): void {
   const wanted = new Map<Id, number>(); // tableau → nombre de suites
+  // Tableaux ancrés dans un texte : le texte les place (page comprise), ils ne se coupent pas d'eux-mêmes.
+  const embedded = new Set(Object.values(doc.objects).flatMap(t => (t.type === "text" ? embedsOf(t).map(e => e.ref) : [])));
   for (const page of [...contentPages(doc)]) {
-    for (const id of page.order) {
+    for (const id of [...page.order]) {
       const o = doc.objects[id];
+      if (o && o.type === "text") { flowText(doc, page, o, fonts, wanted); continue; }
       if (o?.type !== "table") continue;
       const p = tableProps(o);
-      const breaks = p.split && !o.hidden && o.rot === 0 && page.kind === "page"
+      const breaks = p.split && !embedded.has(o.id) && !o.hidden && o.rot === 0 && page.kind === "page"
         ? computeBreaks(p, layoutTable(o, fonts), i => i === 0 ? page.size.h - page.margins[2] - o.y : page.size.h - page.margins[0] - page.margins[2])
         : [];
       if (JSON.stringify(breaks) !== JSON.stringify(p.breaks ?? [])) {
@@ -340,7 +358,66 @@ export function flowTables(doc: SpecDocument, fonts: FontSet): void {
   }
 }
 
-/** Pages de suite d'un tableau, dans l'ordre du document. */
+/** Texte de flux : coupures selon la page, puis pages de suite (même mécanisme que les tableaux). */
+function flowText(doc: SpecDocument, page: Page, o: SpecObject, fonts: FontSet, wanted: Map<Id, number>): void {
+  const was = o.props.breaks !== undefined, anchored = embedsOf(o).length > 0;
+  if (!isFlow(o) && !was && !anchored) return;
+  if (anchored) {
+    // Les repères suivent leurs objets : hauteur à jour, repère retiré si l'objet a disparu.
+    const content = syncEmbeds(textContentOf(o), ref => {
+      const t = doc.objects[ref];
+      if (!t || t === o) return undefined;
+      if (t.type === "table") fitTable(t, fonts); else if (t.type === "code") fitCode(t, fonts);
+      return t.h;
+    });
+    if (content !== o.props.content) o.props = { ...o.props, content };
+  }
+  const on = isFlow(o) && !o.hidden && o.rot === 0 && page.kind === "page";
+  const full = layoutTextFull(o, fonts);
+  const breaks = on
+    ? flowBreaks(full.lines, i => i === 0 ? page.size.h - page.margins[2] - o.y : page.size.h - page.margins[0] - page.margins[2])
+    : [];
+  if (JSON.stringify(breaks) !== JSON.stringify(o.props.breaks ?? [])) {
+    const { breaks: _old, ...rest } = o.props;
+    o.props = breaks.length ? { ...rest, breaks } : rest;
+  }
+  if (isFlow(o) || was || anchored) { const h = Math.round(layoutTextObject(o, fonts).height * 1e4) / 1e4; if (o.h !== h) o.h = h; }
+  if (breaks.length) {
+    wanted.set(o.id, breaks.length);
+    let have = suitePages(doc, o.id);
+    while (have.length < breaks.length) {
+      const after = have.at(-1) ?? page;
+      const np = insertPage(doc, doc.pages.indexOf(after) + 1, setupOf(page), `${page.name} (suite)`);
+      np.continues = o.id;
+      if (page.master) np.master = page.master;
+      have = suitePages(doc, o.id);
+    }
+  }
+  if (!anchored || o.hidden || o.rot !== 0) return;
+  // Objets ancrés : posés à l'emplacement de leur repère, sur la page de la partie qui le porte.
+  const suites = suitePages(doc, o.id), dxOf = new Map(embedsOf(o).map(e => [e.ref, e.dx ?? 0]));
+  for (const ln of full.lines) {
+    const t = ln.ref ? doc.objects[ln.ref] : undefined;
+    if (!t) continue;
+    const part = breaks.filter(b => b[0] <= ln.top + 1e-6).length, target = part ? suites[part - 1] ?? page : page;
+    const x = o.x + (dxOf.get(ln.ref!) ?? 0), y = (part ? target.margins[0] : o.y) + ln.top - (part ? breaks[part - 1]![0] : 0);
+    if (t.page !== target.id) {
+      const from = doc.pages.find(p => p.id === t.page);
+      if (from) from.order = from.order.filter(i => i !== t.id);
+      target.order = [...target.order.filter(i => i !== t.id), t.id]; // au-dessus du texte
+      t.page = target.id;
+    }
+    if (Math.abs(t.x - x) > 1e-4) t.x = x;
+    if (Math.abs(t.y - y) > 1e-4) t.y = y;
+  }
+}
+
+const textContentOf = (o: SpecObject): RtDoc => o.props.content as RtDoc;
+
+/** Rang (1, 2…) d'une page de suite parmi celles de l'objet ; 0 si ce n'en est pas une. */
+export const suitePageIndex = (doc: SpecDocument, objId: Id, pageId: Id): number => suitePages(doc, objId).findIndex(p => p.id === pageId) + 1;
+
+/** Pages de suite d'un tableau ou d'un texte, dans l'ordre du document. */
 const suitePages = (doc: SpecDocument, tableId: Id) => doc.pages.filter(p => p.continues === tableId);
 
 /**
@@ -350,11 +427,29 @@ const suitePages = (doc: SpecDocument, tableId: Id) => doc.pages.filter(p => p.c
 export function flowObjects(doc: SpecDocument, page: Page): SpecObject[] {
   if (!page.continues || isMaster(page)) return [];
   const o = doc.objects[page.continues];
+  if (o && isFlow(o) && !o.hidden) {
+    const i = suitePages(doc, o.id).indexOf(page) + 1; // i-ème suite
+    if (i < 1 || i > flowBreakList(o).length) return [];
+    return [{ ...o, id: `${o.id}~${i}`, page: page.id, y: page.margins[0], rot: 0, locked: true, props: { ...o.props, part: i } }];
+  }
   if (o?.type !== "table" || o.hidden) return [];
   const b = tableProps(o).breaks, i = suitePages(doc, o.id).indexOf(page) + 1; // i-ème suite
   if (!b || i < 1 || i > b.length) return [];
   const from = b[i - 1]!, to = b[i] ?? tableProps(o).cells.length;
   return [{ ...o, id: `${o.id}~${i}`, page: page.id, y: page.margins[0], rot: 0, locked: true, props: fragmentProps(o.props, from, to) }];
+}
+
+/**
+ * Partie de texte de flux dessinée sur une page de suite sous le point (x, y) de cette page : le texte d'origine, le
+ * numéro de la partie et l'ordonnée où elle commence dans le texte complet. Null : ailleurs, ou page sans texte de suite.
+ */
+export function flowPartAt(doc: SpecDocument, pageId: Id, x: number, y: number, fonts: FontSet): { src: SpecObject; part: number; from: number } | null {
+  const page = doc.pages.find(p => p.id === pageId);
+  const o = page ? flowObjects(doc, page)[0] : undefined;
+  if (!page || !o || !isFlow(o)) return null;
+  const src = doc.objects[page.continues!]!, part = Number(o.props.part), h = layoutTextObject(o, fonts).height;
+  if (x < o.x || x > o.x + o.w || y < o.y || y > o.y + h) return null;
+  return { src, part, from: flowBreakList(src)[part - 1]?.[0] ?? 0 };
 }
 
 /** Étiquette libre pour une nouvelle légende : « fig1 », « tab2 »… */

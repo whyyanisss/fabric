@@ -10,12 +10,22 @@ export type Caret = "start" | "end" | "all";
 
 interface RowView { el: HTMLElement; num: HTMLElement; inputs: HTMLInputElement[] }
 
+export interface TableOptions {
+  /** Faux : tableau sans exécution (SPEC), donc sans points d'arrêt. */
+  breakpoints?: boolean;
+  /** Où poser le menu du clic droit (défaut : la page). */
+  menuHost?: HTMLElement;
+}
+
 export class TableView {
   private store: Store;
   private body: HTMLElement;
   private views = new Map<number, RowView>();
   private execId: number | null = null;
   private menu: HTMLElement | null = null;
+  private readonly options: TableOptions;
+  /** Écouteurs posés sur la fenêtre : retirés par `destroy` quand le tableau est fermé. */
+  private readonly life = new AbortController();
   /** Glisser des lignes par leur numéro : lignes prises, point de départ, destination. */
   private drag: {
     /** move : déplacer des lignes ; select : étendre la sélection ; cell : parti d'une case, pas encore sorti de sa ligne. */
@@ -23,8 +33,9 @@ export class TableView {
     rows: number[]; x: number; y: number; active: boolean; target: number; collapse: number | null;
   } | null = null;
 
-  constructor(host: HTMLElement, store: Store) {
+  constructor(host: HTMLElement, store: Store, options: TableOptions = {}) {
     this.store = store;
+    this.options = options;
     host.innerHTML = `<div class="thead"><span class="num">#</span><span></span>${COLUMNS.map(([k, name]) => `<span class="c-${k}">${name}</span>`).join("")}</div><div class="tbody"></div>`;
     this.body = host.querySelector(".tbody")!;
     this.body.addEventListener("input", e => {
@@ -40,16 +51,17 @@ export class TableView {
     this.body.addEventListener("copy", e => this.copy(e, false));
     this.body.addEventListener("cut", e => this.copy(e, true));
     this.body.addEventListener("pointerdown", e => this.press(e));
-    addEventListener("pointermove", e => this.dragMove(e));
-    addEventListener("pointerup", () => this.release(true));
-    addEventListener("pointercancel", () => this.release(false));
+    const { signal } = this.life;
+    addEventListener("pointermove", e => this.dragMove(e), { signal });
+    addEventListener("pointerup", () => this.release(true), { signal });
+    addEventListener("pointercancel", () => this.release(false), { signal });
     this.body.addEventListener("click", e => {
       const at = this.locate(e.target);
       if (at && (e.target as HTMLElement).classList.contains("plus")) this.insert(at.row + 1);
     });
     this.body.addEventListener("dblclick", e => {
       const at = this.locate(e.target);
-      if (at && (e.target as HTMLElement).classList.contains("num")) this.store.toggleBreakpoint(at.row);
+      if (at && this.options.breakpoints !== false && (e.target as HTMLElement).classList.contains("num")) this.store.toggleBreakpoint(at.row);
     });
     this.body.addEventListener("contextmenu", e => {
       const at = this.locate(e.target);
@@ -58,8 +70,13 @@ export class TableView {
       if (!this.store.selection.has(this.store.rows[at.row]!.id)) this.store.selectOnly(at.row);
       this.openMenu(at.row, e.clientX, e.clientY);
     });
-    addEventListener("pointerdown", e => { if (this.menu && !this.menu.contains(e.target as Node)) this.closeMenu(); }, true);
+    addEventListener("pointerdown", e => { if (this.menu && !this.menu.contains(e.target as Node)) this.closeMenu(); }, { capture: true, signal });
     this.render();
+  }
+
+  destroy(): void {
+    this.closeMenu();
+    this.life.abort();
   }
 
   private locate(target: EventTarget | null): { row: number; col: number } | null {
@@ -76,7 +93,7 @@ export class TableView {
     el.dataset.id = String(id);
     const num = document.createElement("span");
     num.className = "num";
-    num.title = "Clic ou glisser : sélectionner (Maj : plage, Ctrl : ajouter) · glisser une ligne sélectionnée : déplacer · double-clic : point d'arrêt (F9)";
+    num.title = "Clic ou glisser : sélectionner (Maj : plage, Ctrl : ajouter) · glisser une ligne sélectionnée : déplacer" + (this.options.breakpoints === false ? "" : " · double-clic : point d'arrêt (F9)");
     num.tabIndex = -1;
     const plus = document.createElement("button");
     plus.className = "plus";
@@ -380,7 +397,7 @@ export class TableView {
       ["Insérer une ligne au-dessus", "Maj+Entrée", () => this.insert(row)],
       ["Insérer une ligne en dessous", "Ctrl+Entrée", () => this.insert(row + 1)],
       [`Dupliquer${many}`, "Ctrl+D", () => this.duplicateRows()],
-      ["Point d'arrêt", "F9", () => this.store.toggleBreakpoint(row)],
+      ...(this.options.breakpoints === false ? [] : [["Point d'arrêt", "F9", () => this.store.toggleBreakpoint(row)] as [string, string, () => void]]),
       null,
       [`Monter${many}`, "Alt+↑", () => this.moveRows(-1)],
       [`Descendre${many}`, "Alt+↓", () => this.moveRows(1)],
@@ -395,7 +412,7 @@ export class TableView {
       b.onclick = () => { this.closeMenu(); run(); };
       menu.append(b);
     }
-    document.body.append(menu);
+    (this.options.menuHost ?? document.body).append(menu);
     menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 4)}px`;
     menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 4)}px`;
     this.menu = menu;

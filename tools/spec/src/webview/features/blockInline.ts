@@ -1,7 +1,7 @@
-import { blockProps, isCompact, portPlaces, type Side } from "../../core/blocks/blocks.ts";
+import { blockNaturalSize, blockProps, fitBlock, portPlaces, type Side } from "../../core/blocks/blocks.ts";
 import { newPort } from "../../core/blocks/catalog.ts";
 import type { Id, SpecObject } from "../../core/model/types.ts";
-import { edit, flash, sel, sync, workspace } from "../app/context.ts";
+import { edit, flash, fonts, sel, sync, workspace } from "../app/context.ts";
 import { openInline } from "./inline.ts";
 
 /**
@@ -48,13 +48,17 @@ export function renamePortInline(id: Id, portId: string): void {
   });
 }
 
-/** Renomme le titre d'un bloc sur place (le nom d'instance pour un bloc compact). */
+/** Renomme le bloc sur place (son nom, écrit en bas du bloc). */
 export function renameBlockInline(id: Id): void {
   const o = sync.doc?.objects[id];
   if (!o || o.type !== "block" || !sync.editable) return;
-  const p = blockProps(o), compact = isCompact(p);
-  const r = compact ? rectOf(o, 0, o.h - 6.5, o.w, 5) : rectOf(o, 0, 0, o.w, Math.min(10, o.h));
-  openInline({ rect: r, value: p.title, placeholder: compact ? "instance" : "titre", onCommit: v => edit(d => { const t = d.objects[id]!; t.props = { ...t.props, title: v }; }) });
+  const p = blockProps(o), r = rectOf(o, 0, o.h - 6.5, o.w, 5);
+  openInline({ rect: r, value: p.title, placeholder: p.preset === "tf" ? "numérateur, Maj+Entrée, dénominateur" : "nom (Maj+Entrée : nouvelle ligne)", multiline: true, onCommit: v => edit(d => {
+    // Un bloc à sa taille confortable le reste : il s'élargit pour un nom (ou une fonction de transfert) plus long.
+    const t = d.objects[id]!, n = blockNaturalSize(t, fonts!), roomy = t.w >= n.w - 1e-6 && t.h >= n.h - 1e-6;
+    t.props = { ...t.props, title: v };
+    if (roomy) fitBlock(t, fonts!);
+  }) });
 }
 
 /** « + » d'un côté : ajoute un port (entrée à gauche, en haut et en bas ; sortie à droite), puis le fait nommer. */

@@ -92,7 +92,7 @@ export async function applyFonts(m: Extract<HostMessage, { type: "fonts" }>): Pr
   // Hauteurs des textes, tableaux, blocs… remesurées avec les nouvelles polices (sans étape d'annulation).
   sync.setNormalizer(normalize);
   render();
-  if (m.missing.length) flash(`${m.missing.join(", ")} introuvable : IBM Plex utilisée.`);
+  if (m.missing.length) flash(`${m.missing.join(", ")} introuvable, ou pas à chasse fixe pour le code : IBM Plex utilisée.`);
 }
 
 

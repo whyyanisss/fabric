@@ -17,6 +17,17 @@ test("commandes, et texte libre qui filtre", () => {
   assert.equal(parseCommand("labo", tools).type, "filter");
 });
 
+test("cours et TD : nouvelle séance datée, matière en capitale", () => {
+  assert.deepEqual(parseCommand("cours archi CM3", tools, "2026-12-18"), { type: "course", template: "cours", subject: "Archi", name: "Archi 2026-12-18 CM3" });
+  assert.deepEqual(parseCommand("td archi 2", tools, "2026-12-18"), { type: "course", template: "td", subject: "Archi", name: "Archi 2026-12-18 2" });
+  assert.equal(parseCommand("cours", tools).type, "filter");
+});
+
+test("chercher : cherche dans les documents", () => {
+  assert.deepEqual(parseCommand("chercher aléa de données", tools), { type: "search", query: "aléa de données" });
+  assert.equal(parseCommand("chercher", tools).type, "filter");
+});
+
 test("complétion et filtrage", () => {
   assert.equal(complete("sp", tools), "spec ");
   assert.equal(complete("spec a", tools), "spec a");

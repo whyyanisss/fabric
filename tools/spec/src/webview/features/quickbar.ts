@@ -53,7 +53,7 @@ function buttons(objs: SpecObject[]): Btn[] {
     };
     out.push({ icon: "rowPlus", title: "Ligne en dessous", run: op("rowBelow") });
     out.push({ icon: "colPlus", title: "Colonne à droite", run: op("colRight") });
-  } else if (one && ["text", "shape", "state", "code", "math", "timing", "caption"].includes(one.type)) {
+  } else if (one && ["text", "shape", "state", "code", "math", "timing", "asmpipe", "filetree", "caption"].includes(one.type)) {
     out.push({ icon: "rename", title: "Modifier (double-clic, Entrée)", run: editSelection });
   } else if (objs.length > 1) {
     const al = (icon: string, title: string, mode: Parameters<typeof alignObjects>[2]) => out.push({ icon, title, run: () => edit(d => alignObjects(d, sel.ids, mode)) });

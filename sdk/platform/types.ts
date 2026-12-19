@@ -60,6 +60,8 @@ export interface Platform {
     writeBytes(path: string, bytes: Uint8Array): Promise<void>;
     exists(path: string): Promise<boolean>;
     mkdir(path: string): Promise<void>;
+    /** Renomme ou déplace un fichier ou un dossier, sans rien écraser (bureau seulement). */
+    rename(from: string, to: string): Promise<void>;
     listDir(path: string): Promise<{ name: string; dir: boolean }[]>;
     /** Dates de modification en ms (null : fichier absent). */
     mtimes(paths: string[]): Promise<(number | null)[]>;

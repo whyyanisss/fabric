@@ -76,7 +76,7 @@ function fill(m: HTMLElement, items: (MenuItem | "-")[], sub: boolean): void {
 /** Sans accents ni casse : « memoire » trouve « Mémoire ». */
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-export function showMenu(x: number, y: number, items: (MenuItem | "-")[], opts: { search?: string } = {}): void {
+export function showMenu(x: number, y: number, items: (MenuItem | "-")[], opts: { search?: string; typedOnly?: boolean } = {}): void {
   closeMenu();
   const m = document.createElement("div");
   m.className = "ctxmenu";
@@ -88,11 +88,22 @@ export function showMenu(x: number, y: number, items: (MenuItem | "-")[], opts: 
     m.append(input);
   }
   fill(m, items, false);
+  const initial = [...m.children].filter(el => el !== input); // le champ ne bouge pas : le déplacer lui ferait perdre le curseur
+  // `typedOnly` : seul le champ s'affiche tant qu'on n'a rien tapé.
+  const idle = (words: string[]) => !!opts.typedOnly && !words.length;
+  if (opts.typedOnly) for (const el of initial) (el as HTMLElement).hidden = true;
   input?.addEventListener("input", () => {
     const words = fold(input!.value).split(/\s+/).filter(Boolean);
-    for (const el of m.children) {
-      if (el instanceof HTMLButtonElement) el.hidden = !words.every(w => el.dataset.find!.includes(w));
-      else if (el instanceof HTMLHRElement) el.hidden = words.length > 0;
+    // Les noms qui commencent par la saisie passent devant (Entrée prend le premier) ; saisie vide : ordre d'origine.
+    const rank = (el: Element) => {
+      if (!(el instanceof HTMLButtonElement) || !words.length) return 0;
+      const name = fold(el.querySelector("span")!.textContent!), q = words.join(" ");
+      return name === q ? 0 : name.startsWith(q) ? 1 : ` ${name}`.includes(` ${words[0]}`) ? 2 : ` ${el.dataset.find}`.includes(` ${words[0]}`) ? 3 : 4;
+    };
+    m.append(...[...initial].sort((a, b) => rank(a) - rank(b)));
+    for (const el of initial) {
+      if (el instanceof HTMLButtonElement) el.hidden = idle(words) || !words.every(w => el.dataset.find!.includes(w));
+      else if (el instanceof HTMLHRElement) el.hidden = idle(words) || words.length > 0;
     }
   });
   input?.addEventListener("keydown", e => {
@@ -103,7 +114,8 @@ export function showMenu(x: number, y: number, items: (MenuItem | "-")[], opts: 
   document.body.append(m);
   const r = m.getBoundingClientRect();
   m.style.left = `${Math.max(4, Math.min(x, innerWidth - r.width - 4))}px`;
-  m.style.top = `${Math.max(4, Math.min(y, innerHeight - r.height - 4))}px`;
+  m.style.top = `${Math.max(4, Math.min(y, innerHeight - (opts.typedOnly ? innerHeight * 0.4 : r.height) - 4))}px`;
+  if (opts.typedOnly) m.style.maxHeight = "40vh";
   open = m;
   ((input ?? m.querySelector("button:not(:disabled)")) as HTMLElement | null)?.focus();
 }

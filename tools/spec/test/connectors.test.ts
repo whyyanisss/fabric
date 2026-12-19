@@ -11,7 +11,7 @@ import {
 import { blockProps, portPlaces } from "../src/core/blocks/blocks.ts";
 import { createBlock } from "../src/core/blocks/catalog.ts";
 import {
-  connectorProps, connectorScene, createConnector, orthogonalVia, relayoutConnectors, resolveEnd, type End
+  connectorProps, connectorScene, createConnector, orthogonal, orthogonalVia, relayoutConnectors, resolveEnd, type End
 } from "../src/core/connectors/connectors.ts";
 import { objectItem } from "../src/core/scene/scene.ts";
 import { exportPdf } from "../src/export/pdf.ts";
@@ -38,7 +38,7 @@ const orthogonalOnly = (p: [number, number][]) => p.every((q, i) => i === 0 || q
 test("deux ports face à face à la même hauteur : fil droit, sans coude", () => {
   const { d, page, add } = setup();
   const r = add(createBlock("reg", page, 20, 40, FONTS, { doc: d }));
-  const a = add(createBlock("not", page, 70, 40, FONTS, { doc: d }));
+  const a = add(createBlock("shl", page, 70, 40, FONTS, { doc: d }));
   const c = wire(d, page, { obj: r.id, port: port(r, "q") }, { obj: a.id, port: port(a, "a") });
   const p = pts(c);
   assert.equal(p.length, 2);
@@ -61,7 +61,7 @@ test("hauteurs différentes : fil orthogonal, départ et arrivée perpendiculair
 test("les fils suivent les blocs ; les propriétés ne sont remplacées que si le tracé change", () => {
   const { d, page, add } = setup();
   const r = add(createBlock("reg", page, 20, 40, FONTS, { doc: d }));
-  const a = add(createBlock("not", page, 70, 40, FONTS, { doc: d }));
+  const a = add(createBlock("shl", page, 70, 40, FONTS, { doc: d }));
   const c = wire(d, page, { obj: r.id, port: port(r, "q") }, { obj: a.id, port: port(a, "a") });
   const before = c.props;
   assert.equal(relayoutConnectors(d), 0);
@@ -76,7 +76,7 @@ test("les fils suivent les blocs ; les propriétés ne sont remplacées que si l
 test("supprimer un bloc supprime ses connexions ; dupliquer deux blocs duplique le fil qui les relie", () => {
   const { d, page, add } = setup();
   const r = add(createBlock("reg", page, 20, 40, FONTS, { doc: d }));
-  const a = add(createBlock("not", page, 70, 40, FONTS, { doc: d }));
+  const a = add(createBlock("shl", page, 70, 40, FONTS, { doc: d }));
   const b = add(createBlock("output", page, 120, 40, FONTS, { doc: d }));
   const c1 = wire(d, page, { obj: r.id, port: port(r, "q") }, { obj: a.id, port: port(a, "a") });
   wire(d, page, { obj: a.id, port: port(a, "y") }, { obj: b.id, port: port(b, "a") });
@@ -98,7 +98,7 @@ test("supprimer un bloc supprime ses connexions ; dupliquer deux blocs duplique 
 test("coller un fil sans sa cible : l'extrémité devient un point libre à sa position", () => {
   const { d, page, add } = setup();
   const r = add(createBlock("reg", page, 20, 40, FONTS, { doc: d }));
-  const a = add(createBlock("not", page, 70, 40, FONTS, { doc: d }));
+  const a = add(createBlock("shl", page, 70, 40, FONTS, { doc: d }));
   const c = wire(d, page, { obj: r.id, port: port(r, "q") }, { obj: a.id, port: port(a, "a") });
   const clip = copyObjects(d, [c.id]);
   const [nid] = pasteObjects(d, clip, page, 0, 10);
@@ -112,7 +112,7 @@ test("coller un fil sans sa cible : l'extrémité devient un point libre à sa p
 test("port supprimé : l'extrémité se détache en point libre, le document reste valide", () => {
   const { d, page, add } = setup();
   const r = add(createBlock("reg", page, 20, 40, FONTS, { doc: d }));
-  const a = add(createBlock("not", page, 70, 40, FONTS, { doc: d }));
+  const a = add(createBlock("shl", page, 70, 40, FONTS, { doc: d }));
   const c = wire(d, page, { obj: r.id, port: port(r, "q") }, { obj: a.id, port: port(a, "a") });
   const last = pts(c).at(-1);
   a.props = { ...a.props, ports: blockProps(a).ports.filter(p => p.name !== "a") };
@@ -127,7 +127,10 @@ test("coudes fixés : le fil passe par eux et reste orthogonal", () => {
   const p = orthogonalVia({ x: 0, y: 0, nx: 1, ny: 0 }, { x: 60, y: 30, nx: -1, ny: 0 }, [{ x: 20, y: -10 }, { x: 40, y: 10 }]);
   const q = p.map(v => [v.x, v.y] as [number, number]);
   assert.ok(orthogonalOnly(q), JSON.stringify(q));
-  assert.ok(q.some(([x, y]) => x === 20 && y === -10) && q.some(([x, y]) => x === 40 && y === 10));
+  // Les points de passage sont sur le tracé (coudes, ou milieu d'un tronçon si le coude serait inutile).
+  const on = (px: number, py: number) => q.some(([x, y], i) => i > 0 && px >= Math.min(x, q[i - 1]![0]) && px <= Math.max(x, q[i - 1]![0]) && py >= Math.min(y, q[i - 1]![1]) && py <= Math.max(y, q[i - 1]![1]));
+  assert.ok(on(20, -10) && on(40, 10), JSON.stringify(q));
+  assert.ok(q.length <= 6, "pas de décrochements inutiles");
 });
 
 test("ancre sur une forme tournée de 90° : point et direction tournés avec elle", () => {
@@ -152,7 +155,7 @@ test("courbe : quatre points, tangente au port de départ", () => {
 test("scène : fil en premier (zone de clic), pointe, notation de bus, étiquette sur fond blanc", () => {
   const { d, page, add } = setup();
   const r = add(createBlock("reg", page, 20, 40, FONTS, { doc: d }));
-  const a = add(createBlock("not", page, 90, 60, FONTS, { doc: d }));
+  const a = add(createBlock("shl", page, 90, 60, FONTS, { doc: d }));
   const c = wire(d, page, { obj: r.id, port: port(r, "q") }, { obj: a.id, port: port(a, "a") });
   c.props = { ...c.props, label: "data[7:0]" };
   const s = connectorScene(c, FONTS);
@@ -220,4 +223,27 @@ test("routage : le fil contourne un bloc posé entre ses deux extrémités", () 
     const [x0, y0] = p[k - 1]!, [x1, y1] = p[k]!;
     for (let t = 0; t <= 1; t += 0.05) assert.ok(!inside(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t), `traverse r1 : ${JSON.stringify(p)}`);
   }
+});
+
+test("routage : pas de coude arrière ni de tronçon minuscule entre deux ports très proches", () => {
+  const R = { nx: 1, ny: 0 }, L = { nx: -1, ny: 0 };
+  for (const gap of [3, 6, 8]) {
+    const p = orthogonal({ x: 0, y: 0, ...R }, { x: gap, y: 10, ...L });
+    assert.equal(p.length, 4, `écart ${gap}`);
+    assert.ok(p[1]!.x > 0 && p[1]!.x < gap, `le coude est entre les ports (écart ${gap}) : ${JSON.stringify(p)}`);
+  }
+});
+
+test("routage : un fil direct ne traverse pas un bloc posé entre ses deux ports", () => {
+  const p = orthogonal({ x: 0, y: 0, nx: 1, ny: 0 }, { x: 60, y: 0, nx: -1, ny: 0 }, [{ x: 20, y: -10, w: 20, h: 20 }]);
+  assert.ok(p.length > 2);
+  for (let i = 1; i < p.length; i++) {
+    const a = p[i - 1]!, b = p[i]!;
+    assert.ok(Math.max(a.x, b.x) <= 20 || Math.min(a.x, b.x) >= 40 || Math.max(a.y, b.y) <= -10 || Math.min(a.y, b.y) >= 10, JSON.stringify(p));
+  }
+});
+
+test("routage par points de passage : un bloc déplacé ne laisse pas de décrochement", () => {
+  const p = orthogonalVia({ x: 0, y: 0, nx: 1, ny: 0 }, { x: 40, y: 25, nx: -1, ny: 0 }, [{ x: 20, y: 0 }, { x: 20, y: 20 }]);
+  assert.equal(p.length, 4, JSON.stringify(p));
 });

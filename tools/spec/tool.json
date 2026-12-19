@@ -1,7 +1,7 @@
 {
   "id": "spec",
   "name": "SPEC",
-  "version": "1.0.1",
+  "version": "1.5.0",
   "description": "Éditeur graphique de documentation technique : pages, blocs, machines à états, connexions, tableaux, chronogrammes, import Verilog, export PDF / SVG / PNG.",
   "color": "#6D28D9",
   "icon": "icon.svg",
@@ -39,6 +39,18 @@
     {
       "id": "fsm",
       "label": "machine à états"
+    },
+    {
+      "id": "cours",
+      "label": "cours (séance)"
+    },
+    {
+      "id": "td",
+      "label": "TD / exercices"
+    },
+    {
+      "id": "fiche",
+      "label": "fiche de révision"
     }
   ]
 }

@@ -8,7 +8,7 @@ import {
 import { documentFonts, fontIndex, packFonts } from "./fonts.ts";
 import { LibraryService } from "./library.ts";
 import { readDefaults, watchDefaults, writeDefault } from "./defaults.ts";
-import { assetDataUrl, exportImage, exportJson, exportPdf, type DocRef } from "./exports.ts";
+import { assetDataUrl, exportImage, exportJson, exportNotebook, exportPdf, type DocRef } from "./exports.ts";
 
 /**
  * Hôte de SPEC dans Fabric : remplace l'extension VS Code (host/editorProvider.ts). L'interface d'édition
@@ -66,6 +66,7 @@ export class SpecHost {
     switch (msg.type) {
       case "ready":
         this.post({ type: "load", text: this.text, fileName: this.name });
+        this.postFileState();
         this.post({ type: "defaults", defaults: await readDefaults() });
         this.post({ type: "library", libraries: await this.library.all() });
         break;
@@ -87,7 +88,6 @@ export class SpecHost {
         break;
       }
       case "saveAsset":
-      case "pickImage":
       case "loadAssets":
         await this.assets(msg);
         break;
@@ -142,10 +142,13 @@ export class SpecHost {
         if (msg.command === "viewJson") await ui.showText(`JSON — ${this.name}`, this.text);
         break;
       case "exportImage":
-        await exportImage(this.ref, msg);
+        await exportImage(this.ref, msg, data => this.post({ type: "clipboardImage", data }));
         break;
       case "exportJson":
         await exportJson(this.ref);
+        break;
+      case "exportNotebook":
+        await exportNotebook(this.ref);
         break;
       case "export":
         await exportPdf(this.ref);
@@ -155,7 +158,21 @@ export class SpecHost {
 
   /* ---------- Fichier ---------- */
 
+  /** Dernier enregistrement raté, jusqu'au prochain qui réussit. */
+  private saveBroken = false;
+
+  private postFileState(): void {
+    this.post({ type: "fileState", state: this.saveBroken ? "failed" : this.dirty ? "modified" : "saved" });
+  }
+
+  private saveFailed(e: unknown): void {
+    this.saveBroken = true;
+    this.postFileState();
+    ui.saveFailed(e);
+  }
+
   private async updateTitle(): Promise<void> {
+    this.postFileState();
     document.title = `${this.dirty ? "● " : ""}${this.name} — SPEC`;
     await win.setTitle(document.title).catch(() => {});
   }
@@ -168,10 +185,11 @@ export class SpecHost {
     try {
       await fs.writeText(this.file, text);
       this.saved = text;
+      this.saveBroken = false;
       await this.updateTitle();
       return true;
     } catch (e) {
-      ui.toast(`Enregistrement impossible — ${(e as Error).message}`, { kind: "error" });
+      this.saveFailed(e);
       return false;
     }
   }
@@ -192,9 +210,10 @@ export class SpecHost {
       }
     }
     try { await fs.writeText(target, this.text); }
-    catch (e) { ui.toast(`Enregistrement impossible — ${(e as Error).message}`, { kind: "error" }); return; }
+    catch (e) { this.saveFailed(e); return; }
     this.file = target;
     this.saved = this.text;
+    this.saveBroken = false;
     addRecent(target, "spec");
     history.replaceState(null, "", `?file=${encodeURIComponent(target)}`);
     this.post({ type: "load", text: this.text, fileName: this.name });
@@ -275,7 +294,7 @@ export class SpecHost {
    * Images : rangées dans `<nom>.assets/` à côté du document, nommées par leur empreinte (une image collée deux fois
    * n'est enregistrée qu'une fois). L'affichage reçoit des URL data:.
    */
-  private async assets(msg: Extract<WebviewMessage, { type: "saveAsset" | "pickImage" | "loadAssets" }>): Promise<void> {
+  private async assets(msg: Extract<WebviewMessage, { type: "saveAsset" | "loadAssets" }>): Promise<void> {
     if (msg.type === "loadAssets") {
       const data: Record<string, string | null> = {};
       for (const p of msg.paths) { this.assetPaths.add(p); data[p] = await assetDataUrl(this.dir, p); }
@@ -283,17 +302,7 @@ export class SpecHost {
       if (Object.values(data).includes(null)) await this.offerFolder();
       return;
     }
-    let bytes: Uint8Array, mime: string;
-    if (msg.type === "pickImage") {
-      const pick = await openDialog({ defaultPath: this.dir, filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "svg"] }] });
-      if (!pick) return;
-      bytes = await fs.readBytes(pick);
-      const ext = path.extname(pick);
-      mime = ext === ".svg" ? "image/svg+xml" : ext === ".png" ? "image/png" : "image/jpeg";
-    } else {
-      bytes = fromBase64(msg.data);
-      mime = msg.mime;
-    }
+    const bytes = fromBase64(msg.data), mime = msg.mime;
     if (!isImageMime(mime)) { ui.toast("Seules les images PNG, JPEG et SVG sont prises en charge.", { kind: "warn" }); return; }
     const hash = (await sha1Hex(bytes)).slice(0, 16);
     const rel = `${this.name.replace(/\.spec\.json$/i, "")}.assets/${hash}.${extOf(mime)}`;

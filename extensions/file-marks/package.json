@@ -1,0 +1,223 @@
+{
+  "name": "file-marks",
+  "displayName": "File Marks + Aligne",
+  "description": "Marque les fichiers, aligne les déclarations C++ et montre les membres de la classe",
+  "version": "0.5.1",
+  "publisher": "local",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "main": "./src/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "fileMarks.protected",
+        "title": "⛔ Ne pas toucher"
+      },
+      {
+        "command": "fileMarks.edit",
+        "title": "✎ À modifier"
+      },
+      {
+        "command": "fileMarks.review",
+        "title": "? À vérifier"
+      },
+      {
+        "command": "fileMarks.ok",
+        "title": "✓ OK"
+      },
+      {
+        "command": "fileMarks.wip",
+        "title": "… En cours"
+      },
+      {
+        "command": "fileMarks.important",
+        "title": "★ Important"
+      },
+      {
+        "command": "fileMarks.later",
+        "title": "⏸ Plus tard"
+      },
+      {
+        "command": "fileMarks.clear",
+        "title": "Retirer la marque"
+      },
+      {
+        "command": "aligne.align",
+        "title": "Aligner"
+      },
+      {
+        "command": "classView.refresh",
+        "title": "Actualiser la vue Classe",
+        "icon": "$(refresh)"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "fileMarks.menu",
+        "label": "Marquer"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "submenu": "fileMarks.menu",
+          "group": "7_marks"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "submenu": "fileMarks.menu",
+          "group": "7_marks"
+        }
+      ],
+      "fileMarks.menu": [
+        {
+          "command": "fileMarks.protected",
+          "group": "1@1"
+        },
+        {
+          "command": "fileMarks.edit",
+          "group": "1@2"
+        },
+        {
+          "command": "fileMarks.review",
+          "group": "1@3"
+        },
+        {
+          "command": "fileMarks.ok",
+          "group": "1@4"
+        },
+        {
+          "command": "fileMarks.wip",
+          "group": "1@5"
+        },
+        {
+          "command": "fileMarks.important",
+          "group": "1@6"
+        },
+        {
+          "command": "fileMarks.later",
+          "group": "1@7"
+        },
+        {
+          "command": "fileMarks.clear",
+          "group": "2@1"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "aligne.align",
+          "when": "editorLangId == cpp || editorLangId == c",
+          "group": "1_modification"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "aligne.align",
+          "when": "editorLangId == cpp || editorLangId == c"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "classView.refresh",
+          "when": "view == classView.members",
+          "group": "navigation"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "classView",
+          "title": "Classe",
+          "icon": "$(symbol-class)"
+        }
+      ]
+    },
+    "views": {
+      "classView": [
+        {
+          "id": "classView.members",
+          "name": "Membres"
+        }
+      ]
+    },
+    "colors": [
+      {
+        "id": "fileMarks.protected",
+        "description": "Couleur du nom pour « Ne pas toucher »",
+        "defaults": {
+          "dark": "charts.orange",
+          "light": "charts.orange",
+          "highContrast": "charts.orange",
+          "highContrastLight": "charts.orange"
+        }
+      },
+      {
+        "id": "fileMarks.edit",
+        "description": "Couleur du nom pour « À modifier »",
+        "defaults": {
+          "dark": "charts.blue",
+          "light": "charts.blue",
+          "highContrast": "charts.blue",
+          "highContrastLight": "charts.blue"
+        }
+      },
+      {
+        "id": "fileMarks.review",
+        "description": "Couleur du nom pour « À vérifier »",
+        "defaults": {
+          "dark": "charts.purple",
+          "light": "charts.purple",
+          "highContrast": "charts.purple",
+          "highContrastLight": "charts.purple"
+        }
+      },
+      {
+        "id": "fileMarks.ok",
+        "description": "Couleur du nom pour « OK »",
+        "defaults": {
+          "dark": "charts.green",
+          "light": "charts.green",
+          "highContrast": "charts.green",
+          "highContrastLight": "charts.green"
+        }
+      },
+      {
+        "id": "fileMarks.wip",
+        "description": "Couleur du nom pour « En cours »",
+        "defaults": {
+          "dark": "charts.yellow",
+          "light": "charts.yellow",
+          "highContrast": "charts.yellow",
+          "highContrastLight": "charts.yellow"
+        }
+      },
+      {
+        "id": "fileMarks.important",
+        "description": "Couleur du nom pour « Important »",
+        "defaults": {
+          "dark": "terminal.ansiMagenta",
+          "light": "terminal.ansiMagenta",
+          "highContrast": "terminal.ansiMagenta",
+          "highContrastLight": "terminal.ansiMagenta"
+        }
+      },
+      {
+        "id": "fileMarks.later",
+        "description": "Couleur du nom pour « Plus tard »",
+        "defaults": {
+          "dark": "descriptionForeground",
+          "light": "descriptionForeground",
+          "highContrast": "descriptionForeground",
+          "highContrastLight": "descriptionForeground"
+        }
+      }
+    ]
+  }
+}

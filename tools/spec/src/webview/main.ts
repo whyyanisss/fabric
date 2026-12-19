@@ -18,9 +18,12 @@ import * as clipboard from "./features/clipboard.ts";
 import * as images from "./features/images.ts";
 import * as quickbar from "./features/quickbar.ts";
 import * as help from "./features/help.ts";
+import * as notes from "./features/notes.ts";
+import { installPanelResize } from "./features/resize.ts";
 import { loadFonts } from "./services/fontLoader.ts";
 
-for (const m of [actions, input, messages, debug, clipboard, images, quickbar, help]) m.install();
+for (const m of [actions, input, messages, debug, clipboard, images, quickbar, help, notes]) m.install();
+installPanelResize();
 
 $("#st-hint").textContent = HINT;
 try { if (localStorage.getItem("spec.props") === "0") showProps(false); } catch { /* stockage indisponible */ }

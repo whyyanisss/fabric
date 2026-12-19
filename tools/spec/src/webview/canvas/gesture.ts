@@ -24,6 +24,8 @@ export interface InteractContext {
   addPort(id: Id, side: "left" | "right" | "top" | "bottom"): void;
   /** Après un déplacement d'objets (même étape d'annulation) : leurs ports reliés s'alignent sur leurs fils. */
   afterMove(d: SpecDocument, ids: Id[]): void;
+  /** Fil créé : le port d'arrivée vient en face du départ (fil droit, sans coudes pour rien). */
+  afterWire(d: SpecDocument, id: Id): void;
   /** Style par défaut de son genre appliqué à un objet qu'on crée (renvoie l'objet). */
   withDefaults(o: SpecObject): SpecObject;
   /** Champs de bits : nommer sur place les bits a..b (petit champ de saisie posé sur la case). */
@@ -70,6 +72,8 @@ export type Gesture =
   | { kind: "resize"; pageId: Id; id: Id; handle: Handle; start: Box; rot: number; cx0: number; cy0: number; guides: GuideSet; box: Box }
   | { kind: "rotate"; pageId: Id; id: Id; start: number; rot: number }
   | { kind: "endpoint"; pageId: Id; id: Id; which: "p1" | "p2"; fixed: Point; guides: GuideSet; obj: SpecObject }
+  /** Coin d'une sélection multiple : facteur k autour du coin opposé, objets agrandis en aperçu. */
+  | { kind: "gscale"; pageId: Id; anchor: Point; corner: Point; k: number; next: Map<Id, SpecObject> }
   | { kind: "marquee"; pageId: Id; x0: number; y0: number; x1: number; y1: number; add: boolean; base: Id[] }
   | { kind: "create"; pageId: Id; tool: Tool; x0: number; y0: number; x1: number; y1: number; moved: boolean; shift: boolean }
   /** Tracé d'un fil depuis un port, un bord ou un point libre. */

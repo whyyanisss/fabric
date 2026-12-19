@@ -4,6 +4,7 @@ import { decode } from "./decode.ts";
 import { TEXT_BASE } from "./isa.ts";
 import { DEPTHS, Pipeline, type Depth } from "./pipeline.ts";
 import type { Simulator } from "./simulator.ts";
+import { Superscalar } from "./ss2.ts";
 
 export interface Pipelines {
   /** Avec envois (bypass). */
@@ -12,8 +13,13 @@ export interface Pipelines {
   plain: Pipeline;
 }
 
-/** Les modèles à 5 et à 7 étages, alimentés ensemble : on passe de l'un à l'autre sans relancer le programme. */
-export function tracePipelines(sim: Simulator, keep?: number): Record<Depth, Pipelines> {
+export type Traces = Record<Depth, Pipelines> & {
+  /** Superscalaire à 2 voies (SS2, 5 étages). */
+  ss2: { forwarded: Superscalar; plain: Superscalar };
+};
+
+/** Tous les modèles sont alimentés ensemble : on passe de l'un à l'autre sans relancer le programme. */
+export function tracePipelines(sim: Simulator, keep?: number): Traces {
   const program = sim.program;
   const names = new Map<number, string>();
   for (const [name, addr] of program.labels) if (addr >= TEXT_BASE && addr < program.textEnd) names.set(addr, name);
@@ -22,19 +28,23 @@ export function tracePipelines(sim: Simulator, keep?: number): Record<Depth, Pip
     const options = { depth, delaySlot: sim.delaySlot, keep };
     return { forwarded: new Pipeline({ ...options, forwarding: true }), plain: new Pipeline({ ...options, forwarding: false }) };
   };
-  const out: Record<Depth, Pipelines> = { 5: build(5), 7: build(7) };
+  const wide = (forwarding: boolean) => new Superscalar({ forwarding, delaySlot: sim.delaySlot, keep });
+  const out: Traces = { 5: build(5), 7: build(7), ss2: { forwarded: wide(true), plain: wide(false) } };
 
   sim.onExecute = e => {
     const input = { pc: e.pc, taken: e.taken, info: decode(e.word, e.pc, { v0: e.v0, label }) };
     // Les instructions que le matériel chargerait à tort : à la suite du branchement, après son delay slot.
     const wrong: { pc: number; text: string }[] = [];
     if (e.taken) {
-      for (let pc = e.pc + (sim.delaySlot ? 8 : 4); wrong.length < 2 && pc < program.textEnd; pc += 4) wrong.push({ pc, text: decode(sim.read(pc, 4), pc, { label }).text });
+      for (let pc = e.pc + (sim.delaySlot ? 8 : 4); wrong.length < 3 && pc < program.textEnd; pc += 4) wrong.push({ pc, text: decode(sim.read(pc, 4), pc, { label }).text });
     }
     for (const depth of DEPTHS) {
-      out[depth].forwarded.push(input, wrong);
-      out[depth].plain.push(input, wrong);
+      // Un pipeline scalaire ne charge jamais plus de deux instructions à tort.
+      out[depth].forwarded.push(input, wrong.slice(0, 2));
+      out[depth].plain.push(input, wrong.slice(0, 2));
     }
+    out.ss2.forwarded.push(input, wrong);
+    out.ss2.plain.push(input, wrong);
   };
   return out;
 }

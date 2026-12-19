@@ -1,9 +1,10 @@
 import { timingScene } from "../timing/timing.ts";
+import { asmPipeScene } from "../asmpipe/asmpipe.ts";
+import { fileTreeScene } from "../filetree/filetree.ts";
 import { bitfieldScene } from "../bitfield/bitfield.ts";
+import { plotScene } from "../plot/plot.ts";
 import type { Page, SpecDocument, SpecObject } from "../model/types.ts";
-import { layoutRichText, plainDoc, type FontSet, type RtDoc, type TextFragment, type TextLayout } from "../text/index.ts";
-import { scaleLayout } from "../text/layout.ts";
-import type { ExtraFamily } from "../text/fonts.ts";
+import { layoutRichText, mathPaths, type FontSet, type TextFragment } from "../text/index.ts";
 import { labelFrame, shapePaths, shapeProps, shapeStyle, type ScenePath } from "../shapes/shapes.ts";
 import { aabb, type Box } from "../geometry/geometry.ts";
 import { blockScene } from "../blocks/blocks.ts";
@@ -27,7 +28,7 @@ import { bindFields, captionScene, fieldValues, flowObjects, hasFields, masterOf
  */
 
 export interface SceneItem {
-  kind: "text" | "shape" | "block" | "connector" | "state" | "table" | "instance" | "code" | "math" | "caption" | "toc" | "image" | "timing" | "bitfield";
+  kind: "text" | "shape" | "block" | "connector" | "state" | "table" | "instance" | "code" | "math" | "caption" | "toc" | "image" | "timing" | "bitfield" | "asmpipe" | "filetree" | "plot";
   id: string;
   x: number;
   y: number;
@@ -44,19 +45,8 @@ export interface SceneItem {
   images?: SceneImage[];
 }
 
-/** Contenu d'un objet texte ; un contenu absent donne un paragraphe vide. */
-export const textContent = (o: SpecObject): RtDoc => (o.props.content as RtDoc | undefined) ?? plainDoc();
-
-/** Style propre à une zone de texte (J15) : police supplémentaire, corps (pt) et couleur du texte courant. */
-export interface TextBoxStyle { font?: ExtraFamily; textSize?: number; textColor?: string }
-export const TEXT_SIZE = 10.5;
-export const textBoxStyle = (o: { style: Record<string, unknown> }) => o.style as TextBoxStyle;
-
-export function layoutTextObject(o: SpecObject, fonts: FontSet): TextLayout {
-  const st = textBoxStyle(o), k = (st.textSize ?? TEXT_SIZE) / TEXT_SIZE;
-  const l = layoutRichText(textContent(o), o.w / k, fonts, { ...(st.font ? { family: st.font } : {}), ...(st.textColor ? { color: st.textColor } : {}) });
-  return scaleLayout(l, k);
-}
+export { TEXT_SIZE, layoutTextObject, textBoxStyle, textContent, type TextBoxStyle } from "../text/textobject.ts";
+import { layoutTextObject } from "../text/textobject.ts";
 
 const rectD = (x: number, y: number, w: number, h: number) => `M${x} ${y}L${x + w} ${y}L${x + w} ${y + h}L${x} ${y + h}Z`;
 
@@ -68,7 +58,7 @@ export function layoutLabel(o: SpecObject, fonts: FontSet): { fragments: TextFra
   const dy = frame.valign === "middle" ? frame.y + (frame.h - l.height) / 2 : frame.y;
   return {
     fragments: l.fragments.map(f => ({ ...f, x: f.x + frame.x, y: f.y + dy })),
-    paths: l.rects.map(r => ({ d: rectD(r.x + frame.x, r.y + dy, r.w, r.h), fill: r.fill, fillOpacity: 1, stroke: r.stroke ?? null, width: r.strokeWidth ?? 0.2, dash: null, cap: "butt" as const, opacity: 1 })),
+    paths: [...l.rects.map(r => ({ d: rectD(r.x + frame.x, r.y + dy, r.w, r.h), fill: r.fill, fillOpacity: 1, stroke: r.stroke ?? null, width: r.strokeWidth ?? 0.2, dash: null, cap: "butt" as const, opacity: 1 })), ...mathPaths(l, frame.x, dy)],
     height: l.height,
     frame
   };
@@ -82,7 +72,7 @@ export function objectItem(o: SpecObject, fonts: FontSet): SceneItem | null {
     return {
       kind: "text", id: o.id, x: o.x, y: o.y, w: o.w, h: l.height, rot: o.rot, linear: false,
       fragments: l.fragments,
-      paths: l.rects.map(r => ({ d: rectD(r.x, r.y, r.w, r.h), fill: r.fill, fillOpacity: 1, stroke: r.stroke ?? null, width: r.strokeWidth ?? 0.2, dash: null, cap: "butt", opacity: 1 }))
+      paths: [...l.rects.map(r => ({ d: rectD(r.x, r.y, r.w, r.h), fill: r.fill, fillOpacity: 1, stroke: r.stroke ?? null, width: r.strokeWidth ?? 0.2, dash: null, cap: "butt" as const, opacity: 1 })), ...mathPaths(l)]
     };
   }
   if (o.type === "shape") {
@@ -106,6 +96,18 @@ export function objectItem(o: SpecObject, fonts: FontSet): SceneItem | null {
   if (o.type === "timing") {
     const t = timingScene(o, fonts);
     return { kind: "timing", id: o.id, x: o.x, y: o.y, w: o.w, h: t.height, rot: o.rot, linear: false, paths: t.paths, fragments: t.fragments };
+  }
+  if (o.type === "asmpipe") {
+    const t = asmPipeScene(o, fonts);
+    return { kind: "asmpipe", id: o.id, x: o.x, y: o.y, w: o.w, h: t.height, rot: o.rot, linear: false, paths: t.paths, fragments: t.fragments };
+  }
+  if (o.type === "plot") {
+    const t = plotScene(o, fonts);
+    return { kind: "plot", id: o.id, x: o.x, y: o.y, w: o.w, h: o.h, rot: o.rot, linear: false, paths: t.paths, fragments: t.fragments };
+  }
+  if (o.type === "filetree") {
+    const t = fileTreeScene(o, fonts);
+    return { kind: "filetree", id: o.id, x: o.x, y: o.y, w: o.w, h: t.height, rot: o.rot, linear: false, paths: t.paths, fragments: t.fragments };
   }
   if (o.type === "bitfield") {
     const t = bitfieldScene(o, fonts);
@@ -177,7 +179,7 @@ export function pageScene(doc: SpecDocument, page: Page, fonts: FontSet, values?
     if (it) items.push(it);
   }
   // Suites des tableaux des pages précédentes (J12), sous les objets de la page.
-  for (const o of flowObjects(doc, page)) { const it = objectItem(o, fonts); if (it) items.push(it); }
+  for (const o of flowObjects(doc, page)) { const it = objectItem(hasFields(o) ? bindFields(o, v) : o, fonts); if (it) items.push(it); }
   for (const id of page.order) {
     const o = doc.objects[id];
     const it = o ? objectItem(hasFields(o) ? bindFields(o, v) : o, fonts) : null;

@@ -10,6 +10,8 @@ import { createBlock } from "../blocks/catalog.ts";
 import { createConnector, createTransition, relayoutConnectors } from "../connectors/connectors.ts";
 import { createState } from "../fsm/fsm.ts";
 import { TABLE_TEMPLATES, createTable } from "../tables/tables.ts";
+import { fromMarkdown } from "../text/markdown.ts";
+import { addMaster, setMaster } from "../docs/docfields.ts";
 
 /**
  * Modèles de documents (conception §2.8) : un document déjà structuré, à compléter. Ils sont construits avec les
@@ -52,7 +54,96 @@ function builder(doc: SpecDocument, fonts: FontSet) {
   };
 }
 
+/** Document de cours : un texte qui coule sur les pages (modèle numéroté), écrit en Markdown. */
+function course(title: string, fonts: FontSet, md: (date: string) => string): SpecDocument {
+  const doc = createDocument(title), b = builder(doc, fonts), page = doc.pages[0]!;
+  const today = new Date().toISOString().slice(0, 10);
+  const o = b.text(page.id, page.margins[3], page.margins[0], page.size.w - page.margins[1] - page.margins[3], fromMarkdown(md(today)).content);
+  o.props = { ...o.props, flow: true };
+  setMaster(doc, [page.id], addMaster(doc, page).id);
+  return doc;
+}
+
 export const DOCUMENT_TEMPLATES: DocumentTemplate[] = [
+  {
+    id: "cours", label: "Cours (séance)", fileName: "cours",
+    description: "Texte qui coule sur les pages : plan, définitions, théorèmes, exemples, à retenir",
+    build: (title, fonts) => course(title, fonts, date => `# ${title}
+
+Séance du ${date} — Enseignant : …
+
+## Objectifs
+
+- Ce que je dois savoir faire à la fin de la séance
+
+::: definition Notion
+Énoncé de la définition. Tapez « / » pour d'autres blocs, $x^2$ pour une formule.
+:::
+
+## Développement
+
+Notes de cours.
+
+::: example
+Un exemple.
+:::
+
+::: key
+Ce qu'il faut retenir de cette séance.
+:::
+`)
+  },
+  {
+    id: "td", label: "TD / exercices", fileName: "td",
+    description: "Énoncés et corrections par exercice",
+    build: (title, fonts) => course(title, fonts, date => `# ${title}
+
+TD du ${date}
+
+::: exercise Exercice 1
+Énoncé.
+:::
+
+## Correction
+
+Étapes de la solution.
+
+::: remark
+Piège à éviter.
+:::
+
+::: exercise Exercice 2
+Énoncé.
+:::
+`)
+  },
+  {
+    id: "fiche", label: "Fiche de révision", fileName: "fiche_revision",
+    description: "Une page : l'essentiel d'un chapitre",
+    build: (title, fonts) => course(title, fonts, date => `# Fiche — ${title}
+
+Mise à jour le ${date}
+
+## Définitions
+
+::: definition Terme
+Définition courte.
+:::
+
+## Formules et propriétés
+
+::: property
+Propriété ou formule : $E = mc^2$
+:::
+
+## À retenir
+
+::: key
+Les trois idées à connaître pour l'examen.
+:::
+`)
+  },
+
   {
     id: "module", label: "Fiche de module", fileName: "fiche_module",
     description: "Description, schéma d'interface, entrées / sorties, carte de registres",

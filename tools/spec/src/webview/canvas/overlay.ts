@@ -1,3 +1,5 @@
+import { blockProps } from "../../core/blocks/blocks.ts";
+import { groupHandles } from "./groupScale.ts";
 import { rangeBox, timingProps } from "../../core/timing/timing.ts";
 import { bitBoxes, bitfieldProps, cellEdges, edgeSpots, edges } from "../../core/bitfield/bitfield.ts";
 import type { SpecObject } from "../../core/model/types.ts";
@@ -74,6 +76,7 @@ export function drawOverlay(ix: Interaction): void {
     if (g?.kind === "resize") objs = objs.map(o => (o.id === g.id ? { ...o, ...g.box } : o));
     if (g?.kind === "rotate") objs = objs.map(o => (o.id === g.id ? { ...o, rot: g.rot } : o));
     if (g?.kind === "endpoint") objs = objs.map(o => (o.id === g.id ? g.obj : o));
+    if (g?.kind === "gscale") objs = objs.map(o => g.next.get(o.id) ?? o);
     const locked = objs.some(o => o.locked);
     if (objs.length === 1) s += singleOverlay(ix, objs[0]!, px, sw, locked, g);
     else {
@@ -82,6 +85,7 @@ export function drawOverlay(ix: Interaction): void {
       for (const b of boxes) s += `<rect class="sel-item" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" stroke-width="${sw}"/>`;
       s += `<rect class="sel-box" x="${u.x}" y="${u.y}" width="${u.w}" height="${u.h}" stroke-width="${sw}"/>`;
       if (locked) s += `<text class="sel-lock" x="${u.x + u.w + px(4)}" y="${u.y + px(12)}" font-size="${px(12)}">🔒</text>`;
+      if (g?.kind !== "move" && ix.ctx.editable() && objs.some(o => !o.locked)) s += groupHandles(u, px, sw);
     }
   }
   if (g?.kind === "move") {
@@ -136,7 +140,7 @@ export function singleOverlay(ix: Interaction, o: SpecObject, px: (v: number) =>
   if (o.type === "table") s += tableOverlay(ix, o, px, g);
   if (o.type === "timing") s += timingOverlay(ix, o, px);
   if (o.type === "bitfield") s += bitfieldOverlay(ix, o, px, g);
-  if (o.type === "block" && !o.rot && !o.locked && ix.ctx.editable() && !g && ix.ids.length === 1) {
+  if (o.type === "block" && !blockProps(o).symbol && !o.rot && !o.locked && ix.ctx.editable() && !g && ix.ids.length === 1) {
     // « + » au bout de chaque côté (loin des fils et des noms de ports, qui sont plutôt au milieu), à l'extérieur.
     const r = px(6), d = px(16), e = Math.min(o.h, o.w) * 0.12 + px(4);
     const plus = (side: string, x: number, y: number) => `<g><circle class="add-line" data-handle="addport:${side}" cx="${x}" cy="${y}" r="${r}" stroke-width="${px(1)}"><title>Ajouter un port ${side === "left" ? "à gauche (entrée)" : side === "right" ? "à droite (sortie)" : side === "top" ? "en haut" : "en bas"}</title></circle><text class="add-line-t" x="${x}" y="${y + px(4)}" font-size="${px(12)}" text-anchor="middle">+</text></g>`;
@@ -244,6 +248,7 @@ export function createPreview(ix: Interaction, g: Extract<Gesture, { kind: "crea
     const w = g.moved ? Math.abs(g.x1 - g.x0) : pageWidth(ix, g.pageId, g.x0), h = g.tool.startsWith("toc:") ? 24 : 6;
     return `<rect class="create-box" x="${Math.min(g.x0, g.moved ? g.x1 : g.x0)}" y="${g.y0}" width="${w}" height="${h}" stroke-width="${sw}"/>`;
   }
+  if (g.tool === "plot") return `<rect class="create-box" x="${g.x0}" y="${g.y0}" width="90" height="60" stroke-width="${sw}"/>`;
   if (g.tool === "code" || g.tool === "math") {
     const w = g.tool === "code" ? (g.moved ? Math.abs(g.x1 - g.x0) : pageWidth(ix, g.pageId, g.x0)) : 40, h = g.tool === "code" ? 40 : 10;
     return `<rect class="create-box" x="${Math.min(g.x0, g.moved ? g.x1 : g.x0)}" y="${g.y0}" width="${w}" height="${h}" stroke-width="${sw}"/>`;
