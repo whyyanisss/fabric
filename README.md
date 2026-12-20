@@ -24,6 +24,11 @@ fabric/
     dev-browser.mjs lance Fabric sans Tauri (npm start) ou sert de banc d'essai (commandes natives par Node)
 ```
 
+## Tâches
+
+**Ctrl+Espace**, dans le lanceur comme dans les outils, ouvre la liste de tâches : Entrée ajoute, ↑↓ choisit, Entrée coche,
+F2 modifie, Suppr retire (Ctrl+Z reprend), Échap ferme. Elle est gardée dans `data/.taches.json`.
+
 ## Ajouter un outil
 
 Il suffit de créer un dossier `tools/<id>/` avec :

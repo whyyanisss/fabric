@@ -332,8 +332,8 @@ function drawHead(): void {
     b.onclick = () => void guard(() => go(i ? parts.slice(0, i).join("/") : null));
     head.append(b);
   });
-  $("#keys").textContent = inFolder() ? "→ entrer · ← sortir · ⇥ modèle · F2 renommer · clic droit ranger · Suppr"
-    : desktop ? "↑↓ choisir · → entrer · ↵ ouvrir · ⇧↵ à côté · ^↵ VS Code · esc annuler · aide" : "↑↓ choisir · ⇥ modèle · ↵ ouvrir · esc annuler · aide";
+  $("#keys").textContent = inFolder() ? "→ entrer · ← sortir · ⇥ modèle · F2 renommer · clic droit ranger · Suppr · ^espace tâches"
+    : desktop ? "↑↓ choisir · → entrer · ↵ ouvrir · ⇧↵ à côté · ^↵ VS Code · esc annuler · ^espace tâches · aide" : "↑↓ choisir · ⇥ modèle · ↵ ouvrir · esc annuler · ^espace tâches · aide";
 }
 
 /* ---------- Liste ---------- */
