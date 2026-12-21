@@ -76,7 +76,7 @@ function buttons(objs: SpecObject[]): Btn[] {
 /** Met à jour la barre (appelé après chaque dessin du calque de sélection). */
 export function updateQuickbar(): void {
   if (!bar) return;
-  const objs = sel.selectedObjects(), editing = !!document.querySelector(".bf-inline, .ProseMirror-focused, textarea.code-edit, .spec-edit");
+  const objs = sel.selectedObjects(), editing = !!document.querySelector(".bf-inline, .spec-fmt, .ProseMirror-focused, textarea.code-edit, textarea.math-keys, .tree-name, .spec-edit");
   if (!objs.length || sel.busy || editing || objs.some(o => o.locked) || !sync.editable) { bar.hidden = true; key = ""; return; }
   const page = objs[0]!.page, box = union(objs.filter(o => o.page === page).map(boundsOf));
   if (!box) { bar.hidden = true; return; }
@@ -114,4 +114,6 @@ export function install(): void {
   sel.draw = () => { draw(); updateQuickbar(); };
   document.getElementById("ws")?.addEventListener("scroll", () => updateQuickbar(), { passive: true });
   addEventListener("resize", () => updateQuickbar());
+  // Une saisie s'ouvre après le dessin de la sélection : la barre se cache dès que le curseur y entre.
+  document.addEventListener("focusin", () => updateQuickbar());
 }

@@ -67,6 +67,7 @@ export function openCellEditor(id: string, r: number, c: number, selectAll = fal
   editingId = id;
   document.body.classList.add("editing-text");
   const cell = p.cells[r]![c]!;
+  const write = (json: RtDoc) => sync.update(d => { const x = d.objects[id]!; x.props = setCells(tableProps(x), r, c, r, c, { text: json }) as unknown as Record<string, unknown>; }, true);
   const fill = cell.fill ?? (box.header ? st.headerFill : p.zebra && (r - p.headerRows) % 2 === 1 ? st.zebraFill : "#FFFFFF");
   editor = new TextEditor({
     math: mathHooks, host: wrap, scale: PX_PER_MM * zoom, x: o.x + box.x + PAD_X, y: o.y + box.y,
@@ -86,13 +87,13 @@ export function openCellEditor(id: string, r: number, c: number, selectAll = fal
       const next = order[Math.max(0, Math.min(order.length - 1, i + (back ? -1 : 1)))]!;
       openCellEditor(id, next[0], next[1], true);
     },
+    onSave: json => { if (sync.doc?.objects[id]) write(json); },
     onClose: json => {
       editor = null;
       editingId = null;
       document.body.classList.remove("editing-text");
-      if (json && sync.doc?.objects[id]) {
-        sync.update(d => { const x = d.objects[id]!; x.props = setCells(tableProps(x), r, c, r, c, { text: json }) as unknown as Record<string, unknown>; }, true);
-      } else render();
+      if (json && sync.doc?.objects[id]) write(json);
+      else render();
       ws.focus({ preventScroll: true });
     }
   });
@@ -130,29 +131,27 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
       const y = atPage ? atPage.margins[0] - (flowBreakList(o)[suitePageIndex(doc, o.id, atPage.id) - 1]?.[0] ?? 0) : o.y;
       return { x: o.x, y, w: o.w / k, textScale: k, content: textContent(o), color: st.textColor ?? undefined, family: st.font ? CSS_FAMILY[st.font] : undefined };
     })();
+  const write = (json: RtDoc) => sync.update(d => {
+    const t = d.objects[id];
+    if (t?.type === "shape") {
+      const { label: _old, ...rest } = t.props;
+      t.props = plainText(json).trim() ? { ...rest, label: json } : rest; // étiquette vide : supprimée
+    } else if (t) {
+      t.props = { ...t.props, content: json };
+      t.h = layoutTextObject(t, fonts!).height;
+    }
+  }, true);
   editor = new TextEditor({
     math: mathHooks, onTable: () => insertTableInText(), onImage: f => void sendImageFile(f, { pageId: o.page, x: o.x, y: o.y, text: o.id }), host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
+    onSave: json => { if (sync.doc?.objects[id]) write(json); },
     onClose: json => {
       editor = null;
       editingId = null;
       document.body.classList.remove("editing-text");
       const cur = sync.doc?.objects[id];
-      if (cur?.type === "shape") {
-        if (json) sync.update(d => {
-          const t = d.objects[id]!;
-          const { label: _old, ...rest } = t.props;
-          t.props = plainText(json).trim() ? { ...rest, label: json } : rest; // étiquette vide : supprimée
-        }, true);
-        else render();
-      } else if (cur && isNew && !plainText(json ?? textContent(cur)).trim()) {
-        sync.update(d => deleteObjects(d, [id]), true);
-      } else if (cur && json) {
-        sync.update(d => {
-          const t = d.objects[id]!;
-          t.props = { ...t.props, content: json };
-          t.h = layoutTextObject(t, fonts!).height;
-        }, true);
-      } else render();
+      if (cur && cur.type !== "shape" && isNew && !plainText(json ?? textContent(cur)).trim()) sync.update(d => deleteObjects(d, [id]), true);
+      else if (cur && json) write(json);
+      else render();
       ws.focus({ preventScroll: true });
     }
   });
@@ -173,24 +172,22 @@ export function editCode(id: string): void {
   if (!o || !wrap || o.type !== "code" || !sync.editable) return;
   if (o.locked) { flash("Verrouillé (Ctrl+L)."); return; }
   codeEditor?.close(true);
-  codeEditor = openCodeEditor(wrap, o, PX_PER_MM * zoom, source => {
-    codeEditor = null;
-    if (source !== null) edit(d => { const x = d.objects[id]; if (x) x.props = { ...x.props, source }; });
-    ws.focus({ preventScroll: true });
-  });
+  codeEditor = openCodeEditor(wrap, o, PX_PER_MM * zoom,
+    source => edit(d => { const x = d.objects[id]; if (x) x.props = { ...x.props, source }; }),
+    () => { codeEditor = null; ws.focus({ preventScroll: true }); });
 }
 
 /** Code : remis en page ; formule : recomposée (erreur TeX signalée, ancienne formule gardée). */
-export function richEdit(kind: "code" | "math", patch: Record<string, unknown>): void {
-  // Formule : MathJax d'abord (chargé à la demande), puis la modification.
-  if (kind === "math" && !mathReady()) { void loadMath(m => vscode.postMessage(m)).then(() => richEdit(kind, patch)).catch(e => flash(String((e as Error).message))); return; }
+export function richEdit(kind: "code" | "math", patch: Record<string, unknown>, step?: string, ids: string[] = sel.ids): void {
+  // Formule : MathJax d'abord (chargé à la demande), puis la modification, sur les objets choisis au départ.
+  if (kind === "math" && !mathReady()) { void loadMath(m => vscode.postMessage(m)).then(() => richEdit(kind, patch, step, ids)).catch(e => flash(String((e as Error).message))); return; }
   const retypeset = mathReady();
   edit(d => {
-    for (const id of sel.ids) {
+    for (const id of ids) {
       const o = d.objects[id];
       if (!o || o.type !== kind) continue;
       o.props = { ...o.props, ...patch };
-      if (kind === "math" && retypeset) { retypeset(o); const err = (o.props as { error?: string }).error; if (err) flash(`Formule : ${err}`); }
+      if (kind === "math" && retypeset) { retypeset(o); const err = (o.props as { error?: string }).error; if (err && !step) flash(`Formule : ${err}`); }
     }
-  });
+  }, step);
 }

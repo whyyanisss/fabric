@@ -12,6 +12,7 @@ import { presetById } from "./shapeTools.ts";
 import { resolveEnd } from "../../core/connectors/connectors.ts";
 import { STATE_D, circleOf } from "../../core/fsm/fsm.ts";
 import { layoutTable, tableProps } from "../../core/tables/tables.ts";
+import { portMoveOverlay } from "./portGestures.ts";
 import { connectorOverlaySvg, portTipsSvg, previewPoints, wirePreviewSvg, contactPoints } from "./wires.ts";
 
 import type { Interaction } from "./interact.ts";
@@ -101,6 +102,7 @@ export function drawOverlay(ix: Interaction): void {
       return;
     }
   }
+  if (g?.kind === "portmove") s += portMoveOverlay(ix, g, px);
   ov.insertAdjacentHTML("beforeend", s);
 }
 
@@ -122,7 +124,7 @@ export function singleOverlay(ix: Interaction, o: SpecObject, px: (v: number) =>
     const b = boundsOf(o);
     return s + `<text class="sel-lock" x="${b.x + b.w + px(4)}" y="${b.y + px(12)}" font-size="${px(12)}">🔒</text>`;
   }
-  if (g?.kind === "move") return s;
+  if (g?.kind === "move" || g?.kind === "portmove") return s; // les poignées cacheraient le port
   const hs = px(HANDLE_PX);
   for (const h of handlesFor(o)) {
     if (h === "rot") {

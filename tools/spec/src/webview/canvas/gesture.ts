@@ -18,6 +18,10 @@ export type TimingEdit = { op: "set"; ch: string; label?: string } | { op: "cont
 export interface InteractContext {
   /** Composition des formules (MathJax chargé à la demande). */
   math(): Promise<(o: SpecObject) => void>;
+  /** Ouvre la saisie d'une formule sur la page. */
+  editMath(id: string): void;
+  /** Ouvre la saisie d'une arborescence neuve sur la page. */
+  editTree(id: string): void;
   /** Modifie un chronogramme (J16) : plage de cycles choisie, signaux, cycles. */
   timingEdit(id: Id, e: TimingEdit): void;
   /** « + » d'un côté d'un bloc sélectionné : un port de plus, à nommer aussitôt. */

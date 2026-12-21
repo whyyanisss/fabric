@@ -26,9 +26,7 @@ import {
 import { attachAt, bendFor, fixedAngle, moveSegment, pagePoints, rerouted, sameAttach, stateRingAt, type Attach } from "./wires.ts";
 
 import { DRAG_THRESHOLD, SNAP_PX, SVG_NS, type Gesture, type HandleId, type InteractContext, type Tool } from "./gesture.ts";
-import {
-  createText, createShape, createBlockAt, createTableAt, createComponentAt, createCodeAt, createTimingAt, createBitfieldAt, createAsmPipeAt, createFileTreeAt, createDocObjectAt, createMathAt, createPlotAt, createStateAt
-} from "./creation.ts";
+import { createFromGesture } from "./creation.ts";
 import { drawOverlay } from "./overlay.ts";
 export type { Tool, TimingEdit, InteractContext } from "./gesture.ts";
 
@@ -113,6 +111,7 @@ export class Interaction {
   }
 
   setTool(t: Tool): void {
+    if (t === "math") void this.ctx.math().catch(() => {}); // MathJax prêt avant le clic qui pose la formule
     this.tool = t;
     document.body.classList.toggle("tool-create", t !== "select");
     this.ctx.changed();
@@ -138,6 +137,11 @@ export class Interaction {
       const p = this.snapPoint(hit.pageId, hit.x, hit.y, e.altKey);
       this.g = { kind: "create", pageId: hit.pageId, tool: this.tool, x0: p.x, y0: p.y, x1: p.x, y1: p.y, moved: false, shift: e.shiftKey };
       return true;
+    }
+    // Alt+glisser un port : avant les poignées, qui le recouvrent quand le bloc est sélectionné.
+    if (hit && e.altKey && this.ctx.editable()) {
+      const port = attachAt(doc, hit.pageId, hit.x, hit.y, this.portTol(), { portsOnly: true });
+      if (port?.kind === "port" && portMoveDown(this, port, hit.pageId)) return true;
     }
     const handle = target.closest?.("[data-handle]")?.getAttribute("data-handle") as HandleId | null;
     // Point d'accroche d'un objet survolé : une flèche part du milieu de ce bord.
@@ -214,7 +218,6 @@ export class Interaction {
     // Glisser depuis un port (sans outil) : un fil part de ce port, comme dans Venturi.
     if (hit && this.ctx.editable()) {
       const port = attachAt(doc, hit.pageId, hit.x, hit.y, this.portTol(), { portsOnly: true });
-      if (port && e.altKey && port.kind === "port" && portMoveDown(this, port, hit.pageId)) return true;
       if (port) {
         this.g = { kind: "wire", pageId: hit.pageId, from: port, to: null, cx0: e.clientX, cy0: e.clientY, moved: false };
         return true;
@@ -516,6 +519,15 @@ export class Interaction {
     }
   }
 
+  /**
+   * La vue a défilé pendant un geste (défilement automatique, molette) : le point de départ, noté en pixels d'écran,
+   * suit la page. Le geste est ensuite rejoué avec le dernier pointeur.
+   */
+  scrolled(dx: number, dy: number): void {
+    const g = this.g;
+    if (g && "cx0" in g) { g.cx0 -= dx; if ("cy0" in g) g.cy0 -= dy; }
+  }
+
   up(e: PointerEvent): void {
     const g = this.g;
     this.g = null;
@@ -632,22 +644,7 @@ export class Interaction {
       } else this.draw();
       return;
     }
-    if (g.kind === "create") {
-      if (g.tool === "text") createText(this, g);
-      else if (g.tool.startsWith("block:")) createBlockAt(this, g);
-      else if (g.tool === "state") createStateAt(this, g, e.shiftKey);
-      else if (g.tool.startsWith("table:")) createTableAt(this, g);
-      else if (g.tool.startsWith("comp:")) createComponentAt(this, g);
-      else if (g.tool === "code") createCodeAt(this, g);
-      else if (g.tool === "timing") createTimingAt(this, g);
-      else if (g.tool === "asmpipe") createAsmPipeAt(this, g);
-      else if (g.tool === "filetree") createFileTreeAt(this, g);
-      else if (g.tool === "bitfield") createBitfieldAt(this, g);
-      else if (g.tool.startsWith("caption:") || g.tool.startsWith("toc:")) createDocObjectAt(this, g);
-      else if (g.tool === "math") createMathAt(this, g);
-      else if (g.tool === "plot") createPlotAt(this, g);
-      else createShape(this, g);
-    }
+    if (g.kind === "create") { g.shift = e.shiftKey; createFromGesture(this, g); }
   }
 
   /** Annule le geste en cours (Échap). */

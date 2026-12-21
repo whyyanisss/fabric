@@ -1,9 +1,10 @@
 import { flipAnalog, setSymbol, symbolVariants, type AnalogKind } from "../../core/blocks/analog.ts";
 import type { SpecObject } from "../../core/model/types.ts";
-import { CATEGORIES, CATEGORY_KEYS, GATES, blockProps, type Port, type Side } from "../../core/blocks/blocks.ts";
+import { CATEGORIES, CATEGORY_KEYS, GATES, blockProps, hasVariant, type Port, type Side } from "../../core/blocks/blocks.ts";
 import { joinFormula, splitFormula } from "../../core/blocks/formula.ts";
 import { newPort } from "../../core/blocks/catalog.ts";
 import { isSlice } from "../../core/blocks/slice.ts";
+import { portSection } from "./portList.ts";
 import { sliceAction, sliceChange, sliceSection } from "./slicePanel.ts";
 
 /**
@@ -12,8 +13,21 @@ import { sliceAction, sliceChange, sliceSection } from "./slicePanel.ts";
  */
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
-const SIDE_LABEL: [Side, string, string][] = [["left", "G", "Gauche"], ["right", "D", "Droite"], ["top", "H", "Haut"], ["bottom", "B", "Bas"]];
-const DIR_LABEL: [string, string][] = [["in", "in"], ["out", "out"], ["inout", "inout"]];
+
+/** Plein / Document ; aucun des deux n'est enfoncé si les blocs diffèrent. */
+function variantButtons(blocks: SpecObject[], dis: string): string {
+  const docs = blocks.filter(o => blockProps(o).variant === "document").length;
+  return `<div class="pp-seg" role="group" aria-label="Variante">
+      <button data-bv="solid" class="${docs === 0 ? "on" : ""}"${dis} title="Aplat de la couleur (identité Venturi)">Plein</button>
+      <button data-bv="document" class="${docs === blocks.length ? "on" : ""}"${dis} title="Noir et blanc, coins vifs : économie d'encre">Document</button>
+    </div>`;
+}
+
+/** Sélection multiple, même mêlée de fils ou de textes : la variante de tous ses blocs, en tête du panneau. */
+export function variantSection(objs: SpecObject[], dis: string): string {
+  const blocks = objs.length > 1 ? objs.filter(hasVariant) : [];
+  return blocks.length ? `<section><h5>Aspect des blocs <span>${blocks.length}</span></h5>${variantButtons(blocks, dis)}</section>` : "";
+}
 
 export function blockSections(objs: SpecObject[], dis: string, swatches: (key: string, colors: string[], cur: string | null, none: boolean, dis: string) => string): string {
   const blocks = objs.length && objs.every(o => o.type === "block") ? objs : [];
@@ -34,45 +48,28 @@ export function blockSections(objs: SpecObject[], dis: string, swatches: (key: s
     <div class="pp-field"><span>Couleur <button class="pp-auto${color ? "" : " on"}" data-s="color" data-v=""${dis}>Noir</button></span>
       ${swatches("color", CATEGORY_KEYS.map(k => CATEGORIES[k].color), color ?? null, false, dis)}</div>
   </section>`;
-  let s = `<section><h5>Bloc</h5>
+  const s = `<section><h5>Bloc</h5>
     ${single && p.preset === "tf" ? transferFields(p.title, dis) : single ? `<label class="pp-text"><span>${p.form === "const" ? "Valeur" : "Nom"}</span><textarea data-b="title" rows="${Math.max(1, p.title.split("\n").length)}" title="Entrée : nouvelle ligne"${dis}>${esc(p.title)}</textarea></label>` : ""}
+    ${blocks.every(o => blockProps(o).variant === "document") ? "" : `<div class="pp-field"><span>Couleur <button class="pp-auto${color ? "" : " on"}" data-s="color" data-v=""${dis}>Catégorie</button></span>
+      ${swatches("color", CATEGORY_KEYS.map(k => CATEGORIES[k].color), color ?? null, false, dis)}</div>`}
+  </section>`;
+  // Réglages d'une fois : après les ports, qu'on retouche bien plus souvent.
+  const look = `<section><h5>Forme</h5>
     <div class="pp-grid2">
       <label><span>Catégorie</span>${sel("category", CATEGORY_KEYS.map(k => [k, CATEGORIES[k].label]), p.category)}</label>
       <label><span>Forme</span>${sel("form", [["rect", "Rectangle"], ["reg", "Registre"], ["mux", "Multiplexeur"], ["input", "Entrée"], ["output", "Sortie"], ["const", "Constante"], ["sum", "Additionneur (rond)"], ["mixer", "Mélangeur (croix)"]], p.form)}</label>
     </div>
     ${["input", "output", "const"].includes(p.form) ? "" : `<div class="pp-grid2">
-      ${!p.gate ? `<label class="pp-line"><span>Symbole</span><input data-b="glyph" value="${esc(p.glyph ?? "")}" placeholder="+ × & …"${dis}></label>` : ""}
+      ${!p.gate ? `<label><span>Symbole</span><input data-b="glyph" value="${esc(p.glyph ?? "")}" placeholder="+ × & …"${dis}></label>` : ""}
       <label class="pp-chk2"><input type="checkbox" data-b="portNames"${p.hidePortNames ? "" : " checked"}${dis}> Noms des ports</label>
     </div>
     <label class="pp-text" title="Option : dessine le bloc avec le symbole normalisé de la porte (bulle d'inversion pour NON-ET, NON-OU…)"><span>Porte logique</span>${sel("gate", [["", "(aucune : bloc)"], ...GATES], p.gate ?? "")}</label>`}
-    <div class="pp-seg" role="group" aria-label="Variante">
-      <button data-bv="solid" class="${p.variant !== "document" ? "on" : ""}"${dis} title="Aplat de la couleur (identité Venturi)">Plein</button>
-      <button data-bv="document" class="${p.variant === "document" ? "on" : ""}"${dis} title="Bandeau plein, corps teinté : économie d'encre">Document</button>
-    </div>
-    <div class="pp-field"><span>Couleur <button class="pp-auto${color ? "" : " on"}" data-s="color" data-v=""${dis}>Catégorie</button></span>
-      ${swatches("color", CATEGORY_KEYS.map(k => CATEGORIES[k].color), color ?? null, false, dis)}</div>
+    ${single ? variantButtons(blocks, dis) : ""}
   </section>`;
-  if (!single) return s;
+  if (!single) return s + look;
   // Extraction de bits : ses sorties se règlent par plages (la liste générique des ports reste repliée).
-  if (isSlice(p)) return s + sliceSection(blocks[0]!, dis);
-  s += `<section><h5>Ports <span>${p.ports.length}</span></h5><div class="pp-ports">
-    <div class="pp-port head"><span>Nom</span><span title="Côté">Côté</span><span>Sens</span><span title="Largeur du bus (bits)">Bits</span><span></span></div>`;
-  p.ports.forEach((pt, i) => {
-    s += `<div class="pp-port" data-i="${i}">
-      <input data-pf="name" value="${esc(pt.name)}" aria-label="Nom du port"${dis}>
-      <select data-pf="side" aria-label="Côté"${dis}>${SIDE_LABEL.map(([v, l, t]) => `<option value="${v}" title="${t}"${v === pt.side ? " selected" : ""}>${l}</option>`).join("")}</select>
-      <select data-pf="dir" aria-label="Sens"${dis}>${DIR_LABEL.map(([v, l]) => `<option value="${v}"${v === pt.dir ? " selected" : ""}>${l}</option>`).join("")}</select>
-      <input data-pf="width" type="number" min="1" max="4096" step="1" value="${pt.width}" aria-label="Largeur en bits"${dis}>
-      <span class="pp-pa">
-        <button data-pa="clock" class="tg${pt.clock ? " on" : ""}" title="Entrée d'horloge (triangle)"${dis}>▷</button>
-        <button data-pa="up" title="Monter sur son côté"${dis}>↑</button>
-        <button data-pa="down" title="Descendre sur son côté"${dis}>↓</button>
-        <button data-pa="del" class="danger" title="Supprimer le port"${dis}>✕</button>
-      </span>
-    </div>`;
-  });
-  return s + `</div><div class="pp-row"><button data-pa="add"${dis}>+ Ajouter un port</button>`
-    + `<button data-p="fitblock"${dis} title="Taille confortable : place des ports, de leurs noms et du titre. À la souris, le bloc peut être réduit jusqu'à la place de ses seuls ports.">Ajuster au contenu</button></div></section>`;
+  if (isSlice(p)) return s + sliceSection(blocks[0]!, dis) + look;
+  return s + portSection(p.ports, dis) + look;
 }
 
 /** Fonction de transfert : numérateur et dénominateur dans deux cases. */
@@ -123,9 +120,8 @@ export function blockChange(t: HTMLInputElement | HTMLSelectElement, o: SpecObje
   return { ports };
 }
 
-/** Boutons de la section Ports et de la variante. */
+/** Boutons de la section Ports. */
 export function blockAction(b: HTMLButtonElement, o: SpecObject): Record<string, unknown> | null {
-  if (b.dataset.bv) return { variant: b.dataset.bv };
   if (b.dataset.sla) return sliceAction(b, o);
   const a = b.dataset.pa;
   if (!a) return null;
@@ -146,12 +142,5 @@ export function blockAction(b: HTMLButtonElement, o: SpecObject): Record<string,
   if (!pt) return null;
   if (a === "del") ports.splice(i, 1);
   else if (a === "clock") { if (pt.clock) delete pt.clock; else pt.clock = true; }
-  else {
-    // Monter / descendre parmi les ports du MÊME côté : c'est leur rang qui fixe leur place.
-    const same = ports.map((x, j) => (x.side === pt.side ? j : -1)).filter(j => j >= 0);
-    const k = same.indexOf(i), j = same[a === "up" ? k - 1 : k + 1];
-    if (j === undefined) return null;
-    [ports[i], ports[j]] = [ports[j]!, ports[i]!];
-  }
   return { ports };
 }

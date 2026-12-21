@@ -61,8 +61,10 @@ export interface TextEditorOptions {
   onImage?(file: File): void;
   /** Tout le contenu sélectionné à l'ouverture (cellule atteinte par Tab : la frappe le remplace). */
   selectAll?: boolean;
-  /** Validation : `null` si rien n'a changé. */
+  /** Validation : `null` si rien n'a changé (depuis le dernier `onSave`). */
   onClose(content: RtDoc | null): void;
+  /** Contenu à écrire sans fermer : le fichier est enregistré pendant la saisie. */
+  onSave(content: RtDoc): void;
 }
 
 export class TextEditor {
@@ -72,12 +74,11 @@ export class TextEditor {
   private readonly frame: HTMLElement;
   private readonly opts: TextEditorOptions;
   private readonly bar: HTMLElement;
-  private readonly initial: string;
+  /** Dernier contenu écrit dans le document. */
+  private written: string;
   private closed = false;
-  private readonly onClose: (c: RtDoc | null) => void;
 
   constructor(o: TextEditorOptions) {
-    this.onClose = o.onClose;
     this.opts = o;
     // Tout est placé relativement au pivot, lui-même tourné : la surcouche épouse un objet tourné.
     const pv = o.pivot ?? { x: o.x, y: o.y };
@@ -94,7 +95,7 @@ export class TextEditor {
     o.host.append(this.frame, this.bar);
 
     const doc = docFromJSON(o.content);
-    this.initial = JSON.stringify(doc.toJSON());
+    this.written = JSON.stringify(doc.toJSON());
     this.view = new EditorView(this.root, {
       state: EditorState.create({ doc, plugins: [history(), markdownRules(o.math), pasteImages(o.onImage), slashMenu(slashItems(o)), keymap(editorKeys(() => this.close(true), o.onTab ? back => { this.close(true); o.onTab!(back); } : undefined)), keymap(baseKeymap)] }),
       attributes: { class: "spec-rt", spellcheck: "false" },
@@ -153,16 +154,24 @@ export class TextEditor {
     this.bar.style.top = `${r.top - h.top}px`;
   }
 
+  /** Écrit la saisie en cours dans le document, sans fermer. */
+  save(): void {
+    const json = this.view.state.doc.toJSON() as RtDoc, s = JSON.stringify(json);
+    if (s === this.written) return;
+    this.written = s;
+    this.opts.onSave(json);
+  }
+
   /** Ferme la surcouche ; `commit` : renvoie le contenu s'il a changé. */
   close(commit = true): boolean {
     if (this.closed) return true;
     this.closed = true;
     const json = this.view.state.doc.toJSON() as RtDoc;
-    const changed = JSON.stringify(json) !== this.initial;
+    const changed = JSON.stringify(json) !== this.written;
     this.view.destroy();
     this.frame.remove();
     this.bar.remove();
-    this.onClose(commit && changed ? json : null);
+    this.opts.onClose(commit && changed ? json : null);
     return true;
   }
 

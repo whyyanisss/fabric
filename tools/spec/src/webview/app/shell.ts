@@ -17,17 +17,18 @@ app.innerHTML = `
   <span class="tgroup" role="toolbar" aria-label="Créer">
     <button data-a="toolSelect" id="tool-select" class="tool" title="Sélection (V)" aria-label="Sélection" aria-pressed="true">${icon("select")}</button>
     <button data-a="toolText" id="tool-text" class="tool" title="Texte (T)" aria-label="Texte" aria-pressed="false">${icon("text")}</button>
-    <button data-a="shapes" id="tool-shape" class="tool shape" title="Formes (R, O, L, A, N)" aria-label="Formes" aria-pressed="false" aria-haspopup="menu"><i></i>${icon("chevron", 12)}</button>
+    <button data-a="shapes" id="tool-shape" class="tool shape" title="Formes (R, O, L, D, N)" aria-label="Formes" aria-pressed="false" aria-haspopup="menu"><i></i>${icon("chevron", 12)}</button>
     <button data-a="blocks" id="tool-block" class="tool block" title="Blocs (B)" aria-pressed="false" aria-haspopup="menu"><i></i>${icon("block")}<span>Blocs</span>${icon("chevron", 12)}</button>
     <button data-a="toolConnector" id="tool-connector" class="tool" title="Connexion (C)" aria-label="Connexion" aria-pressed="false">${icon("connector")}</button>
     <button data-a="toolState" id="tool-state" class="tool" title="État de machine (S)" aria-label="État" aria-pressed="false">${icon("state")}</button>
-    <button data-a="insertMenu" id="tool-insert" class="tool" title="Insérer : tableau, image, chronogramme, champs de bits, code, formule, légendes, champs" aria-pressed="false" aria-haspopup="menu">${icon("insert")}<span>Insérer</span>${icon("chevron", 12)}</button>
+    <button data-a="insertMenu" id="tool-insert" class="tool" title="Insérer un tableau, une image, une formule…" aria-pressed="false" aria-haspopup="menu">${icon("insert")}<span>Insérer</span>${icon("chevron", 12)}</button>
+    <button data-a="quickAdd" id="tool-add" class="tool" title="Ajouter n'importe quel objet par son nom (A : sous la souris)" aria-label="Ajouter un objet par son nom" aria-haspopup="menu">${icon("search")}<span>Ajouter…</span><kbd>A</kbd></button>
   </span>
   <span class="grow"></span>
   <span class="tgroup doc-group" role="toolbar" aria-label="Document">
     <button data-a="help" id="helpbtn" class="icon" title="Aide-mémoire des gestes et raccourcis (?)" aria-label="Aide-mémoire">${icon("help")}</button>
     <button data-a="documentMenu" id="docbtn" title="Document : mise en page, polices, grille, pages modèles, JSON" aria-haspopup="menu">${icon("document")}<span>Document</span>${icon("chevron", 12)}</button>
-    <button class="p" data-a="exportPdf" title="Exporter : PDF, SVG, PNG, JSON" aria-haspopup="dialog">${icon("export")}<span>Exporter</span></button>
+    <button class="p" data-a="exportPdf" title="Exporter : PDF, cahier du dossier, SVG, PNG, JSON, Markdown" aria-haspopup="dialog">${icon("export")}<span>Exporter</span></button>
     <button data-a="toggleProps" id="propsbtn" class="icon" title="Panneau des propriétés" aria-label="Afficher ou masquer le panneau des propriétés" aria-pressed="true">${icon("props")}</button>
   </span>
 </header>

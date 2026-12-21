@@ -127,6 +127,9 @@ const f = (n: number) => +n.toFixed(3);
 
 export const blockProps = (o: { props: Record<string, unknown> }): BlockProps => o.props as unknown as BlockProps;
 
+/** Le bloc a-t-il une variante plein / document ? Pas un symbole analogique, toujours dessiné au trait. */
+export const hasVariant = (o: { type: string; props: Record<string, unknown> }): boolean => o.type === "block" && !blockProps(o).symbol;
+
 /* ---------- Couleurs ---------- */
 
 function rgb(hex: string): [number, number, number] {
@@ -146,9 +149,10 @@ function luminance(c: string): number {
 
 /**
  * Texte posé sur un aplat de couleur : toujours BLANC (choix de l'utilisateur, comme Venturi). La variante document
- * garde un texte sombre sur son corps clair, seul cas où le blanc serait illisible.
+ * est en noir et blanc : tout y est tracé avec DOC_INK sur un corps blanc, coins vifs, quelle que soit la couleur réglée.
  */
 export const BLOCK_INK = "#FFFFFF";
+const DOC_INK = "#000000";
 
 /** Contraste automatique noir / blanc (WCAG) : conservé pour d'autres usages, plus pour le texte des blocs. */
 export function ink(bg: string): string {
@@ -185,6 +189,19 @@ function sideNeed(p: BlockProps, a: Side, b: Side): number {
   const na = portsOn(p, a).length, nb = portsOn(p, b).length;
   return Math.max(na ? symmetricLen(na) : 0, nb ? symmetricLen(nb) : 0);
 }
+
+/**
+ * Bloc simple : opérateur dessiné par son symbole (+, ×, ==, <<1…), registre, multiplexeur, porte, bloc analogique nommé.
+ * Il tient dans 10 × 10 mm : deux ports sur un côté y sont à 5 mm l'un de l'autre.
+ */
+function simple(p: BlockProps): boolean {
+  if (p.symbol || titleLines(p.title).length > 1 || p.preset === "tf") return false;
+  if (p.gate) return p.gate !== "buf";
+  if (p.form === "reg" || p.form === "mux") return true;
+  return p.form === "rect" && (p.glyph ? /^[^\p{L}]{1,3}$/u.test(p.glyph) : p.category === "analog");
+}
+/** Longueur minimale d'un côté de bloc simple portant n ports, espacés d'un pas (multiple de 2 pas). */
+const tightLen = (n: number): number => n ? Math.ceil((n % 2 === 0 ? n : n + 1) / 2) * 2 * PITCH : 0;
 
 /** Longueur minimale d'un côté compact portant n ports (multiple de 2 pas). */
 function symmetricLen(n: number): number {
@@ -349,6 +366,15 @@ const NAME_FONT: FontKey = "mono-bold";
 /** Gain dont le nom s'écrit comme une formule (division, indice, exposant : « A0 », « R2/R1 ») et non comme un mot. */
 const isGainFormula = (p: BlockProps): boolean => p.gate === "buf" && /[/^_]|\p{L}\p{N}/u.test(p.title);
 const NAME_SIZE = 7 * PT_MM, SUBW_SIZE = 5 * PT_MM, GLYPH_SIZE = 15 * PT_MM;
+/** Symbole seul dans un bloc trop bas pour porter aussi le nom ; nom d'un petit bloc sans symbole (rapport à NAME_SIZE). */
+const LONE_GLYPH_SIZE = 13.5 * PT_MM, SMALL_NAME = 6.75 / 7;
+/** Largeur (mm) réservée au plus à un symbole écrit en toutes lettres (« Contrôleur ») : au-delà, il se resserre. */
+const GLYPH_ROOM = 25;
+/** Bloc trop bas pour le symbole ET le nom : seul le symbole est dessiné. */
+export const nameHidden = (o: { h: number; props: Record<string, unknown> }): boolean => {
+  const p = blockProps(o);
+  return !!p.glyph && !p.symbol && !p.gate && ["rect", "reg", "mux"].includes(p.form) && o.h < 4 * PITCH - 1e-6;
+};
 const GLYPH_FONT: FontKey = "sans-regular";
 /** Profondeur de la pointe des entrées / sorties (mm). */
 const TIP = 3.5;
@@ -357,6 +383,8 @@ const TIP = 3.5;
 function busWidth(p: BlockProps): number {
   // Extraction de bits : largeur de l'entrée découpée.
   if (p.preset === "slice") { const i = p.ports.find(pt => pt.dir === "in"); if (i) return i.width; }
+  // « 1024 × 32 », « 32 bits » : une taille écrite en clair, à laquelle un indice ne ferait que s'ajouter.
+  if (/\s/.test(p.title) && /\d/.test(p.title)) return 1;
   const outs = p.ports.filter(pt => pt.dir !== "in");
   return Math.max(1, ...(outs.length ? outs : p.ports).map(pt => pt.width));
 }
@@ -404,6 +432,15 @@ function compactMinSize(p: BlockProps, fonts: FontSet, t: number): { w: number; 
     const side = snapUp(Math.max(2 * PITCH, needLR, 1.5 * fm.h + 0.75 * fm.w + 0.5));
     return { w: side, h: side };
   }
+  if (simple(p)) {
+    const n = (a: Side, b: Side) => tightLen(Math.max(side(a), side(b)));
+    const h = Math.max(2 * PITCH, n("left", "right")), alone = h < 4 * PITCH, even = 2 * PITCH;
+    if (p.gate) { const wide = Math.max(even, n("top", "bottom")); return { w: wide, h }; }
+    const gl = p.glyph ? Math.min(2 * PITCH * t, width(fonts, GLYPH_FONT, (alone ? LONE_GLYPH_SIZE : GLYPH_SIZE) * t, p.glyph) + 1) : 0; // « <<1 » se resserre plutôt que d'élargir le bloc
+    const name = p.glyph && alone ? 0 : nw * (alone ? SMALL_NAME : 1) + 2;
+    const w = snapUp(Math.max(2 * PITCH, gl, name));
+    return { w: tb || p.form === "mux" ? Math.ceil(Math.max(w, n("top", "bottom")) / even) * even : w, h };
+  }
   if (p.gate) {
     // Porte logique : proportions du symbole normalisé (le nom se resserre pour tenir dedans).
     const dir = outSide(p.ports);
@@ -413,7 +450,7 @@ function compactMinSize(p: BlockProps, fonts: FontSet, t: number): { w: number; 
     return { w, h: Math.max(2 * PITCH, needLR) };
   }
   const glyph = p.glyph ? width(fonts, GLYPH_FONT, GLYPH_SIZE, p.glyph) : 0;
-  let w = snapUp(Math.max(15, nw + 3, glyph + 4));
+  let w = snapUp(Math.max(15, nw + 3, Math.min(glyph + 4, GLYPH_ROOM * t)));
   // Ports en haut ou en bas : largeur multiple de 2 pas, pour que le port du milieu tombe sur la grille.
   if (tb) w = Math.max(w, needTB);
   if (tb || p.form === "mux") w = Math.ceil(w / (2 * PITCH)) * 2 * PITCH;
@@ -423,11 +460,12 @@ function compactMinSize(p: BlockProps, fonts: FontSet, t: number): { w: number; 
 }
 
 function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; fragments: TextFragment[] } {
-  const t = textScale(o), portSize = PORT_SIZE * t, nameSize = NAME_SIZE * t, subwSize = SUBW_SIZE * t, glyphSize = GLYPH_SIZE * t;
-  const p = blockProps(o), { w, h } = o;
+  const t = textScale(o), p = blockProps(o), { w, h } = o;
+  // Petit bloc simple sans symbole : son nom, seul dedans, a sa propre taille.
+  const nk = simple(p) && !(p.glyph && !p.gate) && h < 4 * PITCH - 1e-6 ? t * SMALL_NAME : t;
+  const nameSize = NAME_SIZE * nk, subwSize = SUBW_SIZE * nk;
   const color = blockColor(o), solid = p.variant !== "document";
-  const border = solid ? mix(color, "#000000", 0.3) : color;
-  const fg = solid ? BLOCK_INK : "#1F2937";
+  const fg = solid ? BLOCK_INK : DOC_INK;
   const paths: ScenePath[] = [], fragments: TextFragment[] = [];
   const arrow = p.form === "input" || p.form === "output";
   const tip = Math.min(TIP, h / 2, w / 3);
@@ -437,7 +475,7 @@ function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; frag
   const dir = p.gate ? outSide(p.ports) : "right", upright = dir === "top" || dir === "bottom";
   const gw = upright ? h : w, gh = upright ? w : h;
   const orient = (x: number, y: number): [number, number] => dir === "left" ? [w - x, y] : dir === "bottom" ? [w - y, x] : dir === "top" ? [y, h - x] : [x, y];
-  const g = p.gate ? gateShape(p.gate, gw, gh) : null;
+  const g = p.gate ? gateShape(p.gate, gw, gh, !solid) : null;
   if (g) body = mapPath(g.body, orient);
   else switch (p.form) {
     case "input":
@@ -455,19 +493,20 @@ function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; frag
       break;
     }
     default:
-      body = rectPath(0, 0, w, h, 0.5);
+      body = rectPath(0, 0, w, h, solid ? 0.5 : 0);
   }
   // Cercle de schéma : trait seul, sans aplat.
-  const roundInk = typeof o.style.color === "string" && COLOR.test(o.style.color) ? o.style.color : ROUND_INK;
+  const roundInk = !solid ? DOC_INK : typeof o.style.color === "string" && COLOR.test(o.style.color) ? o.style.color : ROUND_INK;
   if (round(p)) paths.push(base(body, null, roundInk, { width: 0.45 }));
-  else paths.push(base(body, solid ? color : mix("#FFFFFF", color, 0.1), null));
-  if (p.category === "subsystem") {
+  else paths.push(base(body, solid ? color : "#FFFFFF", null));
+  // Hachures du sous-système : une trame grise, réservée à l'aplat.
+  if (solid && p.category === "subsystem") {
     const d = hatch(0, 0, w, h);
     if (d) paths.push(base(d, null, fg, { width: 0.18, opacity: 0.25 }));
   }
   if (g) {
     // Arc arrière du OU exclusif, traits d'entrée jusqu'au dos concave, bulle d'inversion.
-    const ink = solid ? color : border;
+    const ink = solid ? color : DOC_INK;
     if (g.back) paths.push(base(mapPath(g.back, orient), null, ink, { width: 0.5 }));
     const opposite = { right: "left", left: "right", top: "bottom", bottom: "top" }[dir];
     for (const pl of portPlaces(o)) {
@@ -478,13 +517,14 @@ function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; frag
     if (g.bubble) { const [bx, by] = orient(g.bubble.x, gh / 2); paths.push(base(circle(bx, by, g.bubble.r), "#FFFFFF", ink, { width: 0.4 })); }
   }
   if (p.form === "reg" && !g) {
-    // Chevron du registre (Venturi) : triangle sombre posé sur le bord bas.
+    // Chevron du registre (Venturi) : triangle sombre posé sur le bord bas ; au trait en variante document.
     const k = Math.min(6, h * 0.3);
-    paths.push(base(`M0 ${f(h)}L${f(w / 2)} ${f(h - k)}L${f(w)} ${f(h)}Z`, mix(solid ? color : "#FFFFFF", "#000000", solid ? 0.3 : 0.12), null));
+    const chevron = `M0 ${f(h)}L${f(w / 2)} ${f(h - k)}L${f(w)} ${f(h)}`;
+    paths.push(solid ? base(`${chevron}Z`, mix(color, "#000000", 0.3), null) : base(chevron, null, DOC_INK));
     cy = (h - k) / 2 + 0.5;
   }
-  // Pas de contour sur un aplat (comme Venturi) ; la variante document en garde un, sans quoi son corps teinté se perdrait.
-  if (!solid && !round(p)) paths.push(base(body, null, border));
+  // Pas de contour sur un aplat (comme Venturi) ; la variante document en garde un, son corps étant blanc.
+  if (!solid && !round(p)) paths.push(base(body, null, DOC_INK));
 
   // Symbole au centre et nom en bas ; sans symbole, nom au centre. Largeur de bus en indice, atténuée.
   // Bloc rétréci sous sa taille confortable : symbole et nom réduits ; trop bas pour les deux, seul le symbole reste.
@@ -494,20 +534,22 @@ function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; frag
     paths.push(base(`M${f(cx - d)} ${f(cy2 - d)}L${f(cx + d)} ${f(cy2 + d)}M${f(cx + d)} ${f(cy2 - d)}L${f(cx - d)} ${f(cy2 + d)}`, null, roundInk, { width: 0.45 }));
   }
   const glyph = p.glyph && !arrow && !g && p.form !== "const" && !round(p) ? p.glyph : "";
-  const low = !!glyph && h < 4 * PITCH - 1e-6;
+  const low = !!glyph && nameHidden(o), glyphSize = (low ? LONE_GLYPH_SIZE : GLYPH_SIZE) * t;
   if (glyph) {
     const gw = width(fonts, GLYPH_FONT, glyphSize, glyph);
-    const gs = glyphSize * Math.min(1, low ? h / (4 * PITCH) : 1, gw > 0 ? (w - 2) / gw : 1);
+    const gs = glyphSize * Math.min(1, low ? h / (2 * PITCH) : 1, low ? h / glyphSize : 1, gw > 0 ? (w - (low ? 1 : 2)) / gw : 1);
     fragments.push({ text: glyph, font: GLYPH_FONT, size: gs, color: fg, x: w / 2 - width(fonts, GLYPH_FONT, gs, glyph) / 2, y: baseline(fonts, GLYPH_FONT, gs, low ? h / 2 : h * 0.4) });
   }
   const textAt = g ? orient(g.textX, gh / 2) : null;
   if (textAt) cy = textAt[1];
-  const xMid = textAt ? textAt[0] : arrow ? (w - tip) / 2 + 0.3 : w / 2;
-  const lines = titleLines(p.title), lead = NAME_LEADING * t;
+  // Petit bloc : le nom s'écarte du triangle d'horloge.
+  const clock = (side: Side) => (nk !== t && !g && p.ports.some(pt => pt.clock && pt.side === side) ? CLOCK : 0), left = clock("left"), right = clock("right");
+  const xMid = textAt ? textAt[0] : arrow ? (w - tip) / 2 + 0.3 : (w + left - right) / 2;
+  const lines = titleLines(p.title), lead = NAME_LEADING * nk;
   // Sans symbole, les lignes sont centrées ; avec un symbole, la dernière ligne est au bas du bloc.
   const nameY = glyph ? h - 3.6 - (lines.length - 1) * lead : cy - ((lines.length - 1) * lead) / 2;
-  const bw = busWidth(p), nw0 = nameWidth(p, fonts) * t;
-  const room = g ? g.room : arrow ? w - tip - 1.5 : p.form === "const" ? w * 0.8 : w - 2;
+  const bw = busWidth(p), nw0 = nameWidth(p, fonts) * nk;
+  const room = g ? g.room : arrow ? w - tip - 1.5 : p.form === "const" ? w * 0.8 : w - 2 - (left + right) * 0.6;
   const k = nw0 <= room ? 1 : Math.max(0.55, room / nw0), ns = nameSize * k, sw = subwSize * k, nw = nw0 * k;
   if (isGainFormula(p)) {
     // Centrée au tiers de la largeur ; réduite juste assez pour rester dans le triangle.
@@ -528,7 +570,7 @@ function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; frag
       if (!line) return;
       const lw = width(fonts, NAME_FONT, ns, line), lx = xMid - ((i === lines.length - 1 && bw > 1 ? nw : lw)) / 2, by = baseline(fonts, NAME_FONT, ns, nameY + i * lead * k);
       fragments.push({ text: line, font: NAME_FONT, size: ns, color: fg, x: lx, y: by });
-      if (bw > 1 && i === lines.length - 1) fragments.push({ text: String(bw), font: PORT_FONT, size: sw, color: mix(fg, solid ? color : "#FFFFFF", 0.35), x: lx + lw + 0.6 * k, y: by + 0.5 * k });
+      if (bw > 1 && i === lines.length - 1) fragments.push({ text: String(bw), font: PORT_FONT, size: sw, color: solid ? mix(fg, color, 0.35) : fg, x: lx + lw + 0.6 * k, y: by + 0.5 * k });
     });
   }
 
@@ -541,10 +583,10 @@ function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; frag
     const marker = pt.dir === "inout"
       ? `M${f(x - PORT_R * 1.2)} ${f(y)}L${f(x)} ${f(y - PORT_R * 1.2)}L${f(x + PORT_R * 1.2)} ${f(y)}L${f(x)} ${f(y + PORT_R * 1.2)}Z`
       : circle(x, y, PORT_R);
-    paths.push(base(marker, si >= 0 ? SLICE_COLORS[si % SLICE_COLORS.length]! : "#FFFFFF", "#1F2937", { width: 0.25, role: "port" }));
+    paths.push(base(marker, solid && si >= 0 ? SLICE_COLORS[si % SLICE_COLORS.length]! : "#FFFFFF", solid ? "#1F2937" : DOC_INK, { width: 0.25, role: "port" }));
     // Nom du port, à l'extérieur, au-dessus du fil (sauf entrées / sorties / constantes : leur nom est le signal).
-    const name = portLabel(p, pl, portSize, fonts);
-    if (name) fragments.push({ text: name.text, font: PORT_FONT, size: name.size, color: "#475569", x: name.x, y: name.y });
+    const name = portLabel(p, pl, t, fonts);
+    if (name) fragments.push({ text: name.text, font: PORT_FONT, size: name.size, color: solid ? "#475569" : DOC_INK, x: name.x, y: name.y });
     if (pt.clock) {
       const k = CLOCK, a = 1.15;
       const d = pl.nx ? `M${f(x)} ${f(y - a)}L${f(x - pl.nx * k)} ${f(y)}L${f(x)} ${f(y + a)}` : `M${f(x - a)} ${f(y)}L${f(x)} ${f(y - pl.ny * k)}L${f(x + a)} ${f(y)}`;
@@ -554,12 +596,15 @@ function compactScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; frag
   return { paths, fragments };
 }
 
-/** Nom d'un port tel qu'il est dessiné, à l'extérieur du bloc (`y` : ligne de base), ou null s'il n'est pas écrit. */
-function portLabel(p: BlockProps, pl: PortPlace, portSize: number, fonts: FontSet) {
+/**
+ * Nom d'un port tel qu'il est dessiné, à l'extérieur du bloc (`y` : ligne de base), ou null s'il n'est pas écrit. La
+ * taille du texte du bloc (`t`) ne le change pas, sauf les signes d'un sommateur, qui sont son seul texte.
+ */
+function portLabel(p: BlockProps, pl: PortPlace, t: number, fonts: FontSet) {
   if (p.hidePortNames || p.form === "input" || p.form === "output" || p.form === "const") return null;
   const { port: pt, x, y } = pl;
   const text = pt.bits ? (pt.bits[0] === pt.bits[1] ? `[${pt.bits[0]}]` : `[${pt.bits[0]}:${pt.bits[1]}]`) : pt.name;
-  const size = portSize * (round(p) ? 1.25 : 0.82), tw = width(fonts, PORT_FONT, size, text);
+  const size = PORT_SIZE * (round(p) ? 1.25 * t : 0.82), tw = width(fonts, PORT_FONT, size, text);
   const at = pl.nx < 0 ? { x: x - 1 - tw, y: y - 1.4 } : pl.nx > 0 ? { x: x + 1, y: y - 1.4 } : pl.ny < 0 ? { x: x + 1, y: y - 1 } : { x: x + 1, y: y + 2.4 };
   return { text, size, width: tw, ...at };
 }
@@ -572,7 +617,7 @@ export function portHit(o: SpecObject, u: number, v: number, fonts: FontSet): st
   const p = blockProps(o);
   let best: { id: string; d: number } | null = null;
   for (const pl of portPlaces(o)) {
-    const name = portLabel(p, pl, PORT_SIZE * textScale(o), fonts), d = Math.hypot(u - pl.x, v - pl.y);
+    const name = portLabel(p, pl, textScale(o), fonts), d = Math.hypot(u - pl.x, v - pl.y);
     const onName = !!name && u >= name.x - 0.3 && u <= name.x + name.width + 0.3 && v >= name.y - name.size && v <= name.y + name.size * 0.35;
     if ((onName || d <= PORT_R + 0.7) && (!best || d < best.d)) best = { id: pl.port.id, d };
   }
@@ -583,13 +628,13 @@ export function portHit(o: SpecObject, u: number, v: number, fonts: FontSet): st
  * Symbole d'une porte dans la boîte w × h (sortie au milieu du bord droit) : corps, arc arrière du OU exclusif,
  * bulle d'inversion, abscisse du dos à une hauteur donnée (pour prolonger les entrées), place pour le nom.
  */
-function gateShape(gate: GateKind, w: number, h: number): { body: string; back?: string; bubble?: { x: number; r: number }; inset: (y: number) => number; textX: number; room: number } {
+function gateShape(gate: GateKind, w: number, h: number, sharp = false): { body: string; back?: string; bubble?: { x: number; r: number }; inset: (y: number) => number; textX: number; room: number } {
   const inv = gate === "nand" || gate === "nor" || gate === "xnor" || gate === "not";
   const r = Math.min(1.2, w * 0.08), bx = inv ? w - 2 * r : w;
   const bubble = inv ? { x: bx + r, r } : undefined;
   if (gate === "buf") {
-    // Gain / tampon : triangle aux coins arrondis.
-    return { body: roundedPolygon([[0, 0], [bx, h / 2], [0, h]], Math.min(1.4, h * 0.14)), inset: () => 0, textX: bx * 0.36, room: bx * 0.5 };
+    // Gain / tampon : triangle aux coins arrondis (vifs en variante document).
+    return { body: sharp ? `M0 0L${f(bx)} ${f(h / 2)}L0 ${f(h)}Z` : roundedPolygon([[0, 0], [bx, h / 2], [0, h]], Math.min(1.4, h * 0.14)), inset: () => 0, textX: bx * 0.36, room: bx * 0.5 };
   }
   if (gate === "not") {
     return { body: `M0 0L${f(bx)} ${f(h / 2)}L0 ${f(h)}Z`, bubble, inset: () => 0, textX: bx * 0.36, room: bx * 0.45 };

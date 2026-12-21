@@ -17,7 +17,9 @@ import type { SpecDocument, SpecObject } from "../../core/model/types.ts";
 import type { AlignMode } from "../../core/geometry/geometry.ts";
 import { union } from "../../core/geometry/geometry.ts";
 import { boxOf, type ZMove } from "../../core/model/objectOps.ts";
-import { blockAction, blockChange, blockSections } from "./blockPanel.ts";
+import { blockAction, blockChange, blockSections, variantSection } from "./blockPanel.ts";
+import type { Variant } from "../../core/blocks/blocks.ts";
+import { installPortList } from "./portList.ts";
 import { connectorAction, connectorChange, connectorSections } from "./connPanel.ts";
 import { selectedMachine, stateChange, stateSections } from "./fsmPanel.ts";
 import { tableSections, type CellRange } from "./tablePanel.ts";
@@ -59,10 +61,12 @@ export interface PropsContext {
   zorder(move: ZMove): void;
   editText(): void;
   setStyle(patch: Record<string, unknown>): void;
-  setProps(patch: Record<string, unknown>): void;
+  setProps(patch: Record<string, unknown>, step?: string): void;
   setRotation(deg: number): void;
   /** Propriétés d'un ou plusieurs blocs (la taille suit les ports). */
   setBlock(patch: Record<string, unknown>): void;
+  /** Variante plein / document de tous les blocs de la sélection. */
+  setVariant(variant: Variant): void;
   /** Section « Composant » (instance d'un composant de bibliothèque). */
   componentHtml(o: SpecObject | null, dis: string): string;
   componentParam(key: string, value: string): void;
@@ -73,7 +77,7 @@ export interface PropsContext {
   verilogSync(): void;
   verilogUnlink(): void;
   /** Bloc de code ou formule : propriétés modifiées (la formule est recomposée, le code remis en page). */
-  richEdit(kind: "code" | "math", patch: Record<string, unknown>): void;
+  richEdit(kind: "code" | "math", patch: Record<string, unknown>, step?: string): void;
   /** Copie le renvoi de la légende sélectionnée ({{ref:étiquette}}). */
   copyRef(): void;
   /** Cellules sélectionnées du tableau sélectionné. */
@@ -168,29 +172,57 @@ function swatches(key: string, colors: string[], cur: string | null, allowNone: 
 
 /** Objets dont la taille du texte se règle ici (formules, code et champs de bits ont leur propre réglage). */
 const SCALABLE = new Set(["text", "block", "connector", "state", "table", "timing", "asmpipe", "filetree", "plot", "caption", "toc", "instance"]);
-/** Taille du texte de toute la sélection. */
-function textScaleSection(objs: SpecObject[], dis: string): string {
+/** Objets écrits dans une police du document (le texte a la sienne, réglée dans sa section). */
+const DOC_FONT = new Set(["code", "table", "caption", "toc"]);
+/** Taille du texte de toute la sélection, et police du document qu'elle suit. */
+function lettering(doc: SpecDocument | null, objs: SpecObject[], dis: string): string {
+  const single = objs.length === 1 ? objs[0]! : null;
+  if (single?.type === "text") return "";
   const withText = objs.filter(o => SCALABLE.has(o.type) || (o.type === "shape" && !!labelFrame(o)));
-  if (!withText.length || (objs.length === 1 && objs[0]!.type === "text")) return "";
-  const of = (o: SpecObject) => Math.round((o.type === "text" ? ((o.style.textSize as number | null) ?? TEXT_SIZE) / TEXT_SIZE : textScale(o)) * 100) / 100;
-  const cur = new Set(withText.map(of)), one = cur.size === 1 ? [...cur][0]! : null;
-  const steps = [0.35, 0.5, 0.6, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
-  return `<section><h5>Texte</h5><label class="pp-line"><span>Taille</span><select data-s="textScale"${dis}>`
-    + (one !== null && steps.includes(one) ? "" : `<option selected disabled>—</option>`)
-    + steps.map(v => `<option value="${v}"${v === one ? " selected" : ""}>${v * 100} %</option>`).join("")
-    + `</select></label></section>`;
+  let size = "", font = "";
+  if (withText.length) {
+    const of = (o: SpecObject) => Math.round((o.type === "text" ? ((o.style.textSize as number | null) ?? TEXT_SIZE) / TEXT_SIZE : textScale(o)) * 100) / 100;
+    const cur = new Set(withText.map(of)), one = cur.size === 1 ? [...cur][0]! : null;
+    const steps = [0.35, 0.5, 0.6, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
+    size = `<label class="pp-line"><span>Taille</span><select data-s="textScale"${dis}>`
+      + (one !== null && steps.includes(one) ? "" : `<option selected disabled>—</option>`)
+      + steps.map(v => `<option value="${v}"${v === one ? " selected" : ""}>${v * 100} %</option>`).join("")
+      + `</select></label>`;
+  }
+  if (single && DOC_FONT.has(single.type)) {
+    const f = doc?.meta.fonts, name = single.type === "code" ? f?.mono ?? "IBM Plex Mono" : f?.sans ?? "IBM Plex Sans";
+    font = `<div class="pp-font"><span>Police</span><button data-a="fonts" title="Changer les polices du document"${dis}>${esc(name)}…</button></div>`;
+  }
+  return size || font ? `<section><h5>${size && font ? "Taille et police" : size ? "Taille du texte" : "Police"}</h5>${size}${font}</section>` : "";
 }
+
+/** Document sans aucun objet. */
+const isBlank = (d: SpecDocument | null) => !d || !Object.keys(d.objects).length;
 
 export class PropsPanel {
   private readonly root: HTMLElement;
   private readonly ctx: PropsContext;
   private sig = "";
+  /** Modification venue d'une frappe dans le panneau : le champ garde son curseur, il n'est pas redessiné. */
+  private typing = false;
+  /** Un bouton du panneau est enfoncé ; un redessin attend qu'il soit relâché. */
+  private pressed = false;
+  private late = false;
 
   constructor(root: HTMLElement, ctx: PropsContext) {
     this.root = root;
     this.ctx = ctx;
     root.addEventListener("change", e => this.onChange(e));
-    installObjectPanel(root, ctx);
+    // Bouton du panneau enfoncé : pas de redessin avant le clic. Appuyer valide le champ qu'on quitte ; redessiner à ce
+    // moment-là remplacerait le bouton sous le pointeur, et le navigateur perdrait le clic.
+    root.addEventListener("pointerdown", e => { if ((e.target as Element).closest("button")) this.pressed = true; }, true);
+    const release = () => {
+      if (this.pressed) setTimeout(() => { this.pressed = false; if (this.late) { this.late = false; this.render(true); } });
+    };
+    addEventListener("pointerup", release);
+    addEventListener("pointercancel", release);
+    installPortList(root, ctx);
+    installObjectPanel(root, ctx, fn => { this.typing = true; try { fn(); } finally { this.typing = false; } }, () => this.render(true));
     root.addEventListener("click", e => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-p],button[data-s],button[data-pa],button[data-bv],button[data-cr],button[data-cx],button[data-tal],button[data-to],button[data-cu],button[data-cdis],button[data-capref],button[data-vsync],button[data-vunlink],button[data-tp],button[data-trule],button[data-ccor],button[data-fixw],button[data-sla],button[data-mfa],[data-fsmsel]");
       if (!b || b.disabled) return;
@@ -241,7 +273,8 @@ export class PropsPanel {
         this.sig = "";
         return;
       }
-      if ((b.dataset.pa || b.dataset.bv || b.dataset.sla) && objs.length) {
+      if (b.dataset.bv) { ctx.setVariant(b.dataset.bv as Variant); this.sig = ""; return; }
+      if ((b.dataset.pa || b.dataset.sla) && objs.length) {
         const patch = blockAction(b, objs[0]!);
         if (patch) { ctx.setBlock(patch); this.sig = ""; }
         return;
@@ -271,7 +304,6 @@ export class PropsPanel {
         if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); t.dispatchEvent(new Event("change", { bubbles: true })); }
         return;
       }
-      if (t.tagName === "TEXTAREA") { e.stopPropagation(); return; } // Entrée = nouvelle ligne ; validé en quittant le champ
       if (t.tagName !== "INPUT" && t.tagName !== "SELECT") return;
       e.stopPropagation(); // les flèches et Suppr agissent sur le champ, pas sur la sélection
       if (e.key === "Enter") t.dispatchEvent(new Event("change", { bubbles: true }));
@@ -280,6 +312,7 @@ export class PropsPanel {
   }
 
   render(force = false): void {
+    if (this.pressed) { this.late = true; return; }
     if (force) this.sig = "";
     const objs = this.ctx.selection();
     const ro = !this.ctx.editable();
@@ -289,11 +322,15 @@ export class PropsPanel {
     // États : la vérification de leur machine dépend des autres états et des transitions.
     const m = selectedMachine(this.ctx.doc(), objs);
     if (m) for (const o of [...m.states, ...m.transitions.map(t => t.o)]) sig += `|m${o.id}:${idOf(o.props)}`;
-    if (!objs.length) { const d = this.ctx.doc(); sig += `|doc:${d?.meta.title}|${d?.meta.author}|${JSON.stringify(d?.meta.fonts ?? null)}|${JSON.stringify(d?.meta.fields ?? null)}`; }
+    if (!objs.length) { const d = this.ctx.doc(); sig += `|doc:${isBlank(d)}|${d?.meta.title}|${d?.meta.author}|${JSON.stringify(d?.meta.fonts ?? null)}|${JSON.stringify(d?.meta.fields ?? null)}`; }
     if (sig === this.sig) return; // rien n'a changé : ne pas détruire un champ en cours de saisie
     this.sig = sig;
+    if (this.typing) return;
     // Champ en cours (sections formule, graphique, arborescence) : le redessin lui rend le curseur.
     const active = document.activeElement as HTMLInputElement | null, key = active && this.root.contains(active) ? active.dataset.x : undefined;
+    // Poignée d'un port (déplacé au clavier) : elle garde le focus, pour l'appui suivant.
+    const grip = active?.matches(".pp-grip") ? active.closest<HTMLElement>("[data-port]")?.dataset.port : undefined;
+    if (grip) queueMicrotask(() => [...this.root.querySelectorAll<HTMLElement>("[data-port]")].find(r => r.dataset.port === grip)?.querySelector<HTMLElement>(".pp-grip")?.focus());
     const from = key === undefined ? null : active!.selectionStart, to = key === undefined ? null : active!.selectionEnd;
     if (key !== undefined) queueMicrotask(() => {
       const next = this.root.querySelector<HTMLInputElement>(`[data-x="${key}"]`);
@@ -302,22 +339,8 @@ export class PropsPanel {
     });
     if (!objs.length) {
       const d = this.ctx.doc(), f = d?.meta.fonts, dd = ro ? " disabled" : "";
-      this.root.innerHTML = `<div class="ph-title"><span>Document</span></div>
-        ${d ? `<section>
-          <label class="pp-text"><span>Titre</span><input data-meta="title" value="${esc(d.meta.title)}"${dd}></label>
-          <label class="pp-text"><span>Auteur</span><input data-meta="author" value="${esc(d.meta.author)}" placeholder="(aucun)"${dd}></label>
-        </section>
-        <section><h5>Champs <span>{{nom}}</span></h5>
-          ${Object.entries(d.meta.fields ?? {}).map(([k, v]) => `<div class="pp-mf" data-mfk="${esc(k)}"><input data-mf="name" value="${esc(k)}" aria-label="Nom" spellcheck="false"${dd}><input data-mf="value" value="${esc(v)}" placeholder="valeur" aria-label="Valeur"${dd}><button data-mfa="del" class="danger" title="Supprimer le champ"${dd}>✕</button></div>`).join("")}
-          <button data-mfa="add" class="pp-add"${dd}>+ Ajouter un champ</button>
-          <p class="pp-desc">Aussi : <code>{{page}}</code> <code>{{pages}}</code> <code>{{title}}</code> <code>{{author}}</code> <code>{{date}}</code> <code>{{section}}</code>. Pour en poser un : clic droit sur la page ▸ Insérer un champ.</p>
-        </section>
-        <section><h5>Polices</h5>
-          <div class="pp-font"><span>Texte</span><b style="font-family:'${esc(f?.sans ?? "SPEC Sans")}','SPEC Sans'">${esc(f?.sans ?? "IBM Plex Sans")}</b></div>
-          <div class="pp-font"><span>Code</span><b style="font-family:'${esc(f?.mono ?? "SPEC Mono")}','SPEC Mono'">${esc(f?.mono ?? "IBM Plex Mono")}</b></div>
-          <button data-a="fonts" class="pp-add"${dd}>Changer les polices…</button>
-        </section>` : ""}
-        <section class="pp-home"><h5>Démarrer</h5>
+      // Page blanche : de quoi commencer. Dès le premier objet, la section laisse la place.
+      const start = isBlank(d) ? `<section class="pp-home"><h5>Démarrer</h5>
           <div class="pp-quick">
             <button data-a="toolText"${dd}>${icon("text")}<span>Texte</span><kbd>T</kbd></button>
             <button data-a="blocks"${dd}>${icon("block")}<span>Bloc</span><kbd>B</kbd></button>
@@ -328,7 +351,24 @@ export class PropsPanel {
             <button data-a="help" title="Aide-mémoire des gestes et raccourcis">${icon("help")}<span>Aide</span><kbd>?</kbd></button>
           </div>
           <p class="pp-desc">Clic droit sur un objet : toutes ses actions. Double-clic : éditer son texte.</p>
-        </section>`;
+        </section>` : "";
+      this.root.innerHTML = `<div class="ph-title"><span>Document</span></div>
+        ${start}
+        ${d ? `<section>
+          <label class="pp-text"><span>Titre</span><input data-meta="title" value="${esc(d.meta.title)}"${dd}></label>
+          <label class="pp-text"><span>Auteur</span><input data-meta="author" value="${esc(d.meta.author)}" placeholder="(aucun)"${dd}></label>
+        </section>
+        <section><h5>Champs <span>{{nom}}</span></h5>
+          ${Object.entries(d.meta.fields ?? {}).map(([k, v]) => `<div class="pp-mf" data-mfk="${esc(k)}"><input data-mf="name" value="${esc(k)}" aria-label="Nom" spellcheck="false"${dd}><input data-mf="value" value="${esc(v)}" placeholder="valeur" aria-label="Valeur"${dd}><button data-mfa="del" class="danger" title="Supprimer le champ"${dd}>✕</button></div>`).join("")}
+          <button data-mfa="add" class="pp-add"${dd}>+ Ajouter un champ</button>
+          <p class="pp-desc">Pour en poser un sur la page : Insérer ▸ Champ.</p>
+        </section>
+        <section><h5>Polices</h5>
+          <div class="pp-font"><span>Texte</span><b style="font-family:'${esc(f?.sans ?? "SPEC Sans")}','SPEC Sans'">${esc(f?.sans ?? "IBM Plex Sans")}</b></div>
+          <div class="pp-font"><span>Code</span><b style="font-family:'${esc(f?.mono ?? "SPEC Mono")}','SPEC Mono'">${esc(f?.mono ?? "IBM Plex Mono")}</b></div>
+          <button data-a="fonts" class="pp-add"${dd}>Changer les polices…</button>
+        </section>` : ""}`;
+      foldSections(this.root);
       return;
     }
     const u = union(objs.map(boxOf))!;
@@ -359,28 +399,17 @@ export class PropsPanel {
           <label><span>Épaisseur</span>${pick("strokeWidth", STROKE_WIDTHS.map(w => [String(w), `${String(w).replace(".", ",")} mm`]), String(st.strokeWidth))}</label>
           <label><span>Trait</span>${pick("dash", DASHES, st.dash)}</label>
         </div>
-        ${heads ? `<div class="pp-grid2"><label><span>Début</span>${pick("head:start", HEADS, heads.start)}</label><label><span>Fin</span>${pick("head:end", HEADS, heads.end)}</label></div>` : ""}
-        <div class="pp-grid2">
-          ${kind && WITH_RADIUS.has(kind) ? `<label class="pp-line"><span>Rayon</span><input data-n="radius" type="number" min="0" max="50" step="0.5" value="${fmt(st.radius)}"${d}><i>mm</i></label>` : ""}
-          <label class="pp-line"><span>Opacité</span><input data-n="opacity" type="number" min="5" max="100" step="5" value="${Math.round(st.opacity * 100)}"${d}><i>%</i></label>
-        </div>
+        ${heads ? `<div class="pp-grid2 heads"><label><span>Début</span>${pick("head:start", HEADS, heads.start)}</label><label><span>Fin</span>${pick("head:end", HEADS, heads.end)}</label></div>` : ""}
+        ${kind && WITH_RADIUS.has(kind) ? `<label class="pp-line"><span>Rayon</span><input data-n="radius" type="number" min="0" max="50" step="0.5" value="${fmt(st.radius)}"${d}><i>mm</i></label>` : ""}
+        <label class="pp-line"><span>Opacité</span><input data-n="opacity" type="number" min="5" max="100" step="5" value="${Math.round(st.opacity * 100)}"${d}><i>%</i></label>
         ${hasLabel ? `<div class="pp-field"><span>Texte de l'étiquette <button class="pp-auto${st.textColor === null ? " on" : ""}" data-s="textColor" data-v=""${d}>Auto</button></span>${swatches("textColor", STROKES, st.textColor, false, d)}</div>` : ""}
       </section>`;
     }
+    // Ce qui est propre à l'objet d'abord ; ce que tous partagent (taille du texte, position) ensuite.
     this.root.innerHTML = `
       <div class="ph-title"><span>${title}</span>${grouped ? `<span class="tag">groupe</span>` : ""}</div>
-      <section><h5>Position et taille <span>mm</span></h5>
-        <div class="pp-grid">
-          <label><span>X</span><input data-g="x" type="number" step="1" value="${mm(u.x)}"${dis(locked)}></label>
-          <label><span>Y</span><input data-g="y" type="number" step="1" value="${mm(u.y)}"${dis(locked)}></label>
-          <label><span>L</span><input data-g="w" type="number" step="1" min="1" value="${mm(u.w)}"${dis(!single || locked || wire || single?.type === "instance" || single?.type === "filetree")}></label>
-          <label title="${textH ? "La hauteur d'un texte suit son contenu" : ""}"><span>H</span><input data-g="h" type="number" step="1" min="1" value="${mm(u.h)}"${dis(!single || locked || textH || wire || ["table", "instance", "code", "math", "filetree"].includes(single?.type ?? ""))}></label>
-        </div>
-        ${canRotate ? `<label class="pp-line"><span>Rotation</span><input data-r="rot" type="number" step="1" min="-180" max="180" value="${fmt(objs[0]!.rot)}"${dis(locked)}><i>°</i></label>` : ""}
-        <label class="pp-chk"><input type="checkbox" data-l="lock"${locked ? " checked" : ""}${someLocked && !locked ? " data-mixed" : ""}${ro ? " disabled" : ""}> Verrouillé <kbd>Ctrl+L</kbd></label>
-      </section>
+      ${variantSection(objs, dis(false))}
       ${styleHtml}
-      ${textScaleSection(objs, dis(false))}
       ${blockSections(objs, dis(false), swatches)}
       ${connectorSections(this.ctx.doc(), objs, dis(false), swatches)}
       ${stateSections(this.ctx.doc(), objs, dis(false), swatches)}
@@ -391,13 +420,36 @@ export class PropsPanel {
       ${single?.type === "asmpipe" ? asmPipeSection(single, dis(false)) : ""}
       ${objectSection(single, dis(false))}
       ${single?.type === "bitfield" ? bitfieldSection(single, this.ctx.bsel(), dis(false)) : ""}
-      ${single && ["code", "table", "caption", "toc"].includes(single.type) ? `<section><h5>Police <span>du document</span></h5><div class="pp-font"><span>${single.type === "code" ? "Code" : "Texte"}</span><b>${esc((single.type === "code" ? this.ctx.doc()?.meta.fonts?.mono : this.ctx.doc()?.meta.fonts?.sans) ?? (single.type === "code" ? "IBM Plex Mono" : "IBM Plex Sans"))}</b></div><button data-a="fonts" class="pp-add"${dis(false)}>Changer les polices…</button></section>` : ""}
       ${codeSection(single, dis(false))}
       ${captionSection(single, dis(false))}
       ${tocSection(single, dis(false))}
-      ${tableSections(single?.type === "table" ? single : null, this.ctx.cell(), dis(false), swatches)}`;
+      ${tableSections(single?.type === "table" ? single : null, this.ctx.cell(), dis(false), swatches)}
+      ${lettering(this.ctx.doc(), objs, dis(false))}
+      <section><h5>Position et taille <span>mm</span></h5>
+        <div class="pp-grid">
+          <label><span>X</span><input data-g="x" type="number" step="1" value="${mm(u.x)}"${dis(locked)}></label>
+          <label><span>Y</span><input data-g="y" type="number" step="1" value="${mm(u.y)}"${dis(locked)}></label>
+          <label><span>L</span><input data-g="w" type="number" step="1" min="1" value="${mm(u.w)}"${dis(!single || locked || wire || single?.type === "instance" || single?.type === "filetree")}></label>
+          <label title="${textH ? "La hauteur d'un texte suit son contenu" : ""}"><span>H</span><input data-g="h" type="number" step="1" min="1" value="${mm(u.h)}"${dis(!single || locked || textH || wire || ["table", "instance", "code", "math", "filetree"].includes(single?.type ?? ""))}></label>
+        </div>
+        ${canRotate ? `<label class="pp-line"><span>Rotation</span><input data-r="rot" type="number" step="1" min="-180" max="180" value="${fmt(objs[0]!.rot)}"${dis(locked)}><i>°</i></label>` : ""}
+        <label class="pp-chk"><input type="checkbox" data-l="lock"${locked ? " checked" : ""}${someLocked && !locked ? " data-mixed" : ""}${ro ? " disabled" : ""}> Verrouillé <kbd>Ctrl+L</kbd></label>
+      </section>`;
     foldSections(this.root);
     this.root.querySelectorAll<HTMLButtonElement>("[data-p]").forEach(b => { if (ro) b.disabled = true; });
+  }
+
+  /** Applique le champ en cours de saisie sans le quitter (enregistrement du document). */
+  commit(): void {
+    const t = document.activeElement as HTMLInputElement | null;
+    if (!t || !this.root.contains(t) || !t.matches("input:not([type=checkbox]):not([type=color]),textarea")) return;
+    const probe = t.tagName + [...t.attributes].filter(a => a.name.startsWith("data-")).map(a => `[${a.name}="${CSS.escape(a.value)}"]`).join("");
+    const nth = [...this.root.querySelectorAll(probe)].indexOf(t), from = t.selectionStart, to = t.selectionEnd;
+    t.dispatchEvent(new Event("change", { bubbles: true }));
+    if (t.isConnected) return;
+    const next = this.root.querySelectorAll<HTMLInputElement>(probe)[nth];
+    next?.focus();
+    if (from !== null && to !== null) next?.setSelectionRange(from, to);
   }
 
   /** Donne le focus au titre du bloc sélectionné (double-clic, Entrée). */
@@ -421,7 +473,7 @@ export class PropsPanel {
       <label class="pp-text"><span>Police</span><input data-tf list="tf-list" value="${esc(name)}" spellcheck="false"${dis}>
         <datalist id="tf-list">${[fam?.sans ?? "IBM Plex Sans", ...names].map(n => `<option value="${esc(n)}">`).join("")}</datalist></label>
       <label class="pp-chk2" title="Le texte qui dépasse la marge du bas continue en haut des pages suivantes (pages ajoutées si besoin)"><input type="checkbox" data-tfl${o.props.flow ? " checked" : ""}${dis}> Suite sur les pages suivantes${Array.isArray(o.props.breaks) && o.props.breaks.length ? ` <i>(${o.props.breaks.length + 1} pages)</i>` : ""}</label>
-      <div class="pp-grid2"><label class="pp-line"><span>Taille</span><input data-ts type="number" min="4" max="96" step="0.5" value="${st.textSize ?? 10.5}"${dis}><i>pt</i></label></div>
+      <label class="pp-line"><span>Taille</span><input data-ts type="number" min="4" max="96" step="0.5" value="${st.textSize ?? 10.5}"${dis}><i>pt</i></label>
       <div class="pp-field"><span>Couleur <button class="pp-auto${st.textColor ? "" : " on"}" data-s="textColor" data-v=""${dis}>Auto</button></span>${swatches("textColor", STROKES, st.textColor ?? null, false, dis)}</div>
     </section>`;
   }

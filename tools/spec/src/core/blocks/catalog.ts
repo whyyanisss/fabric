@@ -9,7 +9,7 @@ import { PITCH, blockNaturalSize as blockMinSize, blockProps, type BlockForm, ty
  *
  * - **Blocs de base** (style Venturi) : compacts, un symbole et un nom d'instance numéroté (`a1`, `r2`…), des ports
  *   sans nom. Opérateurs, registre, multiplexeur, entrées / sorties de schéma, constante.
- * - **Blocs fonctionnels** : processeur, mémoire, FIFO, contrôleur, interface… avec titre, sous-titre et noms de
+ * - **Blocs fonctionnels** : processeur, mémoire, FIFO, contrôleur… avec leur nature en grand, un nom et des noms de
  *   ports.
  *
  * Le bloc créé est autonome (aucun lien vers le catalogue). La bibliothèque de composants paramétrés, personnels ou
@@ -32,8 +32,9 @@ export interface BlockPreset {
 const P = (name: string, dir: PortDir, side: Side, width = 1, clock = false): Omit<Port, "id"> =>
   ({ name, dir, width, side, ...(clock ? { clock: true } : {}) });
 
-const fn = (id: string, label: string, keywords: string, category: Category, title: string, subtitle: string, ports: Omit<Port, "id">[], form: BlockForm = "rect"): BlockPreset =>
-  ({ id, label, keywords, group: "function", props: { title, category, form, compact: true, ...(subtitle ? { glyph: subtitle } : {}), ports, preset: id } });
+/** `symbol` : ce qu'est le bloc, en grand (« ALU ») ; `title` : le nom en bas (« 32 bits »), à remplacer par celui de l'instance. */
+const fn = (id: string, label: string, keywords: string, category: Category, symbol: string, title: string, ports: Omit<Port, "id">[], form: BlockForm = "rect"): BlockPreset =>
+  ({ id, label, keywords, group: "function", props: { title, category, form, compact: true, ...(symbol ? { glyph: symbol } : {}), ports, preset: id } });
 
 const op = (id: string, label: string, keywords: string, category: Category, prefix: string, glyph: string, ports: Omit<Port, "id">[], extra: Partial<BlockPreset> & { form?: BlockForm } = {}): BlockPreset => {
   const { form = "rect", ...rest } = extra;
@@ -128,11 +129,7 @@ export const BLOCK_PRESETS: BlockPreset[] = [
     P("clk", "in", "left", 1, true), P("rst_n", "in", "left"), P("start", "in", "left"),
     P("busy", "out", "right"), P("done", "out", "right")
   ]),
-  fn("uart", "Interface UART", "uart interface série serial spi i2c e/s io", "interface", "UART TX", "115 200 bauds", [
-    P("clk", "in", "left", 1, true), P("data", "in", "left", 8), P("valid", "in", "left"),
-    P("tx", "out", "right"), P("ready", "out", "right")
-  ]),
-  fn("custom", "Bloc générique", "bloc générique personnalisé custom sous-système subsystem hiérarchie module", "custom", "Bloc", "", [
+  fn("custom", "Bloc générique", "bloc générique personnalisé custom sous-système subsystem hiérarchie module", "custom", "", "Bloc", [
     P("in", "in", "left"), P("out", "out", "right")
   ])
 ];

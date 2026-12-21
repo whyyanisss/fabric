@@ -12,13 +12,14 @@ import { PT_MM } from "../../core/text/styles.ts";
 
 /* ---------- Édition du code ---------- */
 
-export interface CodeEditor { close(commit: boolean): void; contains(t: EventTarget | null): boolean }
+/** `save` : écrit la saisie en cours sans fermer. */
+export interface CodeEditor { close(commit: boolean): void; save(): void; contains(t: EventTarget | null): boolean }
 
 /**
  * Zone de saisie posée sur le bloc de code : police à chasse fixe, même corps (au zoom près), Tab = 2 espaces,
  * Ctrl+Entrée ou Échap valident. La coloration reprend à la validation.
  */
-export function openCodeEditor(host: HTMLElement, o: SpecObject, scale: number, done: (source: string | null) => void): CodeEditor {
+export function openCodeEditor(host: HTMLElement, o: SpecObject, scale: number, write: (source: string) => void, done: () => void): CodeEditor {
   const p = codeProps(o), size = (p.size ?? DEFAULT_CODE_SIZE) * PT_MM * scale;
   const ta = document.createElement("textarea");
   ta.className = "code-edit";
@@ -29,14 +30,18 @@ export function openCodeEditor(host: HTMLElement, o: SpecObject, scale: number, 
   host.append(ta);
   const fit = () => { ta.style.height = "auto"; ta.style.height = `${Math.max(o.h * scale, ta.scrollHeight)}px`; };
   fit();
-  let closed = false;
+  let closed = false, last = p.source;
+  const save = () => {
+    const format = p.autoFormat === false ? undefined : formatter(p.language);
+    const source = format ? format(ta.value) : ta.value;
+    if (source !== last) write(last = source);
+  };
   const close = (commit: boolean) => {
     if (closed) return;
     closed = true;
     ta.remove();
-    const format = p.autoFormat === false ? undefined : formatter(p.language);
-    const source = format ? format(ta.value) : ta.value;
-    done(commit && source !== p.source ? source : null);
+    if (commit) save();
+    done();
   };
   ta.addEventListener("input", fit);
   ta.addEventListener("keydown", e => {
@@ -51,7 +56,7 @@ export function openCodeEditor(host: HTMLElement, o: SpecObject, scale: number, 
   });
   ta.addEventListener("blur", () => close(true));
   ta.focus();
-  return { close, contains: t => t === ta };
+  return { close, save, contains: t => t === ta };
 }
 
 /** Passe par la commande d'insertion du navigateur pour que Ctrl+Z annule aussi l'indentation. */

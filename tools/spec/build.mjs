@@ -1,8 +1,17 @@
 // Construction de l'outil SPEC dans Fabric (appelée par scripts/build.mjs).
 //   spec.js     hôte de bureau + interface d'édition (ESM, découpé : le moteur d'export est un morceau chargé au 1er export)
 //   mathjax.js  MathJax (1,6 Mo), envoyé à la page à la première formule seulement
-import { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+/** Illustrations de l'utilisateur (hors dépôt) : chaque JPEG ou PNG devient un modèle de page de garde. */
+function coverImages(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter(f => /\.(jpe?g|png)$/i.test(f)).sort().map(f => ({
+    name: f.replace(/\.\w+$/, "").replace(/^\d+[ _-]*/, ""),
+    data: `data:image/${/png$/i.test(f) ? "png" : "jpeg"};base64,${readFileSync(join(dir, f)).toString("base64")}`
+  }));
+}
 
 export default async function build({ esbuild, toolDir, outDir, rootDir, common, manifest }) {
   const nm = join(rootDir, "node_modules");
@@ -33,7 +42,7 @@ export default async function build({ esbuild, toolDir, outDir, rootDir, common,
 `);
 
   return [
-    { ...common, define, entryPoints: { spec: join(toolDir, "src/desktop/boot.ts") }, outdir: outDir, format: "esm", splitting: true, chunkNames: "chunks/[name]-[hash]", platform: "browser" },
+    { ...common, define: { ...define, __COVER_IMAGES__: JSON.stringify(coverImages(join(rootDir, "data/couvertures"))) }, entryPoints: { spec: join(toolDir, "src/desktop/boot.ts") }, outdir: outDir, format: "esm", splitting: true, chunkNames: "chunks/[name]-[hash]", platform: "browser" },
     { ...common, define, entryPoints: [join(toolDir, "src/webview/services/mathEntry.ts")], outfile: join(outDir, "mathjax.js"), format: "iife", platform: "browser" }
   ];
 }

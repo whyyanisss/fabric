@@ -1,3 +1,4 @@
+import type { typesetMarked } from "../../core/math/typeset.ts";
 import type { SpecObject } from "../../core/model/types.ts";
 
 /**
@@ -14,6 +15,9 @@ const loaded = () => (globalThis as unknown as { SPEC_MATH?: { retypeset: Retype
 /** Composition d'une formule isolée (formules en ligne), une fois MathJax chargé. */
 export type InlineTypeset = (tex: string, display: boolean, size?: number) => { w: number; h: number; baseline: number; d: string };
 export const inlineTypeset = (): InlineTypeset | null => (globalThis as unknown as { SPEC_MATH?: { typeset?: InlineTypeset } }).SPEC_MATH?.typeset ?? null;
+
+/** Composition avec la place de chaque élément (saisie sur la page), une fois MathJax chargé. */
+export const markedTypeset = (): typeof typesetMarked | null => (globalThis as unknown as { SPEC_MATH?: { typesetMarked?: typeof typesetMarked } }).SPEC_MATH?.typesetMarked ?? null;
 
 /** Composition prête ? (sans la charger) */
 export const mathReady = (): Retypeset | null => loaded();

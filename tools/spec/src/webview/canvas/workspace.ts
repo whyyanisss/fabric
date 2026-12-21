@@ -21,6 +21,8 @@ export interface WorkspaceContext {
   onCurrentPage(pageId: string): void;
   /** Appelé après chaque mise à jour des feuilles (redessin de la sélection). */
   onRefreshed(): void;
+  /** Après le redessin qui suit un défilement (il efface les aperçus d'un geste en cours). */
+  onScrolled(): void;
   /** Clic sur l'avertissement d'une page (objets hors page). */
   onWarning(pageId: string, x: number, y: number): void;
 }
@@ -338,6 +340,7 @@ export class Workspace {
     this.raf = requestAnimationFrame(() => {
       this.raf = 0;
       this.refresh();
+      this.ctx.onScrolled();
     });
   }
 

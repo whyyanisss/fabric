@@ -7,6 +7,7 @@ import {
 } from "../../../../sdk/index.ts";
 import { documentFonts, fontIndex, packFonts } from "./fonts.ts";
 import { LibraryService } from "./library.ts";
+import { Autosave } from "./autosave.ts";
 import { readDefaults, watchDefaults, writeDefault } from "./defaults.ts";
 import { assetDataUrl, exportImage, exportJson, exportNotebook, exportPdf, type DocRef } from "./exports.ts";
 
@@ -24,6 +25,8 @@ export class SpecHost {
   private text: string;
   /** Contenu tel qu'il est sur le disque (dernier enregistrement ou chargement). */
   private saved: string;
+  /** Contenu en cours d'écriture sur le disque : la surveillance du fichier peut le voir avant la fin de l'écriture. */
+  private writing: string | null = null;
   private queue: Promise<void> = Promise.resolve();
   private readonly library: LibraryService;
   /** Sources Verilog liées : chemin relatif (du document) → absolu. */
@@ -33,6 +36,13 @@ export class SpecHost {
   private folderOffered = false;
   /** Vide les modifications en attente de la webview (branché après son chargement). */
   flush: () => void = () => {};
+  /** La même chose sans déranger la saisie (enregistrement automatique). */
+  flushTyping: () => void = () => {};
+  readonly autosave = new Autosave(() => this.saveQuietly());
+  /** Le fichier a changé ailleurs pendant une modification : à l'utilisateur de choisir, plus d'écriture automatique. */
+  private conflict: { close(): void } | null = null;
+  /** Une seule écriture à la fois. */
+  private writes: Promise<unknown> = Promise.resolve();
 
   constructor(file: string, text: string) {
     this.file = file;
@@ -54,8 +64,15 @@ export class SpecHost {
     setTimeout(() => dispatchEvent(new MessageEvent("message", { data: m })), 0);
   }
 
-  /** Webview → hôte. Les messages sont traités un par un, dans l'ordre. */
+  /**
+   * Webview → hôte. Les messages sont traités un par un, dans l'ordre ; le texte du document, lui, est pris tout de
+   * suite : `save()` et `confirmClose()` lisent `text` juste après avoir vidé les modifications en attente.
+   */
   receive(msg: WebviewMessage): void {
+    if (msg.type === "edit") {
+      if (msg.text !== this.text) { this.text = msg.text; void this.updateTitle(); this.autosave.touch(); }
+      return;
+    }
     this.queue = this.queue.then(() => this.handle(msg)).catch(e => {
       console.error("[spec]", e);
       ui.toast(`Erreur : ${(e as Error).message ?? e}`, { kind: "error" });
@@ -72,9 +89,6 @@ export class SpecHost {
         break;
       case "setDefault":
         await writeDefault(msg.key, msg.value);
-        break;
-      case "edit":
-        if (msg.text !== this.text) { this.text = msg.text; void this.updateTitle(); }
         break;
       case "saveComponent": {
         const file = await this.library.save(msg.scope, msg.def);
@@ -173,24 +187,56 @@ export class SpecHost {
 
   private async updateTitle(): Promise<void> {
     this.postFileState();
-    document.title = `${this.dirty ? "● " : ""}${this.name} — SPEC`;
+    document.title = `${this.dirty ? "● " : ""}${this.name}`;
     await win.setTitle(document.title).catch(() => {});
   }
 
   /** Enregistre (après avoir récupéré les modifications en attente de l'éditeur). */
   async save(): Promise<boolean> {
     this.flush();
+    return this.write();
+  }
+
+  /**
+   * Enregistrement automatique. Il n'écrase jamais une version venue d'ailleurs et ne recrée pas un fichier supprimé :
+   * dans ces cas, seul Ctrl+S écrit. false : à retenter.
+   */
+  private async saveQuietly(): Promise<boolean> {
+    this.flushTyping();
+    if (!this.dirty || this.conflict) return true;
+    return this.write(true);
+  }
+
+  private write(quiet = false): Promise<boolean> {
+    const r = this.writes.then(() => this.writeNow(quiet));
+    this.writes = r;
+    return r;
+  }
+
+  private async writeNow(quiet: boolean): Promise<boolean> {
     if (!this.dirty) return true;
+    if (quiet) {
+      try {
+        if ((await fs.readText(this.file)) !== this.saved) { await this.onDiskChange([this.file]); return true; }
+      } catch (e) {
+        if (!this.saveBroken) this.saveFailed(e); // prévenu une fois, puis nouvel essai en silence
+        return false;
+      }
+    }
     const text = this.text;
+    this.writing = text;
     try {
       await fs.writeText(this.file, text);
       this.saved = text;
       this.saveBroken = false;
+      this.endConflict();
       await this.updateTitle();
       return true;
     } catch (e) {
-      this.saveFailed(e);
+      if (!quiet || !this.saveBroken) this.saveFailed(e);
       return false;
+    } finally {
+      this.writing = null;
     }
   }
 
@@ -214,6 +260,7 @@ export class SpecHost {
     this.file = target;
     this.saved = this.text;
     this.saveBroken = false;
+    this.endConflict();
     addRecent(target, "spec");
     history.replaceState(null, "", `?file=${encodeURIComponent(target)}`);
     this.post({ type: "load", text: this.text, fileName: this.name });
@@ -221,9 +268,10 @@ export class SpecHost {
     await this.updateTitle();
   }
 
-  /** Fermeture : propose d'enregistrer si besoin. false = annuler la fermeture. */
+  /** Fermeture : enregistre, et ne pose la question que si c'est impossible. false = annuler la fermeture. */
   async confirmClose(): Promise<boolean> {
     this.flush();
+    if (!this.conflict) await this.write(true);
     if (!this.dirty) return true;
     const r = await ui.choose({
       title: "Modifications non enregistrées",
@@ -234,21 +282,36 @@ export class SpecHost {
     return r === "discard";
   }
 
+  private endConflict(): void {
+    this.conflict?.close();
+    this.conflict = null;
+  }
+
+  /** Prend la version du disque, telle qu'elle est maintenant. */
+  private async reload(): Promise<void> {
+    try { this.text = this.saved = await fs.readText(this.file); }
+    catch (e) { this.endConflict(); this.saveFailed(e); return; }
+    this.endConflict();
+    this.post({ type: "load", text: this.text, fileName: this.name });
+    await this.updateTitle();
+  }
+
   /** Fichier modifié hors de SPEC (éditeur texte, git…) ou source Verilog modifiée. */
   private async onDiskChange(changed: string[]): Promise<void> {
     for (const c of changed) {
       if (path.samePath(c, this.file)) {
         let disk: string;
         try { disk = await fs.readText(this.file); } catch { ui.toast(`${this.name} a été supprimé ou déplacé sur le disque.`, { kind: "warn" }); continue; }
-        if (disk === this.saved) continue; // notre propre enregistrement
+        if (disk === this.saved || disk === this.writing) continue; // notre propre enregistrement
         if (!this.dirty) {
           this.text = this.saved = disk;
           this.post({ type: "load", text: disk, fileName: this.name });
         } else {
-          ui.toast(`${this.name} a été modifié sur le disque, mais tu as des modifications non enregistrées.`, {
+          if (this.conflict) continue; // déjà signalé
+          this.conflict = ui.toast(`${this.name} a aussi été modifié ailleurs. Ctrl+S garde ta version.`, {
             kind: "warn",
             sticky: true,
-            actions: [{ label: "Recharger (perdre mes modifications)", run: () => { this.text = this.saved = disk; this.post({ type: "load", text: disk, fileName: this.name }); void this.updateTitle(); } }]
+            actions: [{ label: "Recharger (perdre mes modifications)", run: () => void this.reload() }]
           });
         }
       } else {

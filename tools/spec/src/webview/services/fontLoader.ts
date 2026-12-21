@@ -1,5 +1,6 @@
 import fontkit from "@pdf-lib/fontkit";
-import { CSS_FAMILY, FONT_FACES, FONT_KEYS, fontEpoch, fontkitMetrics, pickFont, type FontKey, type FontMetrics, type FontPayload, type FontSet } from "../../core/text/fonts.ts";
+import { normalizePath } from "../../core/geometry/paths.ts";
+import { CSS_FAMILY, FONT_FACES, FONT_FEATURES, FONT_KEYS, fontEpoch, fontkitMetrics, pickFont, type FontKey, type FontMetrics, type FontPayload, type FontSet } from "../../core/text/fonts.ts";
 
 /**
  * Polices de la webview. Les octets sont écrits DANS la page par l'hôte (`<script type="application/json"
@@ -12,6 +13,28 @@ import { CSS_FAMILY, FONT_FACES, FONT_KEYS, fontEpoch, fontkitMetrics, pickFont,
  */
 const faces = new Map<FontKey, FontFace>();
 
+/** Fichier du texte demi-gras en cours, pour les pages de garde qui dessinent des lettres. */
+let titleFile: Uint8Array | null = null;
+
+interface Outliner { unitsPerEm: number; layout(t: string, f: Record<string, boolean>): { glyphs: { path: { toSVG(): string } }[]; positions: { xAdvance: number; xOffset: number; yOffset: number }[] } }
+
+/** Contours d'un titre (mm, posé en (0, 0) sur sa ligne de base), avec les avances de la mise en page. */
+export function titleOutline(): ((text: string, size: number) => string) | undefined {
+  if (!titleFile) return undefined;
+  const font = fontkit.create(titleFile) as unknown as Outliner;
+  return (text, size) => {
+    const run = font.layout(text, { ...FONT_FEATURES }), k = size / font.unitsPerEm;
+    let x = 0, d = "";
+    run.glyphs.forEach((g, i) => {
+      const p = run.positions[i]!, glyph = g.path.toSVG();
+      // Repère de la police : y vers le haut → y vers le bas de l'écran.
+      if (glyph) d += normalizePath(glyph, [k, 0, 0, -k, (x + p.xOffset) * k, -p.yOffset * k]);
+      x += p.xAdvance;
+    });
+    return d;
+  };
+}
+
 async function install(set: FontSet, payload: FontPayload): Promise<void> {
   const bytes = new Map<string, Uint8Array<ArrayBuffer>>(), metrics = new Map<string, FontMetrics>();
   const fileOf = (k: FontKey) => payload.keys[k];
@@ -20,6 +43,7 @@ async function install(set: FontSet, payload: FontPayload): Promise<void> {
     if (!b) { b = decode(payload.files[id] ?? ""); bytes.set(id, b); }
     return b;
   };
+  titleFile = get(fileOf("sans-semibold"));
   const fresh = new Map<FontKey, FontFace | null>();
   const next = {} as FontSet;
   await Promise.all(FONT_KEYS.map(async k => {

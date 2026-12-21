@@ -2,6 +2,7 @@ import { brokenRefItems } from "../features/warnings.ts";
 import type { SpecDocument, SpecObject } from "../../core/model/types.ts";
 import { CAPTION_LABEL, TOC_LABEL, captionProps, tocProps, type CaptionKind, type TocKind } from "../../core/docs/docfields.ts";
 import type { MenuItem } from "../dialogs/menu.ts";
+import { icon } from "../app/icons.ts";
 
 /**
  * Fonctions de document dans l'interface (jalon J11) : menu « Document » (légendes, sommaire et listes, champs, pages
@@ -22,42 +23,51 @@ export interface DocMenuContext {
   insertField(field: string): void;
   tables(): void;
   image(): void;
-  timing(): void;
   flowText(): void;
   tableInText(): void;
   anchor(): void;
   detach(): void;
+  /** Un texte est sélectionné ou en cours d'édition ; la sélection peut être ancrée au texte, ou détachée. */
+  inText: boolean;
+  canAnchor: boolean;
+  canDetach: boolean;
 }
 
-/** Menu « Insérer » : objets moins courants que texte, formes, blocs et fils (tableau, code, formule, légendes…). */
+/**
+ * Menu « Insérer » : les objets d'abord (les plus courants en tête), puis ce qui vit dans le texte, puis les éléments
+ * numérotés et les champs, en sous-menus. La recherche, elle, trouve directement chaque entrée des sous-menus.
+ */
 export function insertMenuItems(c: DocMenuContext): (MenuItem | "-")[] {
-  const caption = (k: CaptionKind): MenuItem => ({
-    label: `Légende de ${CAPTION_LABEL[k].toLowerCase()}`, hint: k === "figure" ? "Figure n" : k === "table" ? "Tableau n" : "Équation n", checked: c.tool === `caption:${k}`,
-    run: () => c.setTool(`caption:${k}`, "Légende : clic sur la page")
+  /** Outil de création : un second choix le désactive. */
+  const tool = (id: string, label: string, ic: string, keywords: string, hint = ""): MenuItem => ({
+    label, icon: icon(ic), hint, keywords, checked: c.tool === id,
+    run: () => c.setTool(c.tool === id ? "select" : id, `${label} : clic sur la page`)
   });
-  const toc = (k: TocKind): MenuItem => ({
-    label: TOC_LABEL[k], checked: c.tool === `toc:${k}`,
-    run: () => c.setTool(`toc:${k}`, `${TOC_LABEL[k]} : clic sur la page`)
-  });
+  const captions = (Object.keys(CAPTION_LABEL) as CaptionKind[]).map(k => tool(`caption:${k}`, k === "equation" ? "Légende d'équation" : `Légende de ${CAPTION_LABEL[k].toLowerCase()}`, "caption", "numero titre"));
+  const tocs = (Object.keys(TOC_LABEL) as TocKind[]).map(k => tool(`toc:${k}`, TOC_LABEL[k], "toc", "sommaire table liste plan"));
+  const fields = [...FIELDS, ...Object.keys(c.doc?.meta.fields ?? {}).map((k): [string, string] => [k, `« ${k} »`])]
+    .map(([k, l]): MenuItem => ({ label: l, icon: icon("field"), hint: `{{${k}}}`, keywords: "champ", run: () => c.insertField(k) }));
+  const group = (label: string, ic: string, items: MenuItem[]): MenuItem => ({ label, icon: icon(ic), items, run: () => {} });
   return [
-    { label: "Texte de cours", hint: "suite sur les pages", run: () => c.flowText() },
-    { label: "Tableau dans le texte", hint: "ancré au flux", run: () => c.tableInText() },
-    { label: "Ancrer la sélection dans le texte", hint: "image, code, formule…", run: () => c.anchor() },
-    { label: "Détacher du texte", run: () => c.detach() },
+    { label: "Tableau…", icon: icon("table"), hint: "G", keywords: "lignes colonnes grille", checked: c.tool.startsWith("table:"), run: () => c.tables() },
+    { label: "Image…", icon: icon("image"), keywords: "photo figure png jpeg jpg svg", run: () => c.image() },
+    tool("math", "Formule", "math", "equation maths tex latex", "M"),
+    tool("code", "Bloc de code", "code", "verilog vhdl python programme source", "K"),
+    tool("plot", "Graphique", "plot", "courbe courbes fonction axes plot"),
+    tool("timing", "Chronogramme", "timing", "signaux horloge cycles wavedrom", "W"),
+    tool("bitfield", "Champs de bits", "bitfield", "registre instruction barre", "F"),
+    tool("asmpipe", "Pipeline assembleur", "pipeline", "mips mips32 schema etages"),
+    tool("filetree", "Arborescence de fichiers", "tree", "dossier arbre"),
     "-",
-    { label: "Tableau…", hint: "G", checked: c.tool.startsWith("table:"), run: () => c.tables() },
-    { label: "Image…", hint: "PNG, JPEG, SVG", run: () => c.image() },
-    { label: "Chronogramme", hint: "W", checked: c.tool === "timing", run: () => c.timing() },
-    { label: "Pipeline assembleur", hint: "MIPS32", checked: c.tool === "asmpipe", run: () => c.setTool(c.tool === "asmpipe" ? "select" : "asmpipe", "Pipeline assembleur : clic sur la page") },
-    { label: "Arborescence de fichiers", checked: c.tool === "filetree", run: () => c.setTool(c.tool === "filetree" ? "select" : "filetree", "Arborescence : clic sur la page") },
-    { label: "Champs de bits", hint: "F", checked: c.tool === "bitfield", run: () => c.setTool(c.tool === "bitfield" ? "select" : "bitfield", "Champs de bits : clic sur la page") },
-    { label: "Bloc de code", hint: "K", checked: c.tool === "code", run: () => c.setTool(c.tool === "code" ? "select" : "code", "Code : clic sur la page") },
-    { label: "Graphique (courbes)", checked: c.tool === "plot", run: () => c.setTool(c.tool === "plot" ? "select" : "plot", "Graphique : clic sur la page") },
-    { label: "Formule TeX", hint: "M", checked: c.tool === "math", run: () => c.setTool(c.tool === "math" ? "select" : "math", "Formule : clic sur la page") },
+    { label: "Texte de cours", icon: icon("flow"), hint: "suite sur les pages", keywords: "zone paragraphe flux", run: () => c.flowText() },
+    { label: "Tableau dans le texte", icon: icon("tableText"), hint: c.inText ? "" : "choisir un texte", keywords: "ancre flux", disabled: !c.inText, run: () => c.tableInText() },
+    { label: "Ancrer dans le texte", icon: icon("anchor"), hint: c.canAnchor ? "" : "choisir un objet", keywords: "ancre selection flux", disabled: !c.canAnchor, run: () => c.anchor() },
+    ...(c.canDetach ? [{ label: "Détacher du texte", icon: icon("detach"), keywords: "ancre selection", run: () => c.detach() }] : []),
     "-",
-    caption("figure"), caption("table"), caption("equation"), "-",
-    toc("headings"), toc("figures"), toc("tables"), "-",
-    { label: "Champ", run: () => {}, items: [...FIELDS, ...Object.keys(c.doc?.meta.fields ?? {}).map((k): [string, string] => [k, `« ${k} »`])].map(([k, l]): MenuItem => ({ label: l, hint: `{{${k}}}`, run: () => c.insertField(k) })) }
+    group("Légende", "caption", captions),
+    group("Sommaire et listes", "toc", tocs),
+    group("Champ", "field", fields),
+    ...[...captions, ...tocs, ...fields].map(x => ({ ...x, searchOnly: true }))
   ];
 }
 
@@ -71,10 +81,8 @@ export interface DocumentMenuContext {
   cover(): void;
   viewJson(): void;
   find(): void;
-  copyMarkdown(): void;
   pasteMarkdown(): void;
   revision(): void;
-  notebook(): void;
 }
 
 /** Menu « Document » : réglages du document entier (mise en page, polices, grille, pages modèles, source JSON). */
@@ -90,8 +98,6 @@ export function documentMenuItems(c: DocumentMenuContext): (MenuItem | "-")[] {
     "-",
     { label: "Rechercher dans le document…", hint: "Ctrl+F", run: () => c.find() },
     { label: "Fiche de révision (À retenir, définitions…)", disabled: !c.editable, run: () => c.revision() },
-    { label: "Copier le document en Markdown", run: () => c.copyMarkdown() },
-    { label: "Exporter le cahier du dossier (PDF)", hint: "Fabric", run: () => c.notebook() },
     { label: "Coller du Markdown comme texte", disabled: !c.editable, run: () => c.pasteMarkdown() },
     "-",
     { label: "Ouvrir le fichier JSON", hint: "éditeur texte", run: () => c.viewJson() },

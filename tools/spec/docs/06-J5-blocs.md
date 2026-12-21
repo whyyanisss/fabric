@@ -12,7 +12,7 @@
 | Ports | Nom, côté (gauche, droite, haut, bas), sens (`in`, `out`, `inout`), largeur de bus en bits, entrée d'horloge. Dans le panneau : ajouter, renommer, monter ou descendre sur son côté, supprimer. |
 | Dessin des ports | Le marqueur est posé sur le contour : disque blanc pour `in`, plein pour `out`, losange pour `inout`. Le nom est à l'intérieur, en IBM Plex Mono, avec la largeur du bus en exposant (`din³²`). Une horloge porte un triangle ▷ sur le bord. |
 | Catégories | 8 couleurs : traitement, arithmétique, mémoire, séquentiel, contrôle, interface, personnalisé, sous-système (hachuré). Une couleur libre peut remplacer celle de la catégorie. |
-| Variantes | **Plein** : aplat de couleur et texte en contraste automatique (`ink()`, comme Venturi). **Document** : bandeau plein et corps teinté à 8 %, pour économiser l'encre. |
+| Variantes | **Plein** : aplat de couleur et texte en contraste automatique (`ink()`, comme Venturi). **Document** : noir et blanc, corps blanc et coins vifs, pour économiser l'encre. |
 | Formes | Rectangle, ou multiplexeur (trapèze, avec le port de sélection sur le bord bas incliné). |
 | Taille | Le bloc ne descend jamais sous la place de ses ports et de leurs noms, ni au redimensionnement ni dans le champ L/H. Il grandit tout seul quand on ajoute un port ou allonge un nom. « Taille minimale » le resserre. |
 | Édition | Double-clic ou Entrée : le titre est sélectionné dans le panneau. Chaque saisie forme une étape d'annulation. |

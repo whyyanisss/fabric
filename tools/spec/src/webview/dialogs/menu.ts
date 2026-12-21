@@ -11,6 +11,8 @@ export interface MenuItem {
   checked?: boolean;
   /** Mots supplémentaires pour la recherche. */
   keywords?: string;
+  /** Montrée seulement quand on la cherche (elle est déjà dans un sous-menu). */
+  searchOnly?: boolean;
   danger?: boolean;
   disabled?: boolean;
   /** Sous-menu : ouvert au survol ou au clic (run est alors ignoré). */
@@ -68,6 +70,7 @@ function fill(m: HTMLElement, items: (MenuItem | "-")[], sub: boolean): void {
       if (!sub) b.addEventListener("pointerenter", closeChild);
       b.addEventListener("click", () => { closeMenu(); it.run(); });
     }
+    if (it.searchOnly) { b.hidden = true; b.dataset.searchOnly = "1"; }
     b.dataset.find = fold(`${it.label} ${it.keywords ?? ""} ${it.hint ?? ""}`);
     m.append(b);
   }
@@ -88,23 +91,27 @@ export function showMenu(x: number, y: number, items: (MenuItem | "-")[], opts: 
     m.append(input);
   }
   fill(m, items, false);
+  const none = Object.assign(document.createElement("p"), { className: "mnone", textContent: "Aucun résultat", hidden: true });
   const initial = [...m.children].filter(el => el !== input); // le champ ne bouge pas : le déplacer lui ferait perdre le curseur
   // `typedOnly` : seul le champ s'affiche tant qu'on n'a rien tapé.
   const idle = (words: string[]) => !!opts.typedOnly && !words.length;
   if (opts.typedOnly) for (const el of initial) (el as HTMLElement).hidden = true;
+  if (input) m.append(none);
   input?.addEventListener("input", () => {
+    closeChild();
     const words = fold(input!.value).split(/\s+/).filter(Boolean);
     // Les noms qui commencent par la saisie passent devant (Entrée prend le premier) ; saisie vide : ordre d'origine.
     const rank = (el: Element) => {
       if (!(el instanceof HTMLButtonElement) || !words.length) return 0;
       const name = fold(el.querySelector("span")!.textContent!), q = words.join(" ");
-      return name === q ? 0 : name.startsWith(q) ? 1 : ` ${name}`.includes(` ${words[0]}`) ? 2 : ` ${el.dataset.find}`.includes(` ${words[0]}`) ? 3 : 4;
+      return name === q ? 0 : name.startsWith(q) ? 1 : el.dataset.searchOnly ? 4 : ` ${name}`.includes(` ${words[0]}`) ? 2 : ` ${el.dataset.find}`.includes(` ${words[0]}`) ? 3 : 4;
     };
     m.append(...[...initial].sort((a, b) => rank(a) - rank(b)));
     for (const el of initial) {
-      if (el instanceof HTMLButtonElement) el.hidden = idle(words) || !words.every(w => el.dataset.find!.includes(w));
+      if (el instanceof HTMLButtonElement) el.hidden = idle(words) || (!words.length && !!el.dataset.searchOnly) || !words.every(w => el.dataset.find!.includes(w));
       else if (el instanceof HTMLHRElement) el.hidden = idle(words) || words.length > 0;
     }
+    none.hidden = !words.length || initial.some(el => el instanceof HTMLButtonElement && !el.hidden);
   });
   input?.addEventListener("keydown", e => {
     if (e.key !== "Enter") return;

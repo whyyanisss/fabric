@@ -14,7 +14,7 @@ import {
 } from "../../core/model/index.ts";
 import { TEXT_SIZE, layoutTextObject } from "../../core/scene/scene.ts";
 import { type FontSet } from "../../core/text/index.ts";
-import { blockNaturalSize, fitBlock } from "../../core/blocks/blocks.ts";
+import { blockNaturalSize, fitBlock, hasVariant } from "../../core/blocks/blocks.ts";
 import { relayoutConnectors } from "../../core/connectors/connectors.ts";
 import { fitState, stateMinD } from "../../core/fsm/fsm.ts";
 import { fitTable } from "../../core/tables/tables.ts";
@@ -47,6 +47,7 @@ import { signalTable } from "../features/signals.ts";
 import { addPortInline } from "../features/blockInline.ts";
 import { fsmAction, type FsmAction } from "../features/fsm.ts";
 import { sourceStatus, syncVerilog } from "../features/verilog.ts";
+import { editMath } from "../features/mathEdit.ts";
 import { zoom } from "../features/zoom.ts";
 
 /**
@@ -86,6 +87,9 @@ export const ws = $("#ws");
 export const pagesEl = $("#pages");
 export const HINT = "";
 
+import { editTree } from "../features/treeEdit.ts";
+import { replayGesture } from "../features/autoScroll.ts";
+
 export const workspace = new Workspace(ws, pagesEl, {
   doc: () => sync.doc,
   fonts: () => fonts,
@@ -94,6 +98,7 @@ export const workspace = new Workspace(ws, pagesEl, {
   objects,
   onCurrentPage: id => { panel.setCurrent(id); updatePageChrome(); },
   onRefreshed: () => sel.draw(),
+  onScrolled: () => replayGesture(),
   onWarning: (id, x, y) => offPageMenu(id, x, y)
 });
 
@@ -104,7 +109,7 @@ export const panel = new PagePanel($("#panel"), {
   currentPageId: () => workspace.currentPageId,
   objects,
   goTo: id => workspace.scrollToPage(id),
-  toggleFold: (objId, block) => {
+  toggleHidden: (objId, block) => {
     edit(d => {
       const o = d.objects[objId], c = o?.props.content as { content: { type: string; attrs?: Record<string, unknown> }[] } | undefined, b = c?.content[block];
       if (!o || !b || b.type !== "heading") return;
@@ -137,6 +142,8 @@ export const sel = new Interaction({
   objects,
   edit: fn => edit(fn),
   math: () => loadMath(m => vscode.postMessage(m)),
+  editMath: id => editMath(id),
+  editTree: id => editTree(id, undefined, true),
   timingEdit: (id, op) => timingEdit(id, op),
   editBitfield: (id, a, b, seed) => editBitfieldInline(id, a, b, seed),
   withDefaults: o => withDefaults(o),
@@ -168,12 +175,13 @@ export const props = new PropsPanel($("#props"), {
       const { textScale: k, ...style } = o.style;
       o.style = { ...style, textSize: typeof k === "number" ? Math.round(TEXT_SIZE * k * 10) / 10 : null };
     }
-    // Bloc au texte grossi : il s'agrandit avec lui, sinon le texte serait réduit pour tenir et rien ne changerait.
+    // Bloc au texte grossi : il ne s'agrandit que du côté où le texte ne tient plus ; ses ports restent où ils sont sinon.
     if (typeof patch.textScale === "number" && patch.textScale > 1) for (const id of sel.ids) {
       const o = d.objects[id];
       if (o?.type !== "block") continue;
-      const n = blockNaturalSize(o, fonts!);
-      o.w = Math.max(o.w, n.w); o.h = Math.max(o.h, n.h);
+      const n = blockNaturalSize(o, fonts!), n1 = blockNaturalSize({ props: o.props }, fonts!);
+      if (n.w > n1.w) o.w = Math.max(o.w, n.w);
+      if (n.h > n1.h) o.h = Math.max(o.h, n.h);
     }
     if ("textScale" in patch) for (const id of sel.ids) { const o = d.objects[id]; if (o?.type === "state") fitState(o, fonts!); } // la bulle contient son nom
     for (const id of sel.ids) { const o = d.objects[id]; if (o?.type === "text") o.h = layoutTextObject(o, fonts!).height; } // corps ou police changés
@@ -184,10 +192,10 @@ export const props = new PropsPanel($("#props"), {
   },
   textFont: name => setTextFont(name),
   // Une clé à undefined est retirée (ex. « Redresser » : plus de coudes fixés).
-  setProps: patch => edit(d => {
+  setProps: (patch, step) => edit(d => {
     setProps(d, sel.ids, patch);
     for (const id of sel.ids) { const o = d.objects[id]; if (o) for (const [k, v] of Object.entries(patch)) if (v === undefined) delete o.props[k]; }
-  }),
+  }, step),
   setRotation: deg => edit(d => setRotation(d, sel.ids, deg)),
   // Bloc : propriétés fusionnées, puis taille agrandie si les ports ou les noms ne tiennent plus.
   componentHtml: (o, dis) => componentSection(sync.doc, o, dis),
@@ -207,7 +215,7 @@ export const props = new PropsPanel($("#props"), {
   verilogHtml: (o, dis) => verilogSection(o, o ? sourceStatus(o) : undefined, dis),
   verilogSync: () => syncVerilog(sel.ids),
   verilogUnlink: () => edit(d => { for (const id of sel.ids) { const o = d.objects[id]; if (o && sourceOf(o)) { const { source: _s, ...rest } = o.props; o.props = rest; } } }),
-  richEdit: (kind, patch) => richEdit(kind, patch),
+  richEdit: (kind, patch, step) => richEdit(kind, patch, step),
   copyRef: () => copyRef(),
   cell: () => (sel.cell && sel.ids.length === 1 && sel.ids[0] === sel.cell.id ? sel.cell : null),
   tableEdit: fn => tableEdit(fn),
@@ -223,6 +231,7 @@ export const props = new PropsPanel($("#props"), {
       }
     }
   }),
+  setVariant: variant => edit(d => setProps(d, sel.ids.filter(id => { const o = d.objects[id]; return !!o && hasVariant(o); }), { variant })),
   setBlock: patch => edit(d => {
     // Un bloc à sa taille confortable (ou plus) la garde : il grandit avec ses ports et ses noms. Un bloc réduit
     // volontairement reste réduit (seuls ses ports imposent un minimum ; le titre se resserre pour tenir).
