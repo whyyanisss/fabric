@@ -1,6 +1,7 @@
 import type { FontPayload } from "../core/text/fonts.ts";
 import type { DefaultStyle, Defaults } from "../core/model/defaults.ts";
 import type { PdfBlock } from "../core/images/pdfPage.ts";
+import type { PdfFigure } from "../core/images/pdfSplit.ts";
 import type { ComponentDef, LibraryEntry } from "../core/library/library.ts";
 
 /**
@@ -31,8 +32,8 @@ export type HostMessage =
   | { type: "assetData"; data: Record<string, string | null> }
   /** Photo envoyée par le téléphone (base64), en réponse à `phonePhotos` (Fabric seulement) ; `docked` : QR code replié. */
   | { type: "photo"; mime: string; data: string; docked: boolean }
-  /** PDF repris (Fabric seulement) : ses pages en images, tailles en mm ; `source` : le PDF, rangé à côté du document. */
-  | { type: "pdfPages"; name: string; source: { id: string; mime: string; path: string }; pages: { asset: { id: string; mime: string; path: string }; dataUrl: string; w: number; h: number }[] }
+  /** PDF repris (Fabric seulement) : textes et figures de ses pages, en mm ; image et `source` (le PDF, rangé à côté du document) ne servent qu'aux figures. */
+  | { type: "pdfPages"; name: string; source: { id: string; mime: string; path: string } | null; pages: { asset: { id: string; mime: string; path: string } | null; dataUrl: string; w: number; h: number; paper: string; texts: (PdfBlock & { paper: string; ink: string })[]; figures: PdfFigure[] }[] }
   /** Paragraphes d'une page de PDF, en réponse à `pdfText` ; null : illisible. */
   | { type: "pdfText"; path: string; page: number; text: { blocks: PdfBlock[]; w: number } | null }
   /** Code du paquet MathJax (dist/mathjax.js), envoyé à la première formule. */

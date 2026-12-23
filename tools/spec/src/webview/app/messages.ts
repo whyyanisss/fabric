@@ -49,7 +49,7 @@ export function install(): void {
     if (m?.type === "clipboardImage") { onClipboardImage(m.data); return; }
     if (m?.type === "assetSaved") { void onAssetSaved(m); return; }
     if (m?.type === "photo") { onPhoto(m); return; }
-    if (m?.type === "pdfPages") { onPdfPages(m); return; }
+    if (m?.type === "pdfPages") { void onPdfPages(m); return; }
     if (m?.type === "pdfText") { onPdfText(m); return; }
     if (m?.type === "assetData") { onAssetData(m.data); return; }
     if (m?.type === "sources") {

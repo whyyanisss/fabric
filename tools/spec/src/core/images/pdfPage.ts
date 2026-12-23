@@ -36,9 +36,9 @@ export function validatePdfPage(p: Record<string, unknown>, path: string, assets
 
 /* ---------- Texte d'une page ---------- */
 
-export interface PdfFont { family: string; bold: boolean; italic: boolean; mono: boolean }
+export interface PdfFont { family: string; bold: boolean; italic: boolean; mono: boolean; /** Police sans nom (LaTeX ancien) : sa graisse se lit sur le dessin. */ unnamed?: boolean }
 /** Morceau de texte horizontal, tel que le PDF le pose : bord gauche, ligne de base, largeur et corps en mm (y vers le bas). */
-export interface PdfPiece { text: string; x: number; base: number; w: number; size: number; font: PdfFont }
+export interface PdfPiece { text: string; x: number; base: number; w: number; size: number; font: PdfFont; underline?: boolean; /** Symboles sans code connu : à laisser dessinés. */ odd?: boolean }
 
 export interface PdfBox { x: number; y: number; w: number; h: number }
 /** Paragraphe retrouvé : sa place, ce qu'il faut effacer, et son contenu en texte riche. */
@@ -53,6 +53,10 @@ export interface PdfBlock extends PdfBox {
   left: number;
   width: number;
   erase: PdfBox[];
+  /** Texte de chaque ligne d'origine : pour couper aux mêmes endroits. */
+  lines: string[];
+  /** Ne tient pas en texte (symboles illisibles, équation à étages) : reste dessiné. */
+  odd?: boolean;
   content: RtInline[];
 }
 
@@ -60,7 +64,25 @@ interface Line { pieces: PdfPiece[]; x: number; r: number; base: number; size: n
 
 /** Lettres grecques de la police Symbol, que beaucoup de PDF donnent sous leur code latin (« f » y est le phi droit, ϕ). */
 const SYMBOL: Record<string, string> = Object.fromEntries([..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((c, i) => [c, [..."αβχδεϕγηιφκλμνοπθρστυϖωξψζΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ"][i]!]));
-export const fromSymbol = (t: string): string => [...t].map(c => { const k = c.charCodeAt(0), a = k >= 0xf020 && k <= 0xf0ff ? String.fromCharCode(k - 0xf000) : c; return SYMBOL[a] ?? a; }).join("");
+for (const [k, v] of Object.entries({ a3: "≤", a5: "∞", ab: "↔", ac: "←", ad: "↑", ae: "→", af: "↓", b1: "±", b3: "≥", b4: "×", b7: "•", b9: "≠", ba: "≡", bb: "≈", c4: "⊗", c5: "⊕", ce: "∈", d6: "√", d7: "⋅", de: "⇒", e5: "∑", f2: "∫" })) SYMBOL[String.fromCharCode(parseInt(k, 16))] = v;
+const unprivate = (c: string) => { const k = c.charCodeAt(0); return k >= 0xf020 && k <= 0xf0ff ? String.fromCharCode(k - 0xf000) : c; };
+export const fromSymbol = (t: string): string => [...t].map(c => { const a = unprivate(c); return SYMBOL[a] ?? a; }).join("");
+
+/** Puces et flèches de Wingdings, les plus courantes ; les autres gardent leur code privé (illisible). */
+const WINGDINGS: Record<string, string> = { "\xe0": "→", "\xe8": "→", "\xdf": "←", "\xe7": "←", "\xf0": "⇒", "\xd8": "➢", "\xa7": "▪", "\xa8": "▫", n: "■", l: "●", q: "□", "\xfc": "✓", "\xfb": "✗", v: "❖" };
+export const fromWingdings = (t: string): string => [...t].map(c => WINGDINGS[unprivate(c)] ?? c).join("");
+/** Ligatures et tirets des polices LaTeX, donnés sous leur code brut (encodages T1 puis OT1). */
+const TEX: Record<string, string> = { "\x10": "“", "\x11": "”", "\x13": "«", "\x14": "»", "\x15": "–", "\x16": "—", "\x1b": "ff", "\x1c": "fi", "\x1d": "fl", "\x1e": "ffi", "\x1f": "ffl", "\x0b": "ff", "\x0c": "fi", "\x0d": "fl", "\x0e": "ffi", "\x0f": "ffl" };
+export const fromTex = (t: string): string => [...t].map(c => TEX[c] ?? c).join("");
+/** Listing : les espaces que la lecture ajoute entre les lettres écartées d'une police à chasse fixe, retirés d'après la largeur. */
+export function tightCode(text: string, w: number, size: number): string {
+  let extra = text.length - Math.round(w / (0.6 * size));
+  // D'abord autour des signes, puis après une virgule ou un point-virgule ; jamais entre deux mots.
+  for (const re of [/(?<=[^\w\s,;]) | (?=[^\w\s=|&<>{}+*/-])/, /(?<=[,;]) /]) while (extra > 0 && re.test(text)) { text = text.replace(re, ""); extra--; }
+  return text;
+}
+/** Caractères sans sens hors de leur police : codes privés, de contrôle, ou inconnus. */
+export const isOdd = (t: string): boolean => /[\u0000-\u0008\u000b-\u001f\ue000-\uf8ff\ufffd]/.test(t);
 
 /** Famille, graisse et style lus dans le nom PostScript d'une police (« ABCDEF+Calibri-BoldItalic »). */
 export function fontFromName(raw: string, serif = false, mono = false): PdfFont {
@@ -130,6 +152,7 @@ function inline(l: Line, block: Line): RtInline[] {
     const marks: RtMark[] = [], dy = p.base - l.base, small = p.size < 0.85 * l.size;
     if (p.font.bold) marks.push({ type: "strong" });
     if (p.font.italic) marks.push({ type: "em" });
+    if (p.underline) marks.push({ type: "underline" });
     if (small && dy < -0.15 * l.size) marks.push({ type: "sup" });
     else if (small && dy > 0.02 * l.size) marks.push({ type: "sub" });
     else if (Math.abs(p.size / block.size - 1) > 0.12) marks.push({ type: "size", attrs: { size: Math.round(105 * p.size / block.size) / 10 } });
@@ -149,10 +172,20 @@ function continues(ls: Line[], b: Line, right: number): boolean {
   if (Math.abs(b.size / a.size - 1) > 0.06 || b.font.mono !== a.font.mono || dy < 0.9 * a.size || dy > 1.75 * a.size) return false;
   if (ls.length > 1 && Math.abs(dy / (a.base - ls.at(-2)!.base) - 1) > 0.12) return false;
   if (a.font.mono) return Math.abs(b.x - first.x) < 40 * a.size; // listing : toutes ses lignes
-  if (LIST_MARK.test(textOf(b).trimStart())) return false;
+  if (dy > 1.45 * a.size && [a, b].every(l => l.pieces.every(p => p.font.bold))) return false; // deux titres, pas un paragraphe
+  // « … (inode numéro » puis « 1) » : une parenthèse se ferme, pas une nouvelle question.
+  const before = ls.map(textOf).join(" "), open = before.split("(").length > before.split(")").length;
+  if (LIST_MARK.test(textOf(b).trimStart()) && !(open && /^[^(]{1,2}\)/.test(textOf(b).trimStart()))) return false;
   if (ls.length > 1 ? Math.abs(b.x - a.x) > 0.5 * a.size : Math.abs(b.x - a.x) > 3 * a.size) return false;
   const text = textOf(b).trim(), word = text.split(/\s/)[0]!.length / Math.max(1, text.length) * (b.r - b.x);
   return a.r + word > right - 0.3 * a.size;
+}
+
+/** Équation à étages (fraction, racine, somme) : des morceaux l'un sur l'autre, et presque pas de mots. */
+const wordy = (t: string): boolean => (t.match(/[a-zà-ÿ]{4,}/g) ?? []).length > 3;
+function stacked(ls: Line[]): boolean {
+  if (wordy(ls.map(textOf).join(" "))) return false;
+  return ls.some(l => l.pieces.some((a, i) => l.pieces.some((b, j) => j > i && Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.4 * Math.min(a.w, b.w) && Math.abs(a.base - b.base) > 0.3 * l.size)));
 }
 
 /** Paragraphes d'une page de `W` mm de large. */
@@ -203,9 +236,15 @@ export function pdfBlocks(pieces: PdfPiece[], W: number): PdfBlock[] {
       base: l.base, size: l.size, lead: ls.length > 1 ? (ls.at(-1)!.base - l.base) / (ls.length - 1) / l.size : 1.2,
       family: l.font.family, align: centered ? "center" : flush ? "justify" : "left",
       // Une ligne seule peut s'allonger jusqu'au bord de sa colonne ; un paragraphe garde sa largeur, à un cheveu près.
-      left: centered ? x - room : x, width: centered ? r - x + 2 * room : ls.length > 1 ? Math.max(r, right) - x + 0.4 : Math.max((r - x) * 1.06 + 2, free - x),
-      erase, content
+      left: centered ? x - room : x, width: centered ? r - x + 2 * room : ls.length > 1 && !mono ? Math.max(r, right) - x + 0.4 : Math.max((r - x) * 1.06 + 2, mono ? 0 : free - x),
+      erase, lines: ls.map(textOf), ...(stacked(ls) || ls.some(o => o.pieces.some(p => p.odd)) ? { odd: true } : {}), content
     });
+  }
+  // Étages séparés (numérateur, dénominateur) d'une équation d'une ligne : tout reste dessiné.
+  for (const a of blocks) if (a.lines.length === 1 && !wordy(a.lines[0]!)) for (const b of blocks) {
+    if (b === a || b.lines.length > 1 || b.w > a.w || Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) < 0.5 * b.w) continue;
+    const dy = Math.abs(a.base - b.base) / a.size;
+    if (dy > 0.2 && dy < 0.95) a.odd = b.odd = true;
   }
   return blocks;
 }

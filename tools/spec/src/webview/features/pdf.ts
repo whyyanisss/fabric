@@ -1,6 +1,7 @@
 import type { HostMessage } from "../../shared/protocol.ts";
 import { fullBox, imageProps } from "../../core/images/image.ts";
 import { blockAt, type Erased, type PdfBlock } from "../../core/images/pdfPage.ts";
+import { footMargin, inkColors } from "../../core/images/pdfSplit.ts";
 import { PAGE_SIZES, deleteObjects, insertPage, newId, type SpecObject } from "../../core/model/index.ts";
 import { TEXT_SIZE, layoutTextObject, textContent } from "../../core/scene/scene.ts";
 import { PT_MM } from "../../core/text/styles.ts";
@@ -12,8 +13,8 @@ import { undo } from "./objects.ts";
 import { openEditor } from "./text.ts";
 
 /**
- * Reprendre un PDF (un sujet de TD…) : chaque page devient une page du document, fidèle à l'original. Double-clic sur
- * un paragraphe : il devient une zone de texte, à sa place ; ailleurs sur la page : écrire là.
+ * Reprendre un PDF (un sujet de TD…) : chaque paragraphe devient une zone de texte, chaque figure une image, à leur place.
+ * Sur une page reprise d'un bloc (documents d'avant) ou un fond verrouillé, double-clic : modifier le texte dessous, ou écrire là.
  */
 
 /** Fabric lit les PDF (posé par desktop/boot.ts) ; l'extension VS Code, non. */
@@ -40,34 +41,71 @@ export async function sendPdf(file: File): Promise<void> {
   vscode.postMessage({ type: "importPdf", name: file.name.replace(/\.pdf$/i, ""), data: new Uint8Array(await file.arrayBuffer()) });
 }
 
-/** Pages lues par l'hôte : après la page courante (et la suite de son PDF), ou à la place d'un document encore vide. */
-export function onPdfPages(m: Extract<HostMessage, { type: "pdfPages" }>): void {
-  if (!sync.doc || !sync.editable || !m.pages.length) return;
-  for (const p of m.pages) assetUrls.set(p.asset.path, p.dataUrl);
+type PdfPage = Extract<HostMessage, { type: "pdfPages" }>["pages"][number];
+
+/** Emplacements des polices d'un PDF, les plus employées d'abord (3 au plus par document). */
+function slotsOf(pages: PdfPage[]): { slots: Map<string, string>; extra: string[] | null } {
+  const use = new Map<string, number>(), slots = new Map<string, string>();
+  for (const b of pages.flatMap(p => p.texts)) if (b.family) use.set(b.family, (use.get(b.family) ?? 0) + b.lines.join("").length);
+  let d = sync.doc!, extra: string[] | null = null;
+  for (const [family] of [...use].sort((a, b) => b[1] - a[1])) {
+    const s = fontSlot(d, family);
+    if (!s) continue;
+    slots.set(family, s.slot);
+    extra = s.extra;
+    // L'emplacement est pris : la police suivante ne le réemploie pas.
+    d = { ...d, meta: { ...d.meta, fonts: { ...d.meta.fonts, extra } }, objects: { ...d.objects, [family]: { type: "text", style: { font: s.slot } } as unknown as SpecObject } };
+  }
+  return { slots, extra };
+}
+
+/** Pages lues par l'hôte : après la page courante, ou à la place d'un document encore vide. */
+export async function onPdfPages(m: Extract<HostMessage, { type: "pdfPages" }>): Promise<void> {
+  if (!sync.doc || !sync.editable || !m.pages.length || !fonts) return;
+  for (const p of m.pages) if (p.asset) assetUrls.set(p.asset.path, p.dataUrl);
+  const { slots, extra } = slotsOf(m.pages), here = currentPage()?.id;
   let first = "";
-  edit(d => {
-    const blank = d.pages.length === 1 && !d.pages[0]!.order.length && d.pages[0]!.kind === "page" ? d.pages[0]! : null;
-    const pdfOf = (i: number) => d.pages[i]?.order.map(id => imageProps(d.objects[id]!).pdf?.asset).find(Boolean);
-    let at = blank ? 1 : d.pages.findIndex(p => p.id === currentPage()?.id) + 1;
-    if (!blank) while (at > 0 && pdfOf(at) && pdfOf(at) === pdfOf(at - 1)) at++;
-    d.assets[m.source.id] = m.source;
-    m.pages.forEach((p, i) => {
-      const wide = p.w > p.h, near = (a: number, b: number) => Math.abs(a - b) < 1;
-      const named = (["A4", "A3", "A5", "Letter"] as const).find(k => near(PAGE_SIZES[k].w, Math.min(p.w, p.h)) && near(PAGE_SIZES[k].h, Math.max(p.w, p.h)));
-      const page = insertPage(d, at++, { format: named ?? "custom", orientation: wide ? "landscape" : "portrait", size: { w: p.w, h: p.h }, margins: [15, 15, 15, 15] }, m.pages.length > 1 ? `${m.name} – ${i + 1}` : m.name);
-      const o: SpecObject = {
-        id: newId("o"), page: page.id, type: "image", x: 0, y: 0, w: page.size.w, h: page.size.h, rot: 0, locked: true, hidden: false, group: null,
-        props: { asset: p.asset.id, pdf: { asset: m.source.id, page: i + 1 } }, style: {}
-      };
-      d.assets[p.asset.id] = p.asset;
-      d.objects[o.id] = o;
-      page.order.push(o.id);
-      first ||= page.id;
-    });
-    if (blank) d.pages.splice(d.pages.indexOf(blank), 1);
-  }, true);
+  try {
+    if (extra) await loadExtra(extra);
+    if (!sync.doc || !sync.editable) return;
+    edit(d => {
+      const blank = d.pages.length === 1 && !d.pages[0]!.order.length && d.pages[0]!.kind === "page" ? d.pages[0]! : null;
+      let at = blank ? 1 : d.pages.findIndex(p => p.id === here) + 1 || d.pages.length;
+      if (m.source) d.assets[m.source.id] = m.source;
+      if (extra) d.meta.fonts = { ...d.meta.fonts, extra };
+      m.pages.forEach((p, i) => {
+        const wide = p.w > p.h, near = (a: number, b: number) => Math.abs(a - b) < 1;
+        const named = (["A4", "A3", "A5", "Letter"] as const).find(k => near(PAGE_SIZES[k].w, Math.min(p.w, p.h)) && near(PAGE_SIZES[k].h, Math.max(p.w, p.h)));
+        const page = insertPage(d, at++, { format: named ?? "custom", orientation: wide ? "landscape" : "portrait", size: { w: p.w, h: p.h }, margins: [15, 15, footMargin([...p.texts.map(b => ({ ...b, line: b.lines.length === 1 })), ...p.figures.filter(f => !f.frame).map(f => ({ ...f, line: f.h < 1.5 }))], p.h), 15] }, m.pages.length > 1 ? `${m.name} – ${i + 1}` : m.name);
+        if (p.asset) d.assets[p.asset.id] = p.asset;
+        for (const o of [...figuresOf(p, page.id, m.source?.id, i + 1, page.size), ...p.texts.map(b => textOf(b, page.id, b.ink, slots.get(b.family), { x: 0, y: 0, w: page.size.w }, page.size.w / p.w))]) {
+          d.objects[o.id] = o;
+          page.order.push(o.id);
+        }
+        first ||= page.id;
+      });
+      if (blank) d.pages.splice(d.pages.indexOf(blank), 1);
+    }, true);
+  } finally { releaseExtra(); }
   requestAnimationFrame(() => workspace.scrollToPage(first));
-  flash("Double-clic sur un texte pour le modifier, ailleurs pour écrire.");
+}
+
+const frac = (v: number) => Math.round(v * 1e6) / 1e6;
+
+/** Figures d'une page : des images recadrées, sans les textes qui sont devenus des objets. */
+function figuresOf(p: PdfPage, page: string, source: string | undefined, n: number, size: { w: number; h: number }): SpecObject[] {
+  if (!p.asset || !source) return [];
+  const part = (b: { x: number; y: number; w: number; h: number }) => ({ x: frac(b.x / p.w), y: frac(b.y / p.h), w: frac(b.w / p.w), h: frac(b.h / p.h) });
+  return p.figures.map(f => {
+    const crop = part(f);
+    crop.w = Math.min(crop.w, frac(1 - crop.x));
+    crop.h = Math.min(crop.h, frac(1 - crop.y));
+    const erased: Erased[] = [...f.texts.flatMap(i => p.texts[i]!.erase.map(e => ({ ...part(e), fill: p.texts[i]!.paper }))), ...f.over.map(i => ({ ...part(p.figures[i]!), fill: p.paper }))];
+    return {
+      id: newId("o"), page, type: "image", x: crop.x * size.w, y: crop.y * size.h, w: crop.w * size.w, h: crop.h * size.h, rot: 0, locked: f.frame, hidden: false, group: null,
+      props: { asset: p.asset!.id, crop, pdf: { asset: source, page: n }, ...(erased.length ? { erased } : {}) }, style: {}
+    };
+  });
 }
 
 /* ---------- Modifier le texte ---------- */
@@ -107,15 +145,7 @@ async function colorsAt(url: string | null | undefined, b: PdfBlock, W: number, 
   c.height = Math.max(1, Math.round(b.h * ky));
   const g = c.getContext("2d", { willReadFrequently: true })!;
   g.drawImage(im, -b.x * kx, -b.y * ky);
-  const px = g.getImageData(0, 0, c.width, c.height).data, count = new Map<number, number>();
-  for (let i = 0; i < px.length; i += 4) { const v = (px[i]! << 16) | (px[i + 1]! << 8) | px[i + 2]!; count.set(v, (count.get(v) ?? 0) + 1); }
-  const paper = [...count].reduce((a, x) => (x[1] > a[1] ? x : a))[0];
-  const far = (v: number) => Math.abs((v >> 16) - (paper >> 16)) + Math.abs(((v >> 8) & 255) - ((paper >> 8) & 255)) + Math.abs((v & 255) - (paper & 255));
-  // L'encre : la couleur fréquente la plus éloignée du papier (les bords des lettres sont des mélanges).
-  const max = Math.max(...[...count].map(([v]) => far(v))), ink = [...count].filter(([v]) => far(v) > 0.85 * max).reduce((a, x) => (x[1] > a[1] ? x : a), [0, 0])[0];
-  const hex = (v: number) => `#${v.toString(16).padStart(6, "0").toUpperCase()}`;
-  const black = ink >> 16 < 48 && ((ink >> 8) & 255) < 48 && (ink & 255) < 48; // petit texte noir : jamais tout à fait noir une fois lissé
-  return { paper: hex(paper), ink: max < 40 || black ? plain.ink : hex(ink) };
+  return inkColors(g.getImageData(0, 0, c.width, c.height).data, c.width, 0, 0, c.width, c.height);
 }
 
 /** Contenu comparable (texte et marques), sans les attributs que l'éditeur ajoute. */
@@ -156,20 +186,33 @@ async function slotOf(family: string): Promise<ReturnType<typeof fontSlot>> {
 /** Le code en ligne garde l'encre du PDF, pas la couleur que SPEC donne au code. */
 const inked = (content: PdfBlock["content"], color: string): PdfBlock["content"] => content.map(n => (n.type === "text" && n.marks?.some(m => m.type === "code") ? { ...n, marks: [...n.marks, { type: "color", attrs: { color } }] } : { ...n }));
 
+/** Zone de texte d'un paragraphe, à sa place et coupée comme lui : la page entière occupe `full`, à l'échelle `k`. */
+function textOf(b: PdfBlock, page: string, ink: string, font: string | undefined, full: { x: number; y: number; w: number }, k: number): SpecObject {
+  const content: RtDoc = { type: "doc", content: [{ type: "paragraph", ...(b.align !== "left" ? { attrs: { align: b.align } } : {}), content: inked(b.content, ink) }] };
+  const x = full.x + b.left * k, size = Math.round(b.size * k / PT_MM * 10) / 10, wide = b.width * k, room = full.x + full.w - x;
+  const t: SpecObject = {
+    id: newId("o"), page, type: "text", x, y: 0, w: Math.min(wide, room), h: 0, rot: 0, locked: false, hidden: false, group: null,
+    props: { content }, style: { textSize: size, lineHeight: Math.round(b.lead * 1000) / 1000, textColor: ink, ...(font ? { font } : {}) }
+  };
+  let l = layoutTextObject(t, fonts!);
+  // Une police plus large que l'originale ferait une ligne de plus : un peu de largeur, puis un corps un peu plus petit.
+  for (const [w, s] of [[1.02, 1], [1.02, 0.97], [1.03, 0.94], [1.03, 0.9], [1.04, 0.86]] as const) {
+    if (l.lines.length <= b.lines.length) break;
+    t.w = Math.min(wide * w, room);
+    t.style = { ...t.style, textSize: Math.round(size * s * 10) / 10, lineHeight: Math.round(b.lead / s * 1000) / 1000 };
+    l = layoutTextObject(t, fonts!);
+  }
+  t.h = l.height;
+  t.y = full.y + b.base * k - l.lines[0]!.baseline;
+  return t;
+}
+
 async function editBlock(id: string, b: PdfBlock, full: { x: number; y: number; w: number; h: number }, k: number): Promise<void> {
   const o = sync.doc!.objects[id]!, a = sync.doc!.assets[imageProps(o).asset];
   const [{ paper, ink }, slot] = await Promise.all([colorsAt(a && assetUrls.get(a.path), b, full.w / k, full.h / k), slotOf(b.family)]);
   if (!sync.doc?.objects[id] || !sync.editable) return;
   sync.flush();
-  const depth = sync.historyDepth, content: RtDoc = { type: "doc", content: [{ type: "paragraph", ...(b.align !== "left" ? { attrs: { align: b.align } } : {}), content: inked(b.content, ink) }] };
-  const t: SpecObject = {
-    id: newId("o"), page: o.page, type: "text", x: full.x + b.left * k, y: 0, w: Math.min(b.width * k, full.x + full.w - (full.x + b.left * k)), h: 0, rot: 0, locked: false, hidden: false, group: null,
-    props: { content }, style: { textSize: Math.round(b.size * k / PT_MM * 10) / 10, lineHeight: Math.round(b.lead * 1000) / 1000, textColor: ink, ...(slot ? { font: slot.slot } : {}) }
-  };
-  const l = layoutTextObject(t, fonts!);
-  t.h = l.height;
-  t.y = full.y + b.base * k - l.lines[0]!.baseline;
-  const frac = (v: number) => Math.round(v * 1e6) / 1e6;
+  const depth = sync.historyDepth, t = textOf(b, o.page, ink, slot?.slot, full, k);
   const zones: Erased[] = b.erase.map(e => ({ x: frac(e.x * k / full.w), y: frac(e.y * k / full.h), w: frac(e.w * k / full.w), h: frac(e.h * k / full.h), fill: paper }));
   edit(d => {
     const im = d.objects[id]!;
@@ -180,7 +223,7 @@ async function editBlock(id: string, b: PdfBlock, full: { x: number; y: number; 
     order.splice(order.indexOf(id) + 1, 0, t.id);
   }, true);
   sel.select([t.id]);
-  const before = signature(content);
+  const before = signature(textContent(t));
   openEditor(t.id, false, undefined, () => {
     const cur = sync.doc?.objects[t.id];
     if (!cur) return;

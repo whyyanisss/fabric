@@ -1,3 +1,4 @@
+import { imageProps } from "../../core/images/image.ts";
 import { textScale } from "../../core/text/styles.ts";
 import { cycleAt, cyclesOf, timingProps } from "../../core/timing/timing.ts";
 import { bitfieldDown, bitfieldHandle, bitfieldMove, bitfieldUp } from "./bitfieldGestures.ts";
@@ -747,10 +748,11 @@ export class Interaction {
     // peut être verrouillé.
     let ids = g.alt ? [...this.ids] : this.ids.filter(id => !doc.objects[id]?.locked);
     if (!ids.length) { this.g = null; this.ctx.flash("Verrouillé (Ctrl+L)."); return; }
-    // Un conteneur emporte les objets posés dedans.
+    // Un conteneur emporte les objets posés dedans ; un encadré repris d'un PDF aussi.
     const extra = new Set<Id>();
     for (const id of ids) {
-      if (doc.objects[id]?.type === "shape" && shapeProps(doc.objects[id]!).shape === "container") {
+      const o = doc.objects[id];
+      if (o && (o.type === "shape" ? shapeProps(o).shape === "container" : o.type === "image" && !!imageProps(o).pdf)) {
         for (const c of containedObjects(doc, id)) if (!ids.includes(c) && (g.alt || !doc.objects[c]!.locked)) extra.add(c);
       }
     }

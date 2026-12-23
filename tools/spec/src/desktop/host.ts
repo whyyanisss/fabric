@@ -422,11 +422,12 @@ export class SpecHost {
     try {
       const { pdfImages } = await import("./pdfImport.ts");
       const pages: Extract<HostMessage, { type: "pdfPages" }>["pages"] = [];
-      for await (const p of pdfImages(bytes)) {
-        t.update(`${name} : page ${p.page} / ${p.pages}`);
-        pages.push({ asset: await this.store(fromBase64(p.dataUrl.slice(p.dataUrl.indexOf(",") + 1)), "image/png"), dataUrl: p.dataUrl, w: p.w, h: p.h });
+      const installed = [...(await fontIndex(this.dir)).values()].map(f => f.name);
+      for await (const { page, pages: count, ...p } of pdfImages(bytes, installed)) {
+        t.update(`${name} : page ${page} / ${count}`);
+        pages.push({ ...p, asset: p.figures.length ? await this.store(fromBase64(p.dataUrl.slice(p.dataUrl.indexOf(",") + 1)), "image/png") : null });
       }
-      this.post({ type: "pdfPages", name, source: await this.store(bytes, PDF_MIME), pages });
+      this.post({ type: "pdfPages", name, source: pages.some(p => p.asset) ? await this.store(bytes, PDF_MIME) : null, pages });
     } catch (e) {
       ui.toast(`${name} non repris : ${(e as Error).message ?? e}`, { kind: "error" });
     } finally { t.close(); }
