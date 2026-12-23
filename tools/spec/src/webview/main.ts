@@ -21,12 +21,17 @@ import * as treeEdit from "./features/treeEdit.ts";
 import * as autoScroll from "./features/autoScroll.ts";
 import * as help from "./features/help.ts";
 import * as layout from "./features/layout.ts";
-import * as notes from "./features/notes.ts";
+import * as find from "./features/find.ts";
+import * as check from "./features/check.ts";
+import * as present from "./features/present.ts";
+import * as commands from "./features/commands.ts";
+import * as emptyHint from "./features/emptyHint.ts";
+import * as objectList from "./panels/objectList.ts";
 import * as mathEdit from "./features/mathEdit.ts";
 import { installPanelResize } from "./features/resize.ts";
 import { loadFonts } from "./services/fontLoader.ts";
 
-for (const m of [actions, input, messages, debug, clipboard, images, autoScroll, quickbar, help, notes, mathEdit, treeEdit]) m.install();
+for (const m of [present, actions, input, messages, debug, clipboard, images, autoScroll, quickbar, help, find, check, commands, emptyHint, objectList, mathEdit, treeEdit]) m.install();
 installPanelResize();
 layout.install(); // après les largeurs gardées des panneaux
 

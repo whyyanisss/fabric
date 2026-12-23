@@ -205,3 +205,18 @@ test("tabulation : le texte qui suit s'aligne sur un taquet de 10 mm", () => {
   const xs = ["a", "abcd"].map(w => layoutRichText({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: `${w}\tb` }] }] }, 100, FONTS).fragments.find(f => f.text === "b")!.x);
   assert.deepEqual(xs.map(x => +x.toFixed(6)), [10, 10]);
 });
+
+test("aspect de titre sur quelques mots : eux seuls grandissent, leur ligne s'agrandit, les autres non", () => {
+  const T = (text: string, level?: 1 | 2) => ({ type: "text" as const, text, ...(level ? { marks: [{ type: "title" as const, attrs: { level } }] } : {}) });
+  const mk = (...content: ReturnType<typeof T>[]): RtDoc => ({ type: "doc", content: [{ type: "paragraph", content }, { type: "paragraph", content: [T("suite")] }] });
+  const plain = layoutRichText(mk(T("un mot fort ici")), 120, FONTS), l = layoutRichText(mk(T("un "), T("mot fort", 1), T(" ici")), 120, FONTS);
+  assert.deepEqual(validateRichText(mk(T("x", 2))), []);
+  assert.equal(validateRichText({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "x", marks: [{ type: "title", attrs: { level: 9 } }] }] }] }).length, 1);
+  const size = (s: string) => l.fragments.find(f => f.text.includes(s))!.size;
+  assert.ok(size("mot") > size("un") * 1.6);
+  assert.equal(size("un"), size("ici"));
+  assert.equal(l.fragments.find(f => f.text.includes("mot"))!.y, l.fragments[0]!.y, "même ligne de base");
+  assert.ok(l.lines[0]!.height > plain.lines[0]!.height);
+  assert.equal(l.lines[1]!.height, plain.lines[1]!.height);
+  assert.equal(l.lines[0]!.head, undefined, "pas un titre du plan");
+});

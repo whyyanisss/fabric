@@ -7,9 +7,10 @@ import { join } from "node:path";
 import { createDocument, validateDocument, type SpecDocument, type SpecObject } from "../src/core/model/index.ts";
 import { layoutRichText, plainDoc } from "../src/core/text/index.ts";
 import {
-  CELL_SCALE, MIN_ROW, PAD_X, PAD_Y, TABLE_TEMPLATES, blankTable, cellAt, createTable, deleteCol, deleteRow, fitTable, insertCol,
+  CELL_SCALE, MIN_ROW, PAD_X, PAD_Y, TABLE_TEMPLATES, blankTable, cellAt, createTable, deleteCol, deleteRow, fitTable, fragmentProps, insertCol, columnAligns, rulesOf, toBooktabs, toGrid, validateTable,
   insertRow, layoutTable, mergeCells, scaleCols, setCells, setColWidth, splitCell, tableProps, tableScene, type TableProps
 } from "../src/core/tables/tables.ts";
+import { fitCols, groupCols, pasteGrid, sortRows, toggleOutside } from "../src/core/tables/grid.ts";
 import { objectItem } from "../src/core/scene/scene.ts";
 import { exportPdf } from "../src/export/pdf.ts";
 import { FONTS, FONT_BYTES } from "./fonts.ts";
@@ -30,12 +31,13 @@ test("modèles : chaque modèle donne un tableau valide ; largeur = somme des co
     const { d, o } = doc(tpl.props);
     assert.deepEqual(validateDocument(d), [], tpl.id);
     assert.equal(o.w, tpl.props.cols.reduce((a, b) => a + b, 0));
-    assert.ok(o.h >= MIN_ROW * tpl.props.cells.length);
+    assert.equal(tpl.props.borders, "booktabs");
+    assert.ok(o.h >= MIN_ROW + 5 * (tpl.props.cells.length - 1));
   }
 });
 
 test("hauteur des lignes : suit le contenu le plus haut ; texte réduit à 9 pt, mêmes retours à la ligne", () => {
-  let p = blankTable(2, 2, 60);
+  let p = toGrid(blankTable(2, 2, 60));
   const long = "Un texte assez long pour passer sur plusieurs lignes dans une cellule étroite.";
   p = withText(p, 1, 0, long);
   const { o } = doc(p);
@@ -88,8 +90,8 @@ test("colonnes : largeur minimale, mise à l'échelle", () => {
   assert.deepEqual(scaleCols(p, 0.5).cols, [15, 15, 15]);
 });
 
-test("scène : en-tête gris clair par défaut, aucun trait noir ; en-tête foncé → texte blanc ; zébrage, bordures", () => {
-  let p = withText(blankTable(4, 2, 60), 0, 0, "En-tête");
+test("scène, en grille : en-tête gris clair, aucun trait noir ; en-tête foncé → texte blanc ; zébrage, bordures", () => {
+  let p = withText(toGrid(blankTable(4, 2, 60)), 0, 0, "En-tête");
   p = { ...withText(p, 1, 0, "corps"), zebra: true };
   const { o } = doc(p);
   const s = tableScene(o, FONTS);
@@ -192,4 +194,99 @@ test("mise en forme de plusieurs cases : gras / italique basculés, couleur, eff
   assert.equal(marks(1, 1), "null");
   const { o, d } = doc(p);
   void o; assert.deepEqual(validateDocument(d), []);
+});
+
+test("présentation à filets : trois filets, groupes d'en-tête, nombres à droite, texte aligné sur les bords", () => {
+  const c = (s: string) => ({ text: plainDoc(s) });
+  const p: TableProps = {
+    cols: [40, 30, 30, 40], headerRows: 2, borders: "booktabs", merges: [{ r: 0, c: 1, rs: 1, cs: 2 }],
+    cells: [["", "Performance", "", ""].map(c), ["Marque", "hp", "trq", "prix"].map(c), ["Ford", "647", "550", "$447,000.00"].map(c), ["Ferrari", "597", "398", "$291,744.00"].map(c)]
+  };
+  const { o } = doc(p), l = layoutTable(o, FONTS), s = tableScene(o, FONTS), strokes = s.paths.filter(x => x.stroke);
+  assert.deepEqual(strokes.map(x => x.width), [0.12, 0.2, 0.35]);
+  assert.ok(s.paths.every(x => !x.fill || x.fill === "#FFFFFF"), "aucun fond");
+  assert.equal(l.cells[0]!.padL, 0);
+  assert.deepEqual(l.cells.filter(b => b.r === 2).map(b => b.align), ["left", "right", "right", "right"]);
+  assert.equal(l.cells.find(b => b.cs === 2)!.align, "center");
+  assert.equal(columnAligns({ ...p, headerRows: 1 })[1], "left", "le nombre de lignes d'en-tête compte");
+  assert.deepEqual(validateTable(o, "t"), []);
+  assert.equal(rulesOf({ borders: "booktabs", rules: { outer: true, h: true, v: true } }).v, true, "traits choisis : retour à la grille");
+});
+
+test("passage à filets : gras d'en-tête et zébrage retirés, contenu gardé", () => {
+  const h = (s: string) => ({ text: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: s, marks: [{ type: "strong" }] }] }] } as unknown as TableProps["cells"][0][0]["text"] });
+  const q = toBooktabs({ cols: [20, 20], headerRows: 1, borders: "all", zebra: true, cells: [[h("a"), h("b")], [h("c"), h("d")]] });
+  assert.equal(q.zebra, undefined);
+  assert.deepEqual(q.cells[0]![0]!.text, plainDoc("a"));
+  assert.match(JSON.stringify(q.cells[1]), /strong/);
+});
+
+/* ---------- Titre, note, groupes, largeur au contenu ---------- */
+
+const lines = (o: SpecObject) => tableScene(o, FONTS).paths.filter(p => p.stroke);
+const sample = (): TableProps => {
+  let p: TableProps = { ...blankTable(4, 3, 90) };
+  [["Nom", "Prix", "Délai"], ["Lot A", "120", "3"], ["Lot B", "80", "12"], ["Lot C", "95", "7"]].forEach((row, r) => row.forEach((s, c) => { p = withText(p, r, c, s); }));
+  return p;
+};
+
+test("titre et note : hors des filets, sur toute la largeur, ôtés sans rien changer d'autre", () => {
+  const p = sample(), q = toggleOutside(toggleOutside(p, "title"), "note"), { d, o } = doc(q);
+  assert.deepEqual(validateDocument(d), []);
+  assert.deepEqual([q.titleRows, q.noteRows, q.headerRows, q.cells.length], [1, 1, 2, 6]);
+  const l = layoutTable(o, FONTS), title = l.cells[0]!, note = l.cells.at(-1)!;
+  assert.deepEqual([title.w, title.align, title.header, note.w, note.align], [l.width, "center", false, l.width, "left"]);
+  const rules = lines(o).at(-1)!.d; // filets épais : sous le titre et au-dessus de la note, pas autour
+  assert.equal(rules, `M0 ${+l.ys[1]!.toFixed(3)}L90 ${+l.ys[1]!.toFixed(3)}M0 ${+l.ys[5]!.toFixed(3)}L90 ${+l.ys[5]!.toFixed(3)}`);
+  assert.deepEqual(columnAligns(q), ["left", "right", "right"]);
+  const back = toggleOutside(toggleOutside(q, "title"), "note");
+  assert.deepEqual(back.cells, p.cells);
+  assert.deepEqual([back.titleRows, back.noteRows, back.headerRows, back.merges], [0, 0, 1, []]);
+});
+
+test("titre et note : lignes, colonnes, tri et collage restent entre les filets", () => {
+  const q = toggleOutside(toggleOutside(sample(), "title"), "note"), text = (p: TableProps, r: number, c = 0) => JSON.stringify(p.cells[r]![c]!.text);
+  const grown = insertRow(q, 5);
+  assert.deepEqual([grown.noteRows, grown.cells.length], [1, 7]);
+  assert.ok(text(grown, 6).includes("Source"));
+  for (const p of [insertCol(q, 3), insertCol(q, 0), deleteCol(q, 1)]) assert.deepEqual(p.merges!.map(m => [m.r, m.c, m.cs]), [[0, 0, p.cols.length], [5, 0, p.cols.length]]);
+  const s = sortRows(q, 1, 1)!;
+  assert.deepEqual([2, 3, 4].map(r => /Lot ./.exec(text(s, r))![0]), ["Lot B", "Lot C", "Lot A"]);
+  assert.ok(text(s, 5).includes("Source"));
+  const pasted = pasteGrid(q, 4, 0, [["x", "1", "2"], ["y", "3", "4"], ["z", "5", "6"]]);
+  assert.equal(pasted.cells.length, 8);
+  assert.ok(text(pasted, 6).includes("z") && text(pasted, 7).includes("Source"));
+  assert.equal(mergeCells(q, 0, 0, 2, 0), q, "un titre ne fusionne pas avec le tableau");
+  let one = q;
+  for (let i = 0; i < 9; i++) one = deleteRow(one, 1);
+  assert.equal(one.cells.length, 3, "il reste au moins une ligne entre le titre et la note");
+  for (const p of [grown, s, pasted, one]) assert.deepEqual(validateTable({ props: p as never, style: {} }, "t"), []);
+});
+
+test("tableau coupé sur deux pages : la note ne paraît qu'à la fin", () => {
+  const q = toggleOutside(sample(), "note");
+  assert.equal((fragmentProps(q as never, 0, 3) as { noteRows?: number }).noteRows, 0);
+  assert.equal((fragmentProps(q as never, 3, 5) as { noteRows?: number }).noteRows, 1);
+});
+
+test("colonnes groupées sous un titre : une ligne de groupes, complétée par le groupe suivant", () => {
+  const a = groupCols(sample(), 1, 2);
+  assert.deepEqual([a.row, a.col, a.props.headerRows, a.props.cells.length], [0, 1, 2, 5]);
+  assert.deepEqual(a.props.merges, [{ r: 0, c: 1, rs: 1, cs: 2 }]);
+  assert.equal(lines(doc(a.props).o).length, 3, "filet du groupe, de l'en-tête, du haut et du bas");
+  const wide = insertCol(insertCol(a.props, 3), 4), b = groupCols(wide, 3, 4);
+  assert.equal(b.props.cells.length, 5, "même ligne");
+  assert.equal(b.props.merges!.length, 2);
+  assert.deepEqual(validateTable({ props: b.props as never, style: {} }, "t"), []);
+});
+
+test("largeur au contenu : juste assez, et jamais plus large que la page", () => {
+  const p = withText(sample(), 1, 0, "Un intitulé nettement plus long"), q = fitCols(p, {}, FONTS, 180);
+  const lay = (x: TableProps) => layoutTable({ props: x as never, style: {} }, FONTS);
+  assert.ok(lay(q).cells.every(c => c.layout.lines.length === 1), "une seule ligne partout");
+  assert.ok(lay(setColWidth(q, 0, q.cols[0]! - 0.6)).cells[3]!.layout.lines.length > 1, "0,6 mm de moins : retour à la ligne");
+  assert.ok(q.cols[1]! < 20);
+  const tight = fitCols(p, {}, FONTS, 45);
+  assert.ok(Math.abs(tight.cols.reduce((a, b) => a + b, 0) - 45) < 0.1);
+  assert.deepEqual(tight.cols.slice(1), q.cols.slice(1), "seule la plus large est resserrée");
 });

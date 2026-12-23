@@ -75,6 +75,8 @@ button.p{background:var(--inverse);border-color:var(--inverse);color:var(--inver
 .grow{flex:1}
 
 #top{display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--line);background:var(--chrome);min-width:0}
+.isle{display:flex;align-items:center;gap:6px;min-width:0}
+:where(.isle+.isle){padding-left:6px;border-left:1px solid var(--line)}
 #top .logo{font-weight:700;letter-spacing:.12em;margin-right:4px;display:flex;align-items:center;gap:7px}
 #top .logo i{display:inline-block;width:12px;height:12px;background:var(--c-ctrl);border-radius:var(--r-s);box-shadow:4px 4px 0 -1px var(--c-mem)}
 #top .doc{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -122,13 +124,20 @@ svg.page .obj.shape.editing text{visibility:hidden}
 .spec-edit.align-center .spec-rt{text-align:center}
 .spec-edit .spec-rt.label-color :is(p,h1,h2,h3),.spec-edit .spec-rt.label-color li::before{color:var(--label-color)}
 .spec-edit .spec-rt ::selection{background:#FDE2CF}
-.spec-fmt{position:absolute;z-index:6;display:flex;gap:2px;align-items:center;transform:translateY(calc(-100% - 6px));background:var(--surface);
+.spec-fmt{position:absolute;z-index:6;display:flex;flex-wrap:wrap;width:max-content;box-sizing:border-box;gap:2px;align-items:center;transform:translateY(calc(-100% - 6px));background:var(--surface);
   border:1px solid var(--line2);border-radius:var(--r-l);padding:3px;box-shadow:0 4px 12px rgba(15,23,42,.10);white-space:nowrap}
 .spec-fmt button{border:0;padding:2px 7px;min-width:26px}
 .spec-fmt button.on{background:var(--inverse);color:var(--inverse-fg)}
 .spec-fmt button.b{font-weight:700}.spec-fmt button.i{font-style:italic}.spec-fmt button.u{text-decoration:underline}.spec-fmt button.s{text-decoration:line-through}
 .spec-fmt .sep{margin:2px 2px}
-.spec-fmt .hint{color:var(--mut);font-size:var(--fs-s);padding:0 6px}
+.spec-fmt .fmt-size{min-width:24px;text-align:center;color:var(--mut);font-size:var(--fs-s);font-variant-numeric:tabular-nums}
+.spec-fmt button.ink{text-decoration:underline var(--sel) 2px;text-underline-offset:3px}
+.spec-fmt button.mark{text-decoration:underline #FACC15 2px;text-underline-offset:3px}
+.fmt-drop{position:relative;display:inline-flex}
+.fmt-pop{position:absolute;top:calc(100% + 7px);left:-4px;display:flex;gap:4px;align-items:center;background:var(--surface);border:1px solid var(--line2);border-radius:var(--r-l);padding:5px}
+.fmt-pop[hidden]{display:none}
+.spec-fmt button.dot{min-width:0;width:18px;height:18px;padding:0;border-radius:50%;background:var(--c)}
+.spec-fmt button.dot:hover{box-shadow:0 0 0 2px var(--surface),0 0 0 3px var(--mut)}
 
 /* ---------- Panneau des pages (J2) ---------- */
 #panel{grid-row:2;border-right:1px solid var(--line);background:var(--chrome);display:flex;flex-direction:column;min-height:0;overflow:hidden}
@@ -159,6 +168,8 @@ svg.page .obj.shape.editing text{visibility:hidden}
 .ctxmenu button.danger{color:var(--danger)}
 .ctxmenu kbd{font:inherit;color:var(--mut);font-size:var(--fs-s)}
 .ctxmenu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+.ctxmenu .mx{flex:none;align-self:center;width:18px;margin:-2px -4px -2px -8px;text-align:center;font-style:normal;color:var(--mut);border-radius:var(--r-s)}
+.ctxmenu .mx:hover{color:var(--danger)}
 .popover{position:fixed;z-index:40;width:290px;background:var(--surface);border:1px solid var(--line2);border-radius:var(--r-l);padding:10px 12px;box-shadow:var(--shadow)}
 .popover h4{margin:0 0 8px;font-size:var(--fs-s);font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
 .popover .row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
@@ -678,16 +689,6 @@ body.alt-held.over-port #ws svg.page{cursor:move}
 .spec-slash .si i{font-style:normal;color:var(--mut,#6B7280);font-family:var(--mono,monospace)}
 .spec-slash .si.on,.spec-slash .si:hover{background:var(--sel,#2563EB);color:#fff}
 .spec-slash .si.on i,.spec-slash .si:hover i{color:#DBEAFE}
-.spec-find{position:fixed;top:48px;right:16px;z-index:35;width:320px;background:var(--surface,#fff);border:1px solid var(--line2,#D1D5DB);border-radius:6px;box-shadow:0 6px 20px rgba(0,0,0,.18);font:12px/1.3 var(--sans,system-ui);color:var(--fg,#111827)}
-.spec-find .sf-row{display:flex;align-items:center;gap:6px;padding:6px}
-.spec-find input{flex:1;min-width:0;padding:4px 6px}
-.spec-find .sf-n{color:var(--mut,#6B7280);min-width:2ch;text-align:right}
-.spec-find .sf-list{max-height:280px;overflow-y:auto;border-top:1px solid var(--line2,#E5E7EB)}
-.spec-find .sf-list:empty{display:none}
-.spec-find .sf-list button{display:flex;gap:8px;width:100%;text-align:left;padding:4px 8px;border:0;background:none;color:inherit;cursor:pointer}
-.spec-find .sf-list button:hover{background:var(--sel,#2563EB);color:#fff}
-.spec-find .sf-list i{font-style:normal;opacity:.6;flex:none}
-.spec-find .sf-list span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #panel .olr{display:flex;align-items:baseline}
 #panel .olr>.ol{flex:1;min-width:0}
 #panel .ofold{width:14px;flex:none;text-align:center;color:var(--mut);cursor:pointer;font-size:10px;user-select:none}
@@ -728,7 +729,7 @@ dialog.covers::backdrop{background:rgba(0,0,0,.45)}
 dialog.covers header{display:flex;align-items:center;gap:8px;margin-bottom:12px}
 dialog.covers header b{margin-right:auto;font-weight:600}
 dialog.covers .fields{display:flex;gap:10px;margin-bottom:10px}
-dialog.covers .fields label{display:flex;align-items:center;gap:6px;flex:1;color:var(--mut)}
+dialog.covers .fields label{display:flex;align-items:center;gap:6px;flex:1;min-width:0;color:var(--mut)}
 dialog.covers .fields input{flex:1;min-width:0;font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line2);border-radius:8px;padding:3px 7px}
 dialog.covers .palettes{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px}
 dialog.covers .palettes button{display:flex;align-items:center;border:0;background:none}
@@ -739,3 +740,96 @@ dialog.covers .grid{display:grid;grid-template-columns:repeat(6,1fr);gap:14px}
 dialog.covers .grid button{display:block;padding:0;border:0;background:none;text-align:left;color:var(--mut)}
 dialog.covers .grid svg{display:block;width:100%;aspect-ratio:210/297;background:#fff;margin-bottom:4px}
 dialog.covers .grid button:hover svg,dialog.covers .grid button:focus-visible svg{outline:2px solid var(--sel);outline-offset:2px}
+
+/* ---------- Barre du haut : boutons plats, le fond au survol et pour l'outil actif ---------- */
+#top button:not(.p){background:none;border-color:transparent}
+#top button:not(.p):not(:disabled):hover{background:var(--surface-2)}
+#top button:not(.p):disabled{background:none}
+#top button.tool[aria-pressed="true"]{background:var(--accent-soft);box-shadow:none;border-color:transparent;color:var(--sel)}
+#top button.icon[aria-pressed="false"]{color:var(--mut)}
+#status #checkbtn{color:var(--warn)}
+#status #checkbtn.bad{color:var(--danger)}
+#st-sel:empty,#st-cursor:empty{display:none}
+
+/* ---------- Volet de la zone de travail (recherche, vérification) ---------- */
+.dock{grid-area:2/2;justify-self:end;align-self:start;z-index:7;margin:10px 22px 0 10px;width:min(380px,calc(100% - 32px));max-height:min(460px,calc(100% - 24px));display:flex;flex-direction:column;background:var(--menu-bg);color:var(--menu-fg);border:1px solid var(--line2);border-radius:var(--r-l);box-shadow:var(--shadow);overflow:hidden}
+.dk-row{display:flex;align-items:center;gap:2px;padding:6px}
+.dk-row input{flex:1;min-width:0;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line2);border-radius:var(--r-s);padding:4px 8px;margin:0 4px;outline:none}
+.dk-row input:focus{border-color:var(--sel)}
+.dk-row strong{padding:0 6px}
+.dock button{background:none;border-color:transparent}
+.dock button.icon{min-width:24px;height:24px;padding:0 4px;display:inline-flex;align-items:center;justify-content:center}
+.dock button:not(:disabled):hover{background:var(--surface-2)}
+.dock .dk-row button[aria-pressed="true"]{background:var(--accent-soft);color:var(--sel)}
+.dock [data-x="more"] .ic{transform:rotate(-90deg)}
+.dock [data-x="more"][aria-expanded="true"] .ic{transform:none}
+.dk-replace{display:none;padding-top:0}
+.dock.replacing .dk-replace{display:flex}
+.dk-replace input{margin-left:30px}
+.dk-note{margin:0;padding:2px 12px 8px;color:var(--mut);font-size:var(--fs-s)}
+.dk-note:empty{display:none}
+.dk-list{overflow-y:auto;min-height:0;padding:0 4px 4px;border-top:1px solid var(--line)}
+.dk-list:empty{display:none}
+.dk-list>button,.dk-item>button[data-i]{display:flex;align-items:baseline;gap:10px;width:100%;text-align:left;padding:4px 8px;border-radius:var(--r-s)}
+.dk-list span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dk-list i{flex:none;font-style:normal;color:var(--mut);font-size:var(--fs-s)}
+.dk-list mark{background:none;color:var(--sel);font-weight:600}
+.dock .dk-list>[aria-selected="true"]{background:var(--surface-2)}
+.dk-item{display:flex;align-items:center}
+.dk-item>button[data-i]{flex:1;min-width:0}
+.dk-item span{white-space:normal}
+.dk-item b{flex:none;width:7px;height:7px;border-radius:50%;background:var(--mut);transform:translateY(-1px)}
+.dk-item.error b{background:var(--danger)}
+.dk-item.warn b{background:var(--warn)}
+.dk-item [data-fix]{color:var(--sel);font-size:var(--fs-s)}
+.dock-check .dk-list{padding-top:4px}
+.find-mark{position:absolute;pointer-events:none;border-radius:2px;background:color-mix(in srgb,var(--sel) 28%,transparent);outline:1.5px solid var(--sel);z-index:4}
+
+/* ---------- Panneau de gauche : onglets Pages et Objets ---------- */
+#panel .ptabs{gap:2px;padding:5px 6px;justify-content:flex-start}
+#panel .ptabs button{border:0;background:none;font:inherit;text-transform:none;letter-spacing:0;color:var(--mut);padding:3px 8px;line-height:18px}
+#panel .ptabs button:hover{color:var(--fg)}
+#panel .ptabs [aria-selected="true"]{color:var(--fg);background:var(--surface-2)}
+#panel .ptabs [data-pp]{font-size:var(--fs-l)}
+#panel .objlist{display:none}
+#panel.objs>:not(.ptabs):not(.objlist),#panel.objs [data-pp]{display:none}
+#panel.objs .objlist{display:block;flex:1;min-height:0;overflow-y:auto;padding:4px}
+.obrow{display:flex;align-items:center;gap:7px;height:25px;padding:0 4px 0 8px;border-radius:var(--r-s);cursor:default;user-select:none;outline-offset:-2px}
+.obrow>.ic{flex:none;color:var(--mut)}
+.obrow span,.obgroup span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.obrow em{font-style:normal;color:var(--mut)}
+.obrow:hover{background:var(--surface-2)}
+.obrow.on{background:var(--accent-soft)}
+.obrow.on>.ic{color:var(--sel)}
+.obrow.off span,.obrow.off>.ic{opacity:.45}
+#panel .obrow button{display:flex;border:0;background:none;padding:4px;color:var(--mut);opacity:0}
+#panel .obrow:hover button,#panel .obrow button:focus-visible,#panel .obrow button.set{opacity:1}
+#panel .obrow button:hover{color:var(--fg)}
+.objlist.dragging .obrow{cursor:grabbing}
+.obrow.drop-a{box-shadow:inset 0 2px 0 var(--sel)}
+.obrow.drop-b{box-shadow:inset 0 -2px 0 var(--sel)}
+#panel .obgroup{display:flex;align-items:center;gap:7px;width:100%;height:25px;margin-top:4px;padding:0 8px;border:0;background:none;color:var(--mut);text-align:left}
+#panel .obgroup i{font-style:normal}
+.obgroup[aria-expanded="false"] .ic{transform:rotate(-90deg)}
+
+/* ---------- Écarts égaux pendant un déplacement ---------- */
+svg.overlay .gap{fill:none;stroke:var(--guide)}
+
+/* ---------- Présentation ---------- */
+#present{position:fixed;inset:0;z-index:100;background:#0a0a0b;display:flex;align-items:center;justify-content:center;outline:none}
+#present .pr-page,#present svg{width:100%;height:100%}
+#present .pr-page>svg{display:block}
+#present text{white-space:pre}
+#present .pr-n{position:absolute;right:14px;bottom:10px;color:#fff;font-size:12px;padding:2px 8px;border-radius:9px;background:rgba(10,10,11,.6);transition:opacity .3s}
+#present.idle{cursor:none}
+#present.idle .pr-n{opacity:0}
+@media (prefers-reduced-motion:reduce){#present .pr-n{transition:none}}
+
+/* ---------- Export : plage de pages ---------- */
+.cd-row input[data-pages]{flex:1;min-width:0;font:inherit;padding:4px 8px;border:1px solid var(--line2);border-radius:var(--r-s);background:var(--surface);color:inherit}
+.cd-row input[aria-invalid="true"]{border-color:var(--danger)}
+.cd-err{margin:2px 0 0;color:var(--danger);font-size:var(--fs-s)}
+
+/* ---------- Page vide ---------- */
+.empty-hint{position:absolute;left:0;right:0;top:34%;display:flex;justify-content:center;gap:22px;pointer-events:none;color:#8b8f98;font-size:13px}
+.empty-hint kbd{font:inherit;font-weight:600;color:#5b6070}

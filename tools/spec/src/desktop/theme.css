@@ -20,8 +20,39 @@ html{background:var(--bg);background-image:linear-gradient(var(--grid-line) 1px,
 :root body{background:transparent}
 #lock{background:var(--bg)}
 #pond{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;opacity:.55}
-#theme{position:fixed;right:5px;bottom:3px;z-index:60;width:24px;height:20px;padding:0;line-height:1;border-color:transparent;background:none;color:var(--mut)}
-#status{padding-right:36px}
+#theme{position:fixed;right:12px;bottom:8px;z-index:60;width:24px;height:20px;padding:0;line-height:1;border-color:transparent;background:none;color:var(--mut)}
 #top .logo{cursor:pointer}
-#top .logo::before{content:"‹";color:var(--sel-ui)}
 #top .logo:hover{color:var(--sel-ui)}
+
+/* Coque « atelier » (sdk/studio.css), pour ce qui n'existe que dans SPEC. */
+:root{--chrome:var(--card)}
+:root body{--r-l:14px;--shadow:0 14px 40px rgba(20,20,30,.16)}
+*{scrollbar-width:thin;scrollbar-color:var(--vscode-dropdown-border) transparent}
+#ws{border-radius:var(--r-card)}
+#top .tgroup{gap:2px}
+#top .tool span{font-weight:400}
+/* Un panneau fermé ne laisse pas sa gouttière. */
+body.nopanel #ws{margin-left:calc(-1*var(--gap))}
+body.noprops #ws,body.floatprops #ws{margin-right:calc(-1*var(--gap))}
+body.floatprops #props,body.floatprops #props[style*="left"]{top:calc(var(--pad) + var(--bar) + var(--gap));right:var(--pad);max-height:calc(100% - var(--bar) - var(--foot) - 2*var(--pad) - 2*var(--gap));border:1px solid var(--line)}
+.rsz{top:calc(var(--pad) + var(--bar) + var(--gap) + 18px);bottom:calc(var(--pad) + var(--foot) + var(--gap) + 18px);border-radius:4px}
+#rsz-lw{left:calc(var(--pad) + var(--lw,var(--lw-user,196px)) + var(--gap)/2 - 3.5px)}
+#rsz-rw{right:calc(var(--pad) + var(--rw,var(--rw-user,232px)) + var(--gap)/2 - 3.5px)}
+
+.ph-title{padding:12px 16px 8px;border-bottom:0;font:500 16px/1.3 var(--title);letter-spacing:-.015em;text-transform:none;color:var(--fg)}
+#panel .outline-title{padding:10px 16px 2px;border-top:1px solid var(--line)}
+#panel .outline{padding:4px 8px 12px}
+#panel .ol-empty{margin:2px 8px}
+#panel .ptabs{padding:8px 10px;border-bottom:1px solid var(--line);font:inherit}
+#panel .ptabs button{padding:2px 7px;border-radius:9px;text-transform:lowercase}
+#panel .ptabs [aria-selected="true"]{color:var(--sel);background:none;font-weight:600}
+#props section{padding:12px 16px}
+#props .ph-title+section{padding-top:4px}
+#props h5{font:500 13.5px/1.35 var(--title);letter-spacing:-.01em;text-transform:none}
+#props .tag{text-transform:none;letter-spacing:0}
+.popover h4,.popover h6,.helpsheet h6{font:500 14px/1.35 var(--title)!important;letter-spacing:-.01em!important;text-transform:none!important;color:var(--fg)!important}
+/* Page blanche : de quoi commencer, en lignes du lanceur. */
+#props .pp-quick{grid-template-columns:1fr;gap:0;margin:0 -10px}
+#props .pp-quick button{gap:1ch;padding:3px 10px;border:0;border-radius:9px;background:none}
+#props .pp-quick button:hover{background:var(--hover)}
+#props .pp-quick .ic{color:var(--dim)}

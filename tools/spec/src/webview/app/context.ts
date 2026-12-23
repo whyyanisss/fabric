@@ -14,7 +14,7 @@ import {
 } from "../../core/model/index.ts";
 import { TEXT_SIZE, layoutTextObject } from "../../core/scene/scene.ts";
 import { type FontSet } from "../../core/text/index.ts";
-import { blockNaturalSize, fitBlock, hasVariant } from "../../core/blocks/blocks.ts";
+import { blockNaturalSize, blockTightSize, fitBlock, hasVariant } from "../../core/blocks/blocks.ts";
 import { relayoutConnectors } from "../../core/connectors/connectors.ts";
 import { fitState, stateMinD } from "../../core/fsm/fsm.ts";
 import { fitTable } from "../../core/tables/tables.ts";
@@ -39,7 +39,7 @@ import { deleteSelection, duplicateSelection, editSelection, groupSelection, lin
 import { copyRef, duplicate, insertPageAt, newMaster, removePage, setupCtx } from "../features/pages.ts";
 import { openCoverPicker } from "../features/cover.ts";
 import { runTableOp, tableEdit } from "../features/tables.ts";
-import { closeEditor, editingId, editor, openEditor, richEdit } from "../features/text.ts";
+import { closeEditor, editingId, editor, formatWords, openEditor, richEdit } from "../features/text.ts";
 import { busState, timingEdit } from "../features/timing.ts";
 import { bitSel, bitfieldEdit, editBitfieldInline } from "../features/bitfield.ts";
 import { defaultAction, hasDefault, withDefaults } from "../features/defaults.ts";
@@ -166,7 +166,8 @@ export const props = new PropsPanel($("#props"), {
   ungroup: () => { edit(d => ungroupObjects(d, sel.ids)); flash("Groupe dissous."); },
   zorder: move => edit(d => reorder(d, sel.ids, move)),
   editText: () => editSelection(),
-  setStyle: patch => edit(d => {
+  // Mots choisis dans le texte ouvert : la couleur et le corps du panneau sont pour eux.
+  setStyle: patch => void (formatWords(patch) || edit(d => {
     setStyle(d, sel.ids, patch);
     // Zone de texte : le grossissement commun de la sélection devient son corps en points.
     if ("textScale" in patch) for (const id of sel.ids) {
@@ -179,13 +180,13 @@ export const props = new PropsPanel($("#props"), {
     if (typeof patch.textScale === "number" && patch.textScale > 1) for (const id of sel.ids) {
       const o = d.objects[id];
       if (o?.type !== "block") continue;
-      const n = blockNaturalSize(o, fonts!), n1 = blockNaturalSize({ props: o.props }, fonts!);
+      const n = blockTightSize(o, fonts!), n1 = blockTightSize({ props: o.props }, fonts!);
       if (n.w > n1.w) o.w = Math.max(o.w, n.w);
       if (n.h > n1.h) o.h = Math.max(o.h, n.h);
     }
     if ("textScale" in patch) for (const id of sel.ids) { const o = d.objects[id]; if (o?.type === "state") fitState(o, fonts!); } // la bulle contient son nom
     for (const id of sel.ids) { const o = d.objects[id]; if (o?.type === "text") o.h = layoutTextObject(o, fonts!).height; } // corps ou police changés
-  }),
+  })),
   fontNames: () => {
     if (!fontList) vscode.postMessage({ type: "listFonts" });
     return (fontList ?? []).map(f => f.name);
@@ -238,7 +239,7 @@ export const props = new PropsPanel($("#props"), {
     const roomy = new Set(sel.ids.filter(id => {
       const o = d.objects[id];
       if (o?.type !== "block") return false;
-      const n = blockNaturalSize(o, fonts!);
+      const n = blockTightSize(o, fonts!);
       return o.w >= n.w - 1e-6 && o.h >= n.h - 1e-6;
     }));
     setProps(d, sel.ids, patch);
@@ -250,7 +251,7 @@ export const props = new PropsPanel($("#props"), {
       if (o.type === "block") {
         fitBlock(o, fonts!);
         if ("gate" in patch) Object.assign(o, blockNaturalSize(o, fonts!)); // porte choisie ou retirée : proportions du symbole
-        else if (roomy.has(id)) { const n = blockNaturalSize(o, fonts!); o.w = Math.max(o.w, n.w); o.h = Math.max(o.h, n.h); }
+        else if (roomy.has(id)) { const n = blockTightSize(o, fonts!); o.w = Math.max(o.w, n.w); o.h = Math.max(o.h, n.h); }
       } else fitState(o, fonts!);
     }
   }),

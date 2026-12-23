@@ -7,14 +7,13 @@ import { icon } from "./icons.ts";
 const app = document.getElementById("app")!;
 app.innerHTML = `
 <header id="top">
-  <span class="logo"><i></i>SPEC</span>
-  <span id="doc" class="doc"></span>
-  <span class="sep"></span>
+  <span class="isle name"><span class="logo" role="link" tabindex="0" aria-label="Retour au lanceur"><i></i>SPEC</span><span id="doc" class="doc"></span></span>
+  <span class="isle">
   <button data-a="togglePanel" class="icon" title="Panneau des pages" aria-label="Afficher ou masquer le panneau des pages" aria-pressed="true">${icon("panel")}</button>
   <button data-a="undo" class="icon" title="Annuler (Ctrl+Z)" aria-label="Annuler">${icon("undo")}</button>
   <button data-a="redo" class="icon" title="Rétablir (Ctrl+Y)" aria-label="Rétablir">${icon("redo")}</button>
-  <span class="sep"></span>
-  <span class="tgroup" role="toolbar" aria-label="Créer">
+  </span>
+  <span class="tgroup isle" role="toolbar" aria-label="Créer">
     <button data-a="toolSelect" id="tool-select" class="tool" title="Sélection (V)" aria-label="Sélection" aria-pressed="true">${icon("select")}</button>
     <button data-a="toolText" id="tool-text" class="tool" title="Texte (T)" aria-label="Texte" aria-pressed="false">${icon("text")}</button>
     <button data-a="shapes" id="tool-shape" class="tool shape" title="Formes (R, O, L, D, N)" aria-label="Formes" aria-pressed="false" aria-haspopup="menu"><i></i>${icon("chevron", 12)}</button>
@@ -25,8 +24,9 @@ app.innerHTML = `
     <button data-a="quickAdd" id="tool-add" class="tool" title="Ajouter n'importe quel objet par son nom (A : sous la souris)" aria-label="Ajouter un objet par son nom" aria-haspopup="menu">${icon("search")}<span>Ajouter…</span><kbd>A</kbd></button>
   </span>
   <span class="grow"></span>
-  <span class="tgroup doc-group" role="toolbar" aria-label="Document">
+  <span class="tgroup isle doc-group" role="toolbar" aria-label="Document">
     <button data-a="help" id="helpbtn" class="icon" title="Aide-mémoire des gestes et raccourcis (?)" aria-label="Aide-mémoire">${icon("help")}</button>
+    <button data-a="present" id="presentbtn" class="icon" title="Présenter en plein écran (F5)" aria-label="Présenter en plein écran">${icon("play")}</button>
     <button data-a="documentMenu" id="docbtn" title="Document : mise en page, polices, grille, pages modèles, JSON" aria-haspopup="menu">${icon("document")}<span>Document</span>${icon("chevron", 12)}</button>
     <button class="p" data-a="exportPdf" title="Exporter : PDF, cahier du dossier, SVG, PNG, JSON, Markdown" aria-haspopup="dialog">${icon("export")}<span>Exporter</span></button>
     <button data-a="toggleProps" id="propsbtn" class="icon" title="Panneau des propriétés" aria-label="Afficher ou masquer le panneau des propriétés" aria-pressed="true">${icon("props")}</button>
@@ -40,6 +40,8 @@ app.innerHTML = `
   <button data-a="pageSetup" id="pagefmt" class="stb" title="Mise en page de la page courante" aria-haspopup="dialog">A4 portrait ▾</button>
   <button data-a="grid" id="gridbtn" class="stb" title="Grille et magnétisme" aria-haspopup="dialog">Grille ▾</button>
   <button data-a="autoHelp" id="autobtn" class="stb" title="Aide automatique : écarter les textes des fils qui chevauchent" aria-pressed="true">${icon("magnet", 13)}<span>Aide auto</span></button>
+  <button data-a="check" id="checkbtn" class="stb" title="Voir ce qui est à vérifier dans le document" hidden></button>
+  <span id="st-sel"></span>
   <span id="st-cursor"></span>
   <span class="grow" id="st-hint"></span>
   <span id="st-sync"></span>

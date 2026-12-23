@@ -263,6 +263,18 @@ export function blockMinSize(_o?: { props: Record<string, unknown> }, _fonts?: F
 
 /** Taille « confortable » (multiples du pas) : place des ports et du nom. Création, « Ajuster ». */
 export function blockNaturalSize(o: { props: Record<string, unknown>; style?: Record<string, unknown> }, fonts: FontSet): { w: number; h: number } {
+  const n = blockTightSize(o, fonts), p = blockProps(o);
+  return p.form === "reg" && !p.gate && !p.symbol ? { w: n.w, h: Math.max(n.h, REG_H) } : n;
+}
+
+/** Hauteur de base d'un registre (mm) : 10 × 15, ses ports à 5 mm du haut quand il n'en a qu'un par côté. */
+export const REG_H = 15;
+
+/**
+ * Plus petite taille où ports et nom gardent leur place. Un bloc qui l'a (ou plus) grandit avec son contenu ; un registre
+ * d'un ancien document, à 10 × 10 mm, y reste.
+ */
+export function blockTightSize(o: { props: Record<string, unknown>; style?: Record<string, unknown> }, fonts: FontSet): { w: number; h: number } {
   const p = blockProps(o);
   return p.symbol ? analogSize(p) : compactMinSize(p, fonts, textScale({ style: o.style ?? {} }));
 }

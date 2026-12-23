@@ -12,6 +12,9 @@ import { closeEditor } from "../features/text.ts";
 import { staleBlocks, syncVerilog } from "../features/verilog.ts";
 import { fit, setZoom, stepZoom } from "../features/zoom.ts";
 import { toggleAutoHelp, toggleHelp } from "../features/help.ts";
+import { toggleCheck } from "../features/check.ts";
+import { openFind } from "../features/find.ts";
+import { present } from "../features/present.ts";
 import { insertToc } from "../features/toc.ts";
 
 /** Boutons de l'interface (`data-a`) et champ du numéro de page. */
@@ -19,6 +22,9 @@ import { insertToc } from "../features/toc.ts";
 export const actions: Record<string, (el: HTMLElement) => void> = {
   toggleProps: () => toggleProps(),
   help: () => toggleHelp(),
+  check: () => toggleCheck(),
+  present: () => present(),
+  find: () => openFind(),
   toc: () => insertToc(null),
   autoHelp: el => toggleAutoHelp(el),
   togglePanel: () => togglePages(),

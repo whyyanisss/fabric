@@ -98,6 +98,11 @@ export class SpecHost {
         if (file) ui.toast(`Composant « ${msg.def.name} » (v${msg.def.version}) enregistré dans la bibliothèque ${msg.scope === "personal" ? "personnelle" : "du dossier"}.`, { kind: "ok" });
         break;
       }
+      case "removeComponent": {
+        const { scope } = msg, removed = await this.library.remove(scope, msg.id);
+        if (removed.length) ui.toast(`Composant « ${removed[0]!.name} » supprimé.`, { ms: 12000, actions: [{ label: "Annuler", run: () => void (async () => { for (const def of removed) await this.library.save(scope, def); })().catch(e => ui.toast(`Composant non remis : ${(e as Error).message ?? e}`, { kind: "error" })) }] });
+        break;
+      }
       case "needMath": {
         const r = await fetch("mathjax.js");
         if (!r.ok) { ui.toast("MathJax introuvable.", { kind: "error" }); break; }
@@ -168,7 +173,7 @@ export class SpecHost {
         await exportNotebook(this.ref);
         break;
       case "export":
-        await exportPdf(this.ref);
+        await exportPdf(this.ref, msg.pages);
         break;
     }
   }

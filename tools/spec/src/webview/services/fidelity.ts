@@ -63,8 +63,10 @@ export function compareBaselines(d: FidelityDeps) {
   let maxBaseline = 0, maxHeight = 0, blocks = 0;
   for (const o of Object.values(doc.objects)) {
     if (o.type !== "text") continue;
+    // Même échelle et même police que la zone, comme dans `compareBreaks`.
+    const st = textBoxStyle(o), k = (st.textSize ?? TEXT_SIZE) / TEXT_SIZE;
     const box = document.createElement("div");
-    box.style.cssText = `position:absolute;left:-20000px;top:0;width:${o.w}mm`;
+    box.style.cssText = `position:absolute;left:-20000px;top:0;width:${o.w / k}mm${st.font ? `;--spec-sans:"${CSS_FAMILY[st.font]}"` : ""}`;
     const el = renderStatic(textContent(o));
     box.append(el);
     document.body.append(box);
@@ -75,14 +77,14 @@ export function compareBaselines(d: FidelityDeps) {
       const m = document.createElement("span");
       m.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
       host.insertBefore(m, host.firstChild);
-      const y = (m.getBoundingClientRect().bottom - top0) / PX_PER_MM;
+      const y = (m.getBoundingClientRect().bottom - top0) / PX_PER_MM * k;
       m.remove();
       let best = Infinity;
       for (const l of lay.lines) if (Math.abs(y - l.baseline) < Math.abs(best)) best = y - l.baseline;
       maxBaseline = Math.max(maxBaseline, Math.abs(best));
       blocks++;
     }
-    maxHeight = Math.max(maxHeight, Math.abs(el.getBoundingClientRect().height / PX_PER_MM - lay.height));
+    maxHeight = Math.max(maxHeight, Math.abs(el.getBoundingClientRect().height / PX_PER_MM * k - lay.height));
     box.remove();
   }
   return { blocks, maxBaselineMm: +maxBaseline.toFixed(4), maxHeightMm: +maxHeight.toFixed(4) };

@@ -81,6 +81,12 @@ export interface DocumentMenuContext {
   cover(): void;
   viewJson(): void;
   find(): void;
+  replace(): void;
+  check(): void;
+  /** Absent dans VS Code. */
+  present?(): void;
+  /** Absent : aucun schéma à ranger sur la page. */
+  arrange?(): void;
   pasteMarkdown(): void;
   revision(): void;
 }
@@ -97,6 +103,11 @@ export function documentMenuItems(c: DocumentMenuContext): (MenuItem | "-")[] {
     { label: "Nouvelle page modèle (en-tête, pied numéroté)", disabled: !c.editable, run: () => c.newMaster() },
     "-",
     { label: "Rechercher dans le document…", hint: "Ctrl+F", run: () => c.find() },
+    { label: "Remplacer…", hint: "Ctrl+H", disabled: !c.editable, run: () => c.replace() },
+    { label: "Vérifier le document", hint: "renvois, fils, objets hors page", run: () => c.check() },
+    { label: "Ranger le schéma de la page", disabled: !c.arrange, run: () => c.arrange?.() },
+    ...(c.present ? [{ label: "Présenter en plein écran", hint: "F5", run: () => c.present?.() }] : []),
+    "-",
     { label: "Fiche de révision (À retenir, définitions…)", disabled: !c.editable, run: () => c.revision() },
     { label: "Coller du Markdown comme texte", disabled: !c.editable, run: () => c.pasteMarkdown() },
     "-",

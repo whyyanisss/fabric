@@ -35,7 +35,7 @@ export function latestVersion(doc: SpecDocument | null, id: string): number {
 const chip = (color: string, composite: boolean) => `<svg viewBox="0 0 18 14" width="18" height="14"><rect x="2" y="2" width="14" height="10" rx="1" fill="${composite ? "#fff" : color}" stroke="${color}" stroke-width="${composite ? 1.4 : 0}"${composite ? ' stroke-dasharray="2 1.5"' : ""}/></svg>`;
 
 /** Entrées du catalogue : composants des bibliothèques (dernière version de chaque) puis ceux propres au document. */
-export function componentMenuItems(doc: SpecDocument | null, tool: string, choose: (key: string, def: ComponentDef) => void): (MenuItem | "-")[] {
+export function componentMenuItems(doc: SpecDocument | null, tool: string, choose: (key: string, def: ComponentDef) => void, remove?: (def: ComponentDef, scope: Scope) => void): (MenuItem | "-")[] {
   const out: (MenuItem | "-")[] = [];
   const seen = new Set<string>();
   const item = (def: ComponentDef, scope: Scope): MenuItem => {
@@ -44,7 +44,8 @@ export function componentMenuItems(doc: SpecDocument | null, tool: string, choos
       label: def.name, icon: chip(CATEGORIES[def.category]?.color ?? "#64748B", def.template === "composite"),
       hint: `${SCOPE_LABEL[scope]}${def.params.length ? ` · ${def.params.length} param.` : ""}`,
       keywords: `${def.description ?? ""} ${def.id} composant bibliothèque ${SCOPE_LABEL[scope]}`, checked: tool === `comp:${key}`,
-      run: () => choose(key, def)
+      run: () => choose(key, def),
+      ...(remove && scope !== "builtin" && !def.id.startsWith("builtin:") ? { remove: () => remove(def, scope) } : {})
     };
   };
   for (const scope of ["builtin", "workspace", "personal"] as Scope[]) {

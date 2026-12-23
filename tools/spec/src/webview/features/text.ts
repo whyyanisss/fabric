@@ -5,7 +5,7 @@ import { flowBreakList } from "../../core/text/textobject.ts";
 import { suitePageIndex } from "../../core/docs/docfields.ts";
 import { plainDoc, plainText, type RtDoc } from "../../core/text/index.ts";
 import { labelFrame, shapeProps, shapeStyle } from "../../core/shapes/shapes.ts";
-import { PAD_X, CELL_SCALE, insertRow, layoutTable, setCells, tableProps, tableStyle } from "../../core/tables/tables.ts";
+import { CELL_SCALE, gridSpan, insertRow, layoutTable, setCells, tableProps, tableStyle } from "../../core/tables/tables.ts";
 import { openCodeEditor, type CodeEditor } from "../panels/richObjects.ts";
 import { inlineTypeset, loadMath, mathReady } from "../services/mathLoader.ts";
 import { INLINE_MATH_PT } from "../../core/text/richtext.ts";
@@ -53,7 +53,8 @@ export function addText(content: RtDoc = plainDoc(), editNow = true, flow = fals
   if (editNow) openEditor(id, true);
 }
 
-export function openCellEditor(id: string, r: number, c: number, selectAll = false): void {
+/** `typed` : touche frappée sur la case choisie, qui en remplace le contenu. */
+export function openCellEditor(id: string, r: number, c: number, selectAll = false, typed = ""): void {
   closeEditor(true);
   const doc = sync.doc, o = doc?.objects[id];
   if (!doc || !o || o.type !== "table" || !fonts) return;
@@ -68,20 +69,22 @@ export function openCellEditor(id: string, r: number, c: number, selectAll = fal
   document.body.classList.add("editing-text");
   const cell = p.cells[r]![c]!;
   const write = (json: RtDoc) => sync.update(d => { const x = d.objects[id]!; x.props = setCells(tableProps(x), r, c, r, c, { text: json }) as unknown as Record<string, unknown>; }, true);
-  const fill = cell.fill ?? (box.header ? st.headerFill : p.zebra && (r - p.headerRows) % 2 === 1 ? st.zebraFill : "#FFFFFF");
+  const fill = cell.fill ?? (box.header ? st.headerFill : p.zebra && !box.outside && (r - p.headerRows) % 2 === 1 ? st.zebraFill : "#FFFFFF");
   editor = new TextEditor({
-    math: mathHooks, host: wrap, scale: PX_PER_MM * zoom, x: o.x + box.x + PAD_X, y: o.y + box.y,
-    w: (box.w - 2 * PAD_X) / (CELL_SCALE * textScale(o)), textScale: CELL_SCALE * textScale(o), content: cell.text,
-    valign: { frameH: box.h }, align: box.align, color: box.header ? st.headerText : st.textColor, background: fill, selectAll,
+    math: mathHooks, host: wrap, scale: PX_PER_MM * zoom, x: o.x + box.x + box.padL, y: o.y + box.y,
+    w: (box.w - box.padL - box.padR) / (CELL_SCALE * textScale(o)), textScale: CELL_SCALE * textScale(o), content: cell.text,
+    valign: { frameH: box.h }, align: box.align, color: box.header ? st.headerText : st.textColor, background: fill, selectAll, cell: box.outside ? "title" : "cell",
     onTab: back => {
       // Cellule suivante dans l'ordre de lecture ; Tab sur la dernière ajoute une ligne (comme un traitement de texte).
       const t = sync.doc?.objects[id];
       if (!t || !fonts) return;
-      const order = layoutTable(t, fonts).cells.map(b => [b.r, b.c] as const);
+      const order = layoutTable(t, fonts).cells.filter(b => b.outside === box.outside).map(b => [b.r, b.c] as const);
       const i = order.findIndex(([a, b]) => a === r && b === c);
       if (!back && i === order.length - 1) {
-        sync.update(d => { const x = d.objects[id]!; x.props = insertRow(tableProps(x), tableProps(x).cells.length) as unknown as Record<string, unknown>; }, true);
-        openCellEditor(id, tableProps(sync.doc!.objects[id]!).cells.length - 1, 0, true);
+        if (box.outside) return;
+        const at = gridSpan(tableProps(t))[1];
+        sync.update(d => { const x = d.objects[id]!; x.props = insertRow(tableProps(x), at) as unknown as Record<string, unknown>; }, true);
+        openCellEditor(id, at, 0, true);
         return;
       }
       const next = order[Math.max(0, Math.min(order.length - 1, i + (back ? -1 : 1)))]!;
@@ -97,6 +100,7 @@ export function openCellEditor(id: string, r: number, c: number, selectAll = fal
       ws.focus({ preventScroll: true });
     }
   });
+  if (typed) editor.typeOver(typed);
 }
 
 /**
@@ -129,7 +133,7 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
       // Zone de texte : corps, police et couleur propres (J15) ; l'éditeur reproduit la mise en page réduite / agrandie.
       const st = textBoxStyle(o), k = (st.textSize ?? TEXT_SIZE) / TEXT_SIZE;
       const y = atPage ? atPage.margins[0] - (flowBreakList(o)[suitePageIndex(doc, o.id, atPage.id) - 1]?.[0] ?? 0) : o.y;
-      return { x: o.x, y, w: o.w / k, textScale: k, content: textContent(o), color: st.textColor ?? undefined, family: st.font ? CSS_FAMILY[st.font] : undefined };
+      return { x: o.x, y, w: o.w / k, textScale: k, content: textContent(o), color: st.textColor ?? undefined, family: st.font ? CSS_FAMILY[st.font] : undefined, background: "transparent" /* la page (ou la couverture) reste visible dessous */ };
     })();
   const write = (json: RtDoc) => sync.update(d => {
     const t = d.objects[id];
@@ -157,6 +161,14 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
   });
   if (at) editor.placeCaretAt(at.clientX, at.clientY);
   return editor.view.dom as HTMLElement;
+}
+
+/** Couleur ou corps réglé dans le panneau pendant qu'on écrit : vaut pour les mots choisis, s'il y en a. */
+export function formatWords(patch: Record<string, unknown>): boolean {
+  if (!editor) return false;
+  if ("textColor" in patch) return editor.formatWords({ color: patch.textColor as string | null });
+  if ("textSize" in patch) return editor.formatWords({ size: (patch.textSize as number | null) ?? TEXT_SIZE });
+  return false;
 }
 
 export function closeEditor(commit: boolean): void {

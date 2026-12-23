@@ -1,4 +1,6 @@
 import { openExportDialog } from "../dialogs/exportDialog.ts";
+import { contentPages } from "../../core/docs/docfields.ts";
+import { parsePages } from "../../core/docs/objects.ts";
 import type { MenuItem } from "../dialogs/menu.ts";
 import { $, currentPage, flash, sel, sync, vscode } from "../app/context.ts";
 import { copyMarkdown } from "./notes.ts";
@@ -9,11 +11,12 @@ import { closeEditor } from "./text.ts";
 /** Fenêtre d'export : PDF (document ou cahier du dossier), SVG, PNG, JSON : l'hôte produit les fichiers ; Markdown : copié. */
 export function exportPdf(): void {
   closeEditor(true);
-  openExportDialog($('[data-a="exportPdf"]'), sel.ids.length > 0, c => {
+  const count = sync.doc ? contentPages(sync.doc).length : 1;
+  openExportDialog($('[data-a="exportPdf"]'), sel.ids.length > 0, count, c => {
     sync.flush(); // l'hôte exporte le texte enregistré : la dernière modification d'abord
     if (c.format === "md") void copyMarkdown();
     else if (c.format === "pdf" && c.book) vscode.postMessage({ type: "exportNotebook" });
-    else if (c.format === "pdf") vscode.postMessage({ type: "export", format: "pdf" });
+    else if (c.format === "pdf") vscode.postMessage({ type: "export", format: "pdf", ...(c.pages.trim() ? { pages: parsePages(c.pages, count)! } : {}) });
     else if (c.format === "json") vscode.postMessage({ type: "exportJson" });
     else vscode.postMessage({
       type: "exportImage", format: c.format, scope: c.scope, pageId: currentPage()?.id, ids: c.scope === "selection" ? [...sel.ids] : undefined,

@@ -8,7 +8,7 @@ import type { BlockProps, Port } from "./blocks.ts";
  */
 
 const para = (s: string, marks?: RtMark[]): RtDoc => (s ? { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: s, ...(marks ? { marks } : {}) }] }] } : { type: "doc", content: [{ type: "paragraph" }] });
-const head = (s: string) => ({ text: para(s, [{ type: "strong" }]) });
+const head = (s: string) => ({ text: para(s) });
 const code = (s: string) => ({ text: para(s, s ? [{ type: "code" }] : undefined) });
 const txt = (s: string) => ({ text: para(s) });
 
@@ -21,7 +21,7 @@ export function signalTableProps(p: BlockProps): TableProps {
   const nameW = Math.min(60, Math.max(22, Math.ceil(Math.max(0, ...ports.map(x => x.name.length)) * 1.75 + 6)));
   return {
     cols: [nameW, 100],
-    headerRows: 1, borders: "all", template: "signals",
+    headerRows: 1, borders: "booktabs", template: "signals",
     cells: [
       ["Signal", "Description"].map(head),
       ...ports.map(pt => [code(pt.name), desc(pt) ? code(desc(pt)) : txt("")])

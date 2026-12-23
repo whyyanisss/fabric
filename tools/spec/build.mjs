@@ -32,6 +32,7 @@ export default async function build({ esbuild, toolDir, outDir, rootDir, common,
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SPEC</title>
 <link rel="stylesheet" href="spec.css">
+<link rel="stylesheet" href="../../studio.css">
 <link rel="stylesheet" href="theme.css">
 </head>
 <body class="vscode-dark">
@@ -42,7 +43,7 @@ export default async function build({ esbuild, toolDir, outDir, rootDir, common,
 `);
 
   return [
-    { ...common, define: { ...define, __COVER_IMAGES__: JSON.stringify(coverImages(join(rootDir, "data/couvertures"))) }, entryPoints: { spec: join(toolDir, "src/desktop/boot.ts") }, outdir: outDir, format: "esm", splitting: true, chunkNames: "chunks/[name]-[hash]", platform: "browser" },
+    { ...common, define: { ...define, __COVER_IMAGES__: JSON.stringify(coverImages(join(rootDir, "data/couvertures"))) }, entryPoints: { spec: join(toolDir, "src/desktop/boot.ts"), thumbnail: join(toolDir, "src/desktop/thumbnail.ts") }, outdir: outDir, format: "esm", splitting: true, chunkNames: "chunks/[name]-[hash]", platform: "browser" },
     { ...common, define, entryPoints: [join(toolDir, "src/webview/services/mathEntry.ts")], outfile: join(outDir, "mathjax.js"), format: "iife", platform: "browser" }
   ];
 }

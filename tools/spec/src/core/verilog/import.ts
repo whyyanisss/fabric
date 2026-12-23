@@ -2,7 +2,7 @@ import type { Id, SpecDocument, SpecObject } from "../model/types.ts";
 import { newId } from "../model/ids.ts";
 import { insertPage, setupOf } from "../model/pageOps.ts";
 import type { FontSet } from "../text/fonts.ts";
-import type { RtDoc } from "../text/richtext.ts";
+import { plainDoc, type RtDoc } from "../text/richtext.ts";
 import { PITCH, blockNaturalSize, blockProps, type BlockProps, type Port, type Side } from "../blocks/blocks.ts";
 import { createTable, type TableProps } from "../tables/tables.ts";
 import { createState, stateMinD } from "../fsm/fsm.ts";
@@ -39,15 +39,14 @@ export function moduleBlock(m: VModule, page: Id, x: number, y: number, fonts: F
 
 const code = (s: string): RtDoc => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: s, marks: [{ type: "code" }] }] }] });
 const plain = (s: string): RtDoc => (s ? { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: s }] }] } : { type: "doc", content: [{ type: "paragraph" }] });
-const bold = (s: string): RtDoc => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: s, marks: [{ type: "strong" }] }] }] });
 const DIR_LABEL = { in: "entrée", out: "sortie", inout: "bidir." } as const;
 
 /** Tableau des entrées / sorties : signal, sens, largeur (et intervalle), description (commentaire de fin de ligne). */
 export function moduleIoTable(m: VModule, page: Id, x: number, y: number, fonts: FontSet): SpecObject {
   const props: TableProps = {
-    cols: [32, 18, 40, 90], headerRows: 1, borders: "all", zebra: true, template: "io",
+    cols: [32, 18, 40, 90], headerRows: 1, borders: "booktabs", template: "io",
     cells: [
-      ["Signal", "Sens", "Largeur", "Description"].map(h => ({ text: bold(h) })),
+      ["Signal", "Sens", "Largeur", "Description"].map(h => ({ text: plainDoc(h) })),
       ...m.ports.map(p => [
         { text: code(p.name) }, { text: plain(DIR_LABEL[p.dir]) },
         { text: p.range && p.width > 1 ? code(`${p.width}  ${p.range}`) : plain(String(p.width)) },
@@ -64,9 +63,9 @@ export function moduleParamTable(m: VModule, page: Id, x: number, y: number, fon
   const list = m.params.filter(p => !p.local && !states.has(p.name));
   if (!list.length) return null;
   const props: TableProps = {
-    cols: [34, 44, 102], headerRows: 1, borders: "all", zebra: true,
+    cols: [34, 44, 102], headerRows: 1, borders: "booktabs",
     cells: [
-      ["Paramètre", "Défaut", "Description"].map(h => ({ text: bold(h) })),
+      ["Paramètre", "Défaut", "Description"].map(h => ({ text: plainDoc(h) })),
       ...list.map(p => [{ text: code(p.name) }, { text: code(p.value + (p.num !== undefined && String(p.num) !== p.value.replace(/_/g, "") ? ` (= ${p.num})` : "")) }, { text: plain(p.desc ?? "") }])
     ]
   };

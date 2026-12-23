@@ -1,5 +1,5 @@
 import { Schema, type DOMOutputSpec } from "prosemirror-model";
-import { INLINE_CODE_COLOR, PT_MM } from "../../core/text/styles.ts";
+import { BLOCK_STYLES, INLINE_CODE_COLOR, PT_MM, lineHeightMm, sizedStyle } from "../../core/text/styles.ts";
 import { INLINE_MATH_PT, type RtMathRender } from "../../core/text/richtext.ts";
 
 /**
@@ -136,12 +136,29 @@ export const schema = new Schema({
     }
   },
   marks: {
+    // En premier : la marque la plus extérieure, pour que surlignage, exposants… suivent sa taille.
+    title: {
+      excludes: "title size",
+      attrs: { level: { default: 1 } },
+      parseDOM: [{ tag: "span[data-title]", getAttrs: el => ({ level: Math.min(4, Math.max(0, Math.round(Number((el as HTMLElement).dataset.title)) || 0)) }) }],
+      toDOM: m => ["span", { "data-title": String(m.attrs.level) }, 0] as DOMOutputSpec
+    },
+    size: {
+      excludes: "title size",
+      attrs: { size: { default: BLOCK_STYLES.paragraph.size } },
+      parseDOM: [{ tag: "span[data-size]", getAttrs: el => { const v = Number((el as HTMLElement).dataset.size); return v >= 4 && v <= 96 ? { size: v } : false; } }],
+      toDOM: m => { const s = m.attrs.size as number; return ["span", { "data-size": String(s), style: `font-size:${s}pt;line-height:${lineHeightMm(sizedStyle(BLOCK_STYLES.paragraph, s))}mm` }, 0] as DOMOutputSpec; }
+    },
     strong: { parseDOM: [{ tag: "strong" }, { tag: "b" }], toDOM: () => ["strong", 0] as DOMOutputSpec },
     em: { parseDOM: [{ tag: "em" }, { tag: "i" }], toDOM: () => ["em", 0] as DOMOutputSpec },
     code: { parseDOM: [{ tag: "code" }], toDOM: () => ["code", { spellcheck: "false" }, 0] as DOMOutputSpec },
     underline: { parseDOM: [{ tag: "u" }, { style: "text-decoration=underline" }], toDOM: () => ["u", 0] as DOMOutputSpec },
     strike: { parseDOM: [{ tag: "s" }, { tag: "del" }, { style: "text-decoration=line-through" }], toDOM: () => ["s", 0] as DOMOutputSpec },
-    highlight: { parseDOM: [{ tag: "mark" }], toDOM: () => ["mark", 0] as DOMOutputSpec },
+    highlight: {
+      attrs: { color: { default: null } },
+      parseDOM: [{ tag: "mark", getAttrs: el => ({ color: (el as HTMLElement).dataset.color ?? null }) }],
+      toDOM: m => ["mark", m.attrs.color ? { "data-color": m.attrs.color as string, style: `background:${m.attrs.color as string}` } : {}, 0] as DOMOutputSpec
+    },
     // Exposant et indice s'excluent : un texte ne peut pas être les deux.
     sup: { excludes: "sub sup", parseDOM: [{ tag: "sup" }], toDOM: () => ["sup", 0] as DOMOutputSpec },
     sub: { excludes: "sub sup", parseDOM: [{ tag: "sub" }], toDOM: () => ["sub", 0] as DOMOutputSpec },

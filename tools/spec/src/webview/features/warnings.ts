@@ -1,18 +1,10 @@
 /** Avertissements cliquables : chacun propose de quoi le régler. */
 import { bringInside, outsideObjects } from "../../core/model/pageOps.ts";
 import { brokenRefs } from "../../core/docs/docfields.ts";
-import { blockProps } from "../../core/blocks/blocks.ts";
-import { connectorProps, portWidths } from "../../core/connectors/connectors.ts";
+import { objectName as nameOf } from "../../core/docs/objects.ts";
 import type { Id, SpecObject } from "../../core/model/types.ts";
 import { showMenu, type MenuItem } from "../dialogs/menu.ts";
 import { edit, flash, sel, sync, workspace } from "../app/context.ts";
-
-const KIND: Record<string, string> = { text: "Texte", block: "Bloc", shape: "Forme", connector: "Fil", state: "État", table: "Tableau", image: "Image", code: "Code", math: "Formule", plot: "Graphique" };
-function nameOf(o: SpecObject): string {
-  const p = o.props as { title?: unknown; name?: unknown };
-  const n = typeof p.title === "string" && p.title ? p.title : typeof p.name === "string" ? p.name : "";
-  return (KIND[o.type] ?? "Objet") + (n ? ` « ${n.split("\n")[0]!.slice(0, 30)} »` : "");
-}
 
 const show = (o: SpecObject) => { workspace.scrollToPage(o.page); sel.select([o.id]); };
 
@@ -51,15 +43,4 @@ export function brokenRefItems(): MenuItem[] {
       }) }
     ] };
   });
-}
-
-/** Fil entre deux ports de largeurs différentes : l'un des deux prend la largeur de l'autre. */
-export function matchWidth(wireId: Id, change: "from" | "to"): void {
-  const doc = sync.doc, wire = doc?.objects[wireId];
-  if (!doc || !wire || !sync.editable) return;
-  const widths = portWidths(doc, wire), end = connectorProps(wire)[change];
-  if (!widths || !("port" in end)) return;
-  const width = widths[change === "from" ? 1 : 0];
-  edit(d => { const b = d.objects[end.obj]!; b.props = { ...b.props, ports: blockProps(b).ports.map(p => (p.id === end.port ? { ...p, width } : p)) }; });
-  flash(`Port passé à ${width} bit${width > 1 ? "s" : ""} (Ctrl+Z pour annuler).`);
 }

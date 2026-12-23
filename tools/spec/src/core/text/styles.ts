@@ -53,6 +53,8 @@ export const CALLOUT_STYLE = {
 export const CALLOUT_BOX = { padX: 3, padY: 1.6, bar: 0.8, gap: 0.8, titleSize: 9.5, titleLine: 1.3 };
 /** Marques de mise en forme (en ligne) : surlignage, exposant et indice (échelle du corps, décalage en em du bloc), filets. */
 export const HIGHLIGHT_COLOR = "#FEF08A";
+/** Autres couleurs proposées : vert, bleu, rose, orange, gris. */
+export const HIGHLIGHTS = [HIGHLIGHT_COLOR, "#BBF7D0", "#BFDBFE", "#FBCFE8", "#FED7AA", "#E2E8F0"];
 export const SCRIPT = { scale: 0.7, supShift: -0.33, subShift: 0.12 };
 export const DECO = { thickness: 0.06, underlineAt: 0.12, strikeAt: -0.3, hlTop: -0.95, hlBottom: 0.3 };
 /** Dans le code, une tabulation vaut quatre espaces (éditeur et moteur). */
@@ -70,6 +72,11 @@ export const textScale = (o: { style: Record<string, unknown> }): number => {
 };
 
 export const lineHeightMm = (s: BlockStyle): number => r(s.size * PT_MM * s.lineHeight);
+
+/** Aspect donné à quelques mots : titre 1 à 4, ou texte courant (0). */
+export const lookStyle = (level: 0 | 1 | 2 | 3 | 4): BlockStyle => (level ? BLOCK_STYLES[`h${level}`] : BLOCK_STYLES.paragraph);
+/** Mots d'un corps choisi (pt) : police et graisse de leur bloc, interligne resserré. */
+export const sizedStyle = (block: BlockStyle, size: number): BlockStyle => ({ ...block, size, lineHeight: 1.3 });
 
 /*
  * Géométrie verticale « à la Chromium ». L'éditeur est toujours mis en page à 100 % (le zoom est une simple
@@ -147,6 +154,8 @@ export function editorCss(scope = ".spec-rt"): string {
     ...Object.entries(CALLOUT_STYLE).map(([k, s]) =>
       `${scope} .spec-callout.k-${k}{background:${s.bg};counter-increment:c-${k}}${scope} .k-${k}::before{content:"${s.label} " counter(c-${k}) attr(data-suffix);color:${s.color}}${scope} .k-${k}::after{background:${s.color}}`),
     `${scope} :is(p,h1,h2,h3,h4,hr,pre,ul,ol,li,.spec-embed,.spec-callout):first-child{margin-top:0}`,
+    // Quelques mots à l'aspect d'un titre (ou du texte courant) : corps, graisse et interligne du titre, couleur du texte.
+    ...([0, 1, 2, 3, 4] as const).map(n => { const s = lookStyle(n); return `${scope} span[data-title="${n}"]{font-size:${s.size}pt;font-weight:${s.weight};line-height:${r(lineHeightMm(s))}mm}`; }),
     `${scope} strong{font-weight:700}`,
     `${scope} :is(h1,h2,h3,h4) strong{font-weight:700}`,
     `${scope} em{font-style:italic}`,

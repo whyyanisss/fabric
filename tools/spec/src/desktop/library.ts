@@ -1,4 +1,4 @@
-import { validateComponent, withComponent, type ComponentDef, type Library, type LibraryEntry } from "../core/library/library.ts";
+import { validateComponent, withComponent, withoutComponent, type ComponentDef, type Library, type LibraryEntry } from "../core/library/library.ts";
 import { bus, files, fs, path, ui } from "../../../../sdk/index.ts";
 
 /**
@@ -68,6 +68,22 @@ export class LibraryService {
     await fs.writeText(file, JSON.stringify(lib, null, 2) + "\n");
     await bus.emit(CHANGED); // les autres fenêtres (et celle-ci) relisent
     return file;
+  }
+
+  /** Retire un composant des fichiers de sa bibliothèque ; renvoie ce qui a été retiré, pour pouvoir annuler. */
+  async remove(scope: "personal" | "workspace", id: string): Promise<ComponentDef[]> {
+    const list = scope === "personal" ? [await this.personalPath()]
+      : (await fs.listDir(this.folderLibDir)).filter(e => !e.dir && e.name.endsWith(".speclib.json")).map(e => path.join(this.folderLibDir, e.name));
+    const out: ComponentDef[] = [];
+    for (const file of list) {
+      if (!(await this.read(file))) continue; // illisible : laissé intact
+      const { lib, removed } = withoutComponent(JSON.parse(await fs.readText(file)) as Library, id);
+      if (!removed.length) continue;
+      await fs.writeText(file, JSON.stringify(lib, null, 2) + "\n");
+      out.push(...removed);
+    }
+    if (out.length) await bus.emit(CHANGED);
+    return out;
   }
 
   invalidate(): void {

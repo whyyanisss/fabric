@@ -223,7 +223,7 @@ export function tableOverlay(ix: Interaction, o: SpecObject, px: (v: number) => 
   if (o.locked || g?.kind === "move" || !ix.ctx.editable()) return s;
   const gw = px(7);
   for (let i = 1; i < l.xs.length; i++) {
-    s += `<rect class="col-grip" data-handle="col:${i}" x="${o.x + l.xs[i]! - gw / 2}" y="${o.y}" width="${gw}" height="${l.height}"><title>Largeur de la colonne (Maj : la voisine compense)</title></rect>`;
+    s += `<rect class="col-grip" data-handle="col:${i}" x="${o.x + l.xs[i]! - gw / 2}" y="${o.y}" width="${gw}" height="${l.height}"><title>Glisser : largeur (Maj : la voisine compense). Double-clic : à la mesure du contenu</title></rect>`;
   }
   const r = px(7);
   const plus = (id: string, x: number, y: number, title: string) =>
@@ -303,6 +303,11 @@ export function drawMoving(ix: Interaction, g: Extract<Gesture, { kind: "move" }
   for (const gd of g.gy) {
     const local = gd.kind === "edge" || gd.kind === "center";
     s += `<line class="guide" y1="${gd.at}" x1="${local ? Math.min(gd.from, x) - px(8) : 0}" y2="${gd.at}" x2="${local ? Math.max(gd.to, x + w) + px(8) : 1e4}" stroke-width="${sw}"/>`;
+  }
+  // Écarts égaux : une cote par écart, avec ses deux butées.
+  for (const p of g.gaps ?? []) {
+    const t = px(4), seg = (a: number, b: number, c: number, d: number) => (p.axis === "x" ? `M${a} ${b}L${c} ${d}` : `M${b} ${a}L${d} ${c}`);
+    s += `<path class="gap" d="${seg(p.from, p.at, p.to, p.at)}${seg(p.from, p.at - t, p.from, p.at + t)}${seg(p.to, p.at - t, p.to, p.at + t)}" stroke-width="${sw}"/>`;
   }
   const label = `x ${fmt(x)} · y ${fmt(y)} mm`, lw = px(label.length * 6.2 + 12), lh = px(18);
   s += `<g class="sel-dim"><rect x="${x + w / 2 - lw / 2}" y="${y + h + px(6)}" width="${lw}" height="${lh}" rx="${px(3)}"/>`

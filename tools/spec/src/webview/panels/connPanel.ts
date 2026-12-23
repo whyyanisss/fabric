@@ -1,6 +1,6 @@
 import type { SpecDocument, SpecObject } from "../../core/model/types.ts";
 import { blockProps } from "../../core/blocks/blocks.ts";
-import { DEFAULT_CONNECTOR_STYLE, connectorProps, connectorStyle, isFree, portWidths, type End } from "../../core/connectors/connectors.ts";
+import { DEFAULT_CONNECTOR_STYLE, connectorProps, connectorStyle, isFree, type End } from "../../core/connectors/connectors.ts";
 import { HEAD_LABELS, STROKE_WIDTHS } from "../../core/shapes/shapes.ts";
 import { joinTransition, splitTransition } from "../../core/fsm/fsm.ts";
 
@@ -36,12 +36,9 @@ export function connectorSections(doc: SpecDocument | null, objs: SpecObject[], 
   const o = wires[0]!, c = connectorProps(o), st = connectorStyle(o), single = wires.length === 1;
   const sel = (attr: string, opts: [string, string][], cur: string) =>
     `<select ${attr}${dis}>${opts.map(([v, l]) => `<option value="${v}"${v === cur ? " selected" : ""}>${l}</option>`).join("")}</select>`;
-  const widths = single ? portWidths(doc, o) : null;
   let s = `<section><h5>Connexion</h5>`;
   if (single) {
     s += `<div class="pp-ends"><span>${esc(endText(doc, c.from))}</span><i>→</i><span>${esc(endText(doc, c.to))}</span></div>`;
-    if (widths && widths[0] !== widths[1]) s += `<div class="pp-warn">⚠ Largeurs différentes : ${widths[0]} bits → ${widths[1]} bits</div>`
-      + `<div class="pp-row"><button data-fixw="to"${dis}>Arrivée à ${widths[0]} bits</button><button data-fixw="from"${dis}>Départ à ${widths[1]} bits</button></div>`;
   }
   const arc = c.route === "arc";
   const loop = arc && "obj" in c.from && "obj" in c.to && c.from.obj === c.to.obj;

@@ -49,7 +49,7 @@ export type WebviewMessage =
   | { type: "locked"; reason: "invalid-json" | "invalid" | "newer"; detail: string }
   | { type: "command"; command: "viewJson" }
   /** Export du document tel qu'enregistré (la webview envoie d'abord sa modification en attente). */
-  | { type: "export"; format: "pdf" }
+  | { type: "export"; format: "pdf"; pages?: number[] }
   /**
    * Export SVG / PNG / JSON (jalon J10). Étendue : document (une image par page), page, ou sélection d'objets.
    * SVG : texte conservé (polices embarquées) ou converti en tracés. PNG : résolution et fond.
@@ -72,4 +72,6 @@ export type WebviewMessage =
   /** Polices du document (meta.fonts) différentes de celles chargées : l'hôte envoie leurs octets. */
   | { type: "needFonts"; sans: string; mono: string; extra?: string[] }
   /** Enregistre un composant dans la bibliothèque personnelle ou d'espace de travail. */
-  | { type: "saveComponent"; scope: "personal" | "workspace"; def: ComponentDef };
+  | { type: "saveComponent"; scope: "personal" | "workspace"; def: ComponentDef }
+  /** Retire un composant de sa bibliothèque ; l'hôte propose d'annuler. */
+  | { type: "removeComponent"; scope: "personal" | "workspace"; id: string };

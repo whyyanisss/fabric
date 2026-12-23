@@ -12,6 +12,8 @@ export interface Palette {
 
 export const PALETTES: Palette[] = [
   { id: "origine", label: "Origine", paper: "#f6f3ec", pale: "#c9d2f0", light: "#7b8fe0", base: "#4667d2", mid: "#3b55ad", deep: "#333f7a", night: "#2b2f45", accent: "#f7c63c", accent2: "#e2543b", warm: "#ef8a3c", glow: "#fbe86a", dark: "#101012" },
+  { id: "ardoise", label: "Ardoise", paper: "#f3f4f2", pale: "#dde3ea", light: "#a9b6c6", base: "#6b7f99", mid: "#46597a", deep: "#1f3248", night: "#14202e", accent: "#8fa3bb", accent2: "#e8603c", warm: "#b7bec8", glow: "#f1f4f7", dark: "#131a24" },
+  { id: "graphite", label: "Graphite", paper: "#f2f1ee", pale: "#ececec", light: "#bdbdbd", base: "#8a8a8a", mid: "#5f5f5f", deep: "#2b2b2b", night: "#161616", accent: "#a6a6a6", accent2: "#d9482b", warm: "#c6c6c6", glow: "#f5f5f5", dark: "#141414" },
   { id: "foret", label: "Forêt", paper: "#f5f5f3", pale: "#b4d9bb", light: "#74ba82", base: "#2f9e50", mid: "#1d7a70", deep: "#234a80", night: "#131720", accent: "#b9d86a", accent2: "#234a80", warm: "#5fb8a0", glow: "#e6f4c8", dark: "#10251a" },
   { id: "brume", label: "Brume", paper: "#eae7d6", pale: "#d0dfda", light: "#b4ceda", base: "#9cbfe2", mid: "#6f97c4", deep: "#3f6690", night: "#2b3f4a", accent: "#e8c98a", accent2: "#d97c66", warm: "#e0a878", glow: "#f8efd2", dark: "#1c2a33" },
   { id: "encre", label: "Encre", paper: "#fbfbfa", pale: "#d4d4d2", light: "#b4b4b8", base: "#8c8c93", mid: "#6f7a78", deep: "#6b6246", night: "#17171a", accent: "#9a8550", accent2: "#3f8a80", warm: "#b59a5a", glow: "#eeeeec", dark: "#101012" },

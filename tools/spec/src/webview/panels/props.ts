@@ -1,10 +1,9 @@
-import { matchWidth } from "../features/warnings.ts";
 import { textScale } from "../../core/text/styles.ts";
 import { TEXT_SIZE } from "../../core/scene/scene.ts";
 import { HEAD_LABELS } from "../../core/shapes/shapes.ts";
 import { icon } from "../app/icons.ts";
 import { reversedConnector } from "./connPanel.ts";
-import { formatCells, rulesOf } from "../../core/tables/tables.ts";
+import { formatCells, isBooktabs, rulesOf, toBooktabs, toGrid } from "../../core/tables/tables.ts";
 import type { TimingEdit } from "../canvas/interact.ts";
 import { timingSection } from "./timingPanel.ts";
 import { asmPipeSection } from "./asmPipePanel.ts";
@@ -25,7 +24,7 @@ import { selectedMachine, stateChange, stateSections } from "./fsmPanel.ts";
 import { tableSections, type CellRange } from "./tablePanel.ts";
 import { codeSection, richChange } from "./richObjects.ts";
 import { captionSection, tocSection } from "./docPanel.ts";
-import { setCells, setColWidth, type Align, type TableProps } from "../../core/tables/tables.ts";
+import { gridSpan, setCells, setColWidth, type Align, type TableProps } from "../../core/tables/tables.ts";
 import { connectorProps } from "../../core/connectors/connectors.ts";
 import { KIND_LABEL, STROKE_WIDTHS, isLinear, labelFrame, shapeProps, shapeStyle, type Head, type ShapeKind } from "../../core/shapes/shapes.ts";
 
@@ -224,12 +223,13 @@ export class PropsPanel {
     installPortList(root, ctx);
     installObjectPanel(root, ctx, fn => { this.typing = true; try { fn(); } finally { this.typing = false; } }, () => this.render(true));
     root.addEventListener("click", e => {
-      const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-p],button[data-s],button[data-pa],button[data-bv],button[data-cr],button[data-cx],button[data-tal],button[data-to],button[data-cu],button[data-cdis],button[data-capref],button[data-vsync],button[data-vunlink],button[data-tp],button[data-trule],button[data-ccor],button[data-fixw],button[data-sla],button[data-mfa],[data-fsmsel]");
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-p],button[data-s],button[data-pa],button[data-bv],button[data-cr],button[data-cx],button[data-tal],button[data-to],button[data-cu],button[data-cdis],button[data-capref],button[data-vsync],button[data-vunlink],button[data-tp],button[data-trule],button[data-tlook],button[data-ccor],button[data-sla],button[data-mfa],[data-fsmsel]");
       if (!b || b.disabled) return;
       if (b.dataset.to) { ctx.tableOp(b.dataset.to); this.sig = ""; return; }
       if (b.dataset.cu) { ctx.componentUpdate(b.dataset.cu); this.sig = ""; return; }
       if (b.hasAttribute("data-cdis")) { ctx.componentDissociate(); this.sig = ""; return; }
       if (b.hasAttribute("data-capref")) { ctx.copyRef(); return; }
+      if (b.dataset.tlook) { ctx.tableEdit(b.dataset.tlook === "grid" ? toGrid : toBooktabs); this.sig = ""; return; }
       if (b.dataset.trule) {
         // Bordures : un interrupteur par famille de traits (le réglage remplace l'ancien choix « Toutes / Aucune… »).
         const k = b.dataset.trule as "outer" | "h" | "v";
@@ -249,7 +249,7 @@ export class PropsPanel {
       if (b.hasAttribute("data-vunlink")) { ctx.verilogUnlink(); this.sig = ""; return; }
       if (b.dataset.tal) {
         const al = b.dataset.tal as Align;
-        ctx.tableEdit((p, c) => (c ? setCells(p, c.r1, c.c1, c.r2, c.c2, { align: al === "left" ? null : al }) : p));
+        ctx.tableEdit((p, c) => (c ? setCells(p, c.r1, c.c1, c.r2, c.c2, { align: al === "left" && !isBooktabs(p) ? null : al }) : p));
         this.sig = "";
         return;
       }
@@ -259,7 +259,6 @@ export class PropsPanel {
         this.sig = "";
         return;
       }
-      if (b.dataset.fixw) { const id = ctx.selection()[0]?.id; if (id) matchWidth(id, b.dataset.fixw as "from" | "to"); this.sig = ""; return; }
       if (b.dataset.cr || b.dataset.cx || b.dataset.ccor !== undefined) {
         const patch = connectorAction(b);
         if (patch) { ctx.setProps(patch); this.sig = ""; }
@@ -350,7 +349,6 @@ export class PropsPanel {
             <button data-a="insertMenu"${dd}>${icon("insert")}<span>Insérer…</span></button>
             <button data-a="help" title="Aide-mémoire des gestes et raccourcis">${icon("help")}<span>Aide</span><kbd>?</kbd></button>
           </div>
-          <p class="pp-desc">Clic droit sur un objet : toutes ses actions. Double-clic : éditer son texte.</p>
         </section>` : "";
       this.root.innerHTML = `<div class="ph-title"><span>Document</span></div>
         ${start}
@@ -360,8 +358,7 @@ export class PropsPanel {
         </section>
         <section><h5>Champs <span>{{nom}}</span></h5>
           ${Object.entries(d.meta.fields ?? {}).map(([k, v]) => `<div class="pp-mf" data-mfk="${esc(k)}"><input data-mf="name" value="${esc(k)}" aria-label="Nom" spellcheck="false"${dd}><input data-mf="value" value="${esc(v)}" placeholder="valeur" aria-label="Valeur"${dd}><button data-mfa="del" class="danger" title="Supprimer le champ"${dd}>✕</button></div>`).join("")}
-          <button data-mfa="add" class="pp-add"${dd}>+ Ajouter un champ</button>
-          <p class="pp-desc">Pour en poser un sur la page : Insérer ▸ Champ.</p>
+          <button data-mfa="add" class="pp-add" title="Pour en poser un sur la page : Insérer ▸ Champ"${dd}>+ Ajouter un champ</button>
         </section>
         <section><h5>Polices</h5>
           <div class="pp-font"><span>Texte</span><b style="font-family:'${esc(f?.sans ?? "SPEC Sans")}','SPEC Sans'">${esc(f?.sans ?? "Google Sans")}</b></div>
@@ -603,7 +600,7 @@ export class PropsPanel {
       const v = k === "zebra" || k === "split" ? (t.checked || undefined) : k === "headerRows" ? Math.max(0, Math.round(t.valueAsNumber) || 0) : t.value;
       this.ctx.tableEdit(p => {
         const q = { ...p, [k]: v } as TableProps;
-        if (k === "headerRows") q.headerRows = Math.min(q.headerRows, p.cells.length);
+        if (k === "headerRows") { const [top, end] = gridSpan(p); q.headerRows = Math.min(top + q.headerRows, end); }
         if (v === undefined) delete (q as unknown as Record<string, unknown>)[k];
         return q;
       });

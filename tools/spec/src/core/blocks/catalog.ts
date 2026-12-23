@@ -2,7 +2,7 @@ import type { SpecDocument, SpecObject } from "../model/types.ts";
 import { newId } from "../model/ids.ts";
 import type { FontSet } from "../text/fonts.ts";
 import { analogPins, type AnalogKind } from "./analog.ts";
-import { PITCH, blockNaturalSize as blockMinSize, blockProps, type BlockForm, type BlockProps, type GateKind, type Category, type Port, type PortDir, type Side } from "./blocks.ts";
+import { PITCH, REG_H, blockNaturalSize as blockMinSize, blockProps, type BlockForm, type BlockProps, type GateKind, type Category, type Port, type PortDir, type Side } from "./blocks.ts";
 
 /**
  * Catalogue intégré des blocs.
@@ -29,8 +29,11 @@ export interface BlockPreset {
   props: Omit<BlockProps, "ports" | "variant"> & { ports: Omit<Port, "id">[] };
 }
 
-const P = (name: string, dir: PortDir, side: Side, width = 1, clock = false): Omit<Port, "id"> =>
-  ({ name, dir, width, side, ...(clock ? { clock: true } : {}) });
+const P = (name: string, dir: PortDir, side: Side, width = 1, clock = false, t?: number): Omit<Port, "id"> =>
+  ({ name, dir, width, side, ...(clock ? { clock: true } : {}), ...(t === undefined ? {} : { t }) });
+
+/** Registre de 10 × 15 mm : D et Q à 5 mm du haut, sur la grille et en face des ports d'un bloc de 10 mm posé à la même hauteur. */
+const REG_PORT = 5 / REG_H;
 
 /** `symbol` : ce qu'est le bloc, en grand (« ALU ») ; `title` : le nom en bas (« 32 bits »), à remplacer par celui de l'instance. */
 const fn = (id: string, label: string, keywords: string, category: Category, symbol: string, title: string, ports: Omit<Port, "id">[], form: BlockForm = "rect"): BlockPreset =>
@@ -67,7 +70,7 @@ export const BLOCK_PRESETS: BlockPreset[] = [
   op("input", "Entrée", "entrée input port din in e/s", "io", "din", "", [P("y", "out", "right", 8)], { form: "input" }),
   op("output", "Sortie", "sortie output port dout out e/s", "io", "dout", "", [P("a", "in", "left", 8)], { form: "output", color: "#DB2777" }),
   op("const", "Constante", "constante constant valeur literal", "constant", "", "", [P("y", "out", "right", 8)], { form: "const" }),
-  op("reg", "Registre", "registre register bascule flip-flop dff pipeline détaillé clk en", "sequential", "r", "", [P("d", "in", "left", 8), P("q", "out", "right", 8)], { form: "reg" }),
+  op("reg", "Registre", "registre register bascule flip-flop dff pipeline détaillé clk en", "sequential", "r", "", [P("d", "in", "left", 8, false, REG_PORT), P("q", "out", "right", 8, false, REG_PORT)], { form: "reg" }),
   op("add", "Additionneur / soustracteur", "additionneur soustracteur adder subtract somme moins plus + -", "arithmetic", "a", "+", ab(8), { color: "#EA580C" }),
   op("sum", "Additionneur / mélangeur", "additionneur sommateur mélangeur mixer rond jonction somme comparateur écart retour multiplieur rf lo if croix + − signes analogique", "analog", "Σ", "", [P("+", "in", "left"), P("−", "in", "bottom"), P("y", "out", "right")], { form: "sum", group: "analog" }),
   op("mul", "Multiplieur", "multiplieur multiplier produit fois ×", "arithmetic", "ml", "×", ab(8, 16), { color: "#2563EB" }),

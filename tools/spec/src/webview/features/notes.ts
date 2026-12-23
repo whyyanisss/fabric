@@ -1,14 +1,13 @@
 import type { SpecObject } from "../../core/model/types.ts";
 import { newId } from "../../core/model/ids.ts";
-import { contentPages } from "../../core/docs/docfields.ts";
-import { documentMarkdown, fromMarkdown, revisionSheet, searchDocument } from "../../core/docs/notes.ts";
+import { documentMarkdown, fromMarkdown, revisionSheet } from "../../core/docs/notes.ts";
 import { INLINE_MATH_PT, type RtDoc } from "../../core/text/richtext.ts";
 import { layoutTextObject } from "../../core/scene/scene.ts";
 import { insertPage, setupOf } from "../../core/model/pageOps.ts";
-import { $, currentPage, edit, flash, fonts, sel, sync, workspace } from "../app/context.ts";
+import { currentPage, edit, flash, fonts, sel, sync, workspace } from "../app/context.ts";
 import { inlineTypeset } from "../services/mathLoader.ts";
 
-/** Outils de cours : Markdown (copier / coller), fiche de révision, recherche dans le document (Ctrl+F). */
+/** Outils de cours : Markdown (copier / coller), fiche de révision. */
 
 const typeset = (tex: string) => { const t = inlineTypeset(); return t ? t(tex, false, INLINE_MATH_PT) : null; };
 
@@ -52,49 +51,4 @@ export function makeRevisionSheet(): void {
   const sheet = revisionSheet(sync.doc);
   if (!sheet) { flash("Aucun bloc « À retenir », définition, théorème ou propriété à reprendre."); return; }
   if (addFlowText(sheet, null)) flash("Fiche de révision ajoutée en fin de document.");
-}
-
-/* ---------- Recherche ---------- */
-
-let bar: HTMLElement | null = null;
-
-function closeFind(): void { bar?.remove(); bar = null; }
-
-export function openFind(): void {
-  if (bar) { bar.querySelector("input")!.focus(); bar.querySelector("input")!.select(); return; }
-  bar = document.createElement("div");
-  bar.className = "spec-find";
-  bar.innerHTML = `<div class="sf-row"><input type="search" placeholder="Rechercher dans le document" spellcheck="false" aria-label="Rechercher"><span class="sf-n"></span><button data-x title="Fermer (Échap)">×</button></div><div class="sf-list" role="listbox"></div>`;
-  document.body.append(bar);
-  const input = bar.querySelector("input")!, list = bar.querySelector<HTMLElement>(".sf-list")!, n = bar.querySelector<HTMLElement>(".sf-n")!;
-  const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
-  let hits: ReturnType<typeof searchDocument> = [];
-  const go = (i: number) => {
-    const h = hits[i], doc = sync.doc;
-    if (!h || !doc) return;
-    const page = contentPages(doc)[h.page];
-    if (page) workspace.scrollToPage(page.id);
-    sel.select([h.obj]);
-  };
-  const run = () => {
-    if (!sync.doc || !fonts) return;
-    hits = searchDocument(sync.doc, input.value, fonts);
-    n.textContent = input.value.trim() ? `${hits.length}${hits.length >= 200 ? "+" : ""}` : "";
-    list.innerHTML = hits.map((h, i) => `<button data-i="${i}"><i>p. ${h.page + 1}</i><span>${esc(h.text)}</span></button>`).join("");
-  };
-  input.addEventListener("input", run);
-  input.addEventListener("keydown", e => {
-    if (e.key === "Escape") { closeFind(); e.preventDefault(); }
-    else if (e.key === "Enter" && hits.length) { go(0); e.preventDefault(); }
-  });
-  list.addEventListener("click", e => { const b = (e.target as HTMLElement).closest<HTMLElement>("[data-i]"); if (b) go(Number(b.dataset.i)); });
-  bar.querySelector("[data-x]")!.addEventListener("click", closeFind);
-  input.focus();
-}
-
-export function install(): void {
-  addEventListener("keydown", e => {
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && sync.doc) { e.preventDefault(); openFind(); }
-  });
-  void $;
 }

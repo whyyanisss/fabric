@@ -40,6 +40,8 @@ export function defaultLabel(key: string): string {
   return key.startsWith("shape:") ? "formes de ce type" : L[key] ?? key;
 }
 
+const titles = (o: SpecObject): number => (o.props as { titleRows?: number }).titleRows ?? 0;
+
 /** Aspect d'un objet, à enregistrer comme style par défaut de son genre. */
 export function captureDefault(o: SpecObject): DefaultStyle | null {
   const key = defaultKey(o);
@@ -47,6 +49,7 @@ export function captureDefault(o: SpecObject): DefaultStyle | null {
   const keep = key.startsWith("shape:") ? ["heads"] : KEEP[key] ?? [];
   const props: Record<string, unknown> = {};
   for (const k of keep) if (o.props[k] !== undefined) props[k] = structuredClone(o.props[k]);
+  if (o.type === "table" && typeof props.headerRows === "number") props.headerRows -= titles(o); // le titre est du contenu
   return { style: structuredClone(o.style ?? {}), props };
 }
 
@@ -68,7 +71,10 @@ export function applyDefault(o: SpecObject, defaults: Defaults): SpecObject {
   o.style = { ...o.style, ...structuredClone(d.style) };
   const props = { ...o.props, ...structuredClone(d.props) };
   // Un tableau plus court que l'en-tête retenu garde au moins une ligne de corps.
-  if (o.type === "table" && typeof props.headerRows === "number" && Array.isArray(props.cells)) props.headerRows = Math.min(props.headerRows, Math.max(0, props.cells.length - 1));
+  if (o.type === "table" && typeof props.headerRows === "number" && Array.isArray(props.cells)) {
+    const n = titles(o);
+    props.headerRows = n + Math.min(d.props.headerRows === undefined ? props.headerRows - n : props.headerRows, Math.max(0, props.cells.length - n - ((props.noteRows as number | undefined) ?? 0) - 1));
+  }
   o.props = props;
   return o;
 }

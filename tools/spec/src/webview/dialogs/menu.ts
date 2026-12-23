@@ -15,6 +15,8 @@ export interface MenuItem {
   searchOnly?: boolean;
   danger?: boolean;
   disabled?: boolean;
+  /** Croix à droite de l'entrée (ou Suppr quand elle a le focus). */
+  remove?(): void;
   /** Sous-menu : ouvert au survol ou au clic (run est alors ignoré). */
   items?: (MenuItem | "-")[];
   run(): void;
@@ -48,6 +50,13 @@ function fill(m: HTMLElement, items: (MenuItem | "-")[], sub: boolean): void {
     b.innerHTML = `${it.icon ? `<i class="mi">${it.icon}</i>` : ""}<span></span>${it.items ? `<kbd>▸</kbd>` : it.hint ? `<kbd></kbd>` : ""}`;
     b.querySelector("span")!.textContent = it.label;
     if (it.hint && !it.items) b.querySelector("kbd")!.textContent = it.hint;
+    if (it.remove) {
+      const x = Object.assign(document.createElement("i"), { className: "mx", textContent: "×", title: `Supprimer « ${it.label} » (Suppr)` });
+      const drop = (e: Event) => { e.stopPropagation(); e.preventDefault(); closeMenu(); it.remove!(); };
+      x.addEventListener("click", drop);
+      b.addEventListener("keydown", e => { if (e.key === "Delete") drop(e); });
+      b.append(x);
+    }
     if (it.items) {
       const show = () => {
         if (child?.dataset.of === it.label) return;
@@ -58,7 +67,7 @@ function fill(m: HTMLElement, items: (MenuItem | "-")[], sub: boolean): void {
         c.setAttribute("role", "menu");
         fill(c, it.items!, true);
         document.body.append(c);
-        const r = b.getBoundingClientRect(), cr = c.getBoundingClientRect();
+        const r = b.getBoundingClientRect(), cr = { width: c.offsetWidth, height: c.offsetHeight }; // sans l'échelle de l'animation d'ouverture
         const left = r.right + cr.width + 4 <= innerWidth ? r.right - 2 : r.left - cr.width + 2;
         c.style.left = `${Math.max(4, left)}px`;
         c.style.top = `${Math.max(4, Math.min(r.top - 4, innerHeight - cr.height - 4))}px`;
@@ -119,7 +128,7 @@ export function showMenu(x: number, y: number, items: (MenuItem | "-")[], opts: 
     e.preventDefault();
   });
   document.body.append(m);
-  const r = m.getBoundingClientRect();
+  const r = { width: m.offsetWidth, height: m.offsetHeight }; // sans l'échelle de l'animation d'ouverture
   m.style.left = `${Math.max(4, Math.min(x, innerWidth - r.width - 4))}px`;
   m.style.top = `${Math.max(4, Math.min(y, innerHeight - (opts.typedOnly ? innerHeight * 0.4 : r.height) - 4))}px`;
   if (opts.typedOnly) m.style.maxHeight = "40vh";

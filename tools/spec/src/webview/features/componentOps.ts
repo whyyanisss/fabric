@@ -1,7 +1,7 @@
 import { copyObjects, deleteObjects, pasteObjects, type SpecObject } from "../../core/model/index.ts";
 import {
-  componentFromSelection, componentKeyOf, idOfKey, instantiate, keyOf, newerVersions, pruneComponents, reresolve, upgradeInstances,
-  type ComponentDef, type Values
+  componentFromSelection, componentKeyOf, forgetComponent, idOfKey, instantiate, keyOf, newerVersions, pruneComponents, reresolve, upgradeInstances,
+  type ComponentDef, type Scope, type Values
 } from "../../core/library/library.ts";
 import { findDef, getLibraries, latestVersion, newComponentId, type CreateChoice } from "../panels/components.ts";
 import { boundsOf } from "../../core/model/objectOps.ts";
@@ -36,6 +36,17 @@ export function createComponent(choice: CreateChoice): void {
   sel.select([inst]);
   if (def && choice.scope !== "document") vscode.postMessage({ type: "saveComponent", scope: choice.scope, def });
   flash(`Composant « ${choice.name} » v${version} créé.`);
+}
+
+/** Croix du catalogue : le composant quitte sa bibliothèque ; ce qui est déjà posé dans les documents ne change pas. */
+export function removeComponent(def: ComponentDef, scope: Scope): void {
+  if (!sync.doc || scope === "builtin") return;
+  if (sel.tool.startsWith("comp:") && idOfKey(sel.tool.slice(5)) === def.id) sel.setTool("select");
+  const free = forgetComponent(structuredClone(sync.doc), def.id);
+  if (scope === "document" && !free) { flash(`« ${def.name} » est encore utilisé dans ce document : supprimer d'abord ses exemplaires.`); return; }
+  if (Object.keys(sync.doc.components).some(k => idOfKey(k) === def.id)) edit(d => { forgetComponent(d, def.id); });
+  if (scope !== "document") vscode.postMessage({ type: "removeComponent", scope, id: def.id });
+  else flash(`Composant « ${def.name} » supprimé (Ctrl+Z pour annuler).`);
 }
 
 /** Paramètre d'une instance modifié : le composant est résolu à nouveau (position et fils gardés). */

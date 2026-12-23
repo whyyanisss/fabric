@@ -3,7 +3,7 @@ import { fallbackFont, pickFont, type Family, type FontKey, type FontSet } from 
 import { INLINE_MATH_PT, type Align, type RtBlock, type RtDoc, type RtInline, type RtListItem, type RtMark, type RtMathRender } from "./richtext.ts";
 import { normalizePath } from "../geometry/paths.ts";
 import type { ScenePath } from "../shapes/shapes.ts";
-import { BLOCK_STYLES, CALLOUT_BOX, LINK_COLOR, RULE, TASK, CALLOUT_STYLE, CODE_BLOCK, DECO, HIGHLIGHT_COLOR, INLINE_CODE_COLOR, LIST, SCRIPT, PT_MM, TAB, TAB_STOP, baselineOffsetMm, lineHeightMm, snapMm, type BlockStyle } from "./styles.ts";
+import { BLOCK_STYLES, CALLOUT_BOX, LINK_COLOR, RULE, TASK, CALLOUT_STYLE, CODE_BLOCK, DECO, HIGHLIGHT_COLOR, INLINE_CODE_COLOR, LIST, SCRIPT, PT_MM, TAB, TAB_STOP, baselineOffsetMm, lineHeightMm, lookStyle, sizedStyle, snapMm, type BlockStyle } from "./styles.ts";
 
 /**
  * Moteur de mise en page du texte riche. PUR et DÉTERMINISTE : mêmes polices + même document + même largeur
@@ -86,9 +86,12 @@ interface Style {
   shift: number;
   /** Formule en ligne : tracé composé et échelle (corps du bloc / corps de composition). */
   math?: { r: RtMathRender; k: number };
+  /** Mots d'un autre corps (aspect d'un titre, taille choisie) : leur ligne prend la hauteur qu'il leur faut. */
+  title?: BlockStyle;
   underline?: boolean;
   strike?: boolean;
-  highlight?: boolean;
+  /** Couleur du surlignage. */
+  highlight?: string;
 }
 
 interface Piece {
@@ -150,7 +153,11 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
 
   /* ----- En ligne : nœuds → morceaux stylés → jetons (mots, espaces, sauts) ----- */
 
-  const inlineStyle = (base: BlockStyle, marks: RtMark[] = [], inCode = false, math?: RtMathRender): Style => {
+  const inlineStyle = (block: BlockStyle, marks: RtMark[] = [], inCode = false, math?: RtMathRender): Style => {
+    const level = inCode ? undefined : marks.find(m => m.type === "title")?.attrs?.level;
+    const pt = inCode ? undefined : marks.find(m => m.type === "size")?.attrs?.size;
+    const title = pt ? sizedStyle(block, pt) : level === undefined ? undefined : lookStyle(level);
+    const base: BlockStyle = title ? { ...title, color: block.color } : block;
     const has = (t: string) => marks.some(m => m.type === t);
     const code = has("code");
     const family = inCode || code ? "mono" : base.family === "sans" && opts.family ? opts.family : base.family;
@@ -160,8 +167,9 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
     const size = base.size * PT_MM;
     return {
       font: pickFont(family, weight, has("em")), size: script ? size * SCRIPT.scale : size, color, shift: script * size,
+      ...(title ? { title } : {}),
       ...(math ? { math: { r: math, k: base.size / INLINE_MATH_PT } } : {}),
-      ...(has("underline") || has("link") ? { underline: true } : {}), ...(has("strike") ? { strike: true } : {}), ...(has("highlight") ? { highlight: true } : {})
+      ...(has("underline") || has("link") ? { underline: true } : {}), ...(has("strike") ? { strike: true } : {}), ...(has("highlight") ? { highlight: marks.find(m => m.type === "highlight")?.attrs?.color ?? HIGHLIGHT_COLOR } : {})
     };
   };
 
@@ -300,7 +308,7 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
   /** Surlignage, souligné et barré d'un morceau : de fines barres dans `rects` (le surlignage est dessiné sous le texte). */
   const decorate = (p: Piece, x: number, baseline: number): void => {
     const st = p.style, base = st.size / (st.shift ? SCRIPT.scale : 1), t = Math.max(0.12, base * DECO.thickness);
-    if (st.highlight) out.rects.unshift({ x, y: baseline + base * DECO.hlTop, w: p.width, h: base * (DECO.hlBottom - DECO.hlTop), fill: HIGHLIGHT_COLOR });
+    if (st.highlight) out.rects.unshift({ x, y: baseline + base * DECO.hlTop, w: p.width, h: base * (DECO.hlBottom - DECO.hlTop), fill: st.highlight });
     if (st.underline) out.rects.push({ x, y: baseline + base * DECO.underlineAt, w: p.width, h: t, fill: st.color });
     if (st.strike) out.rects.push({ x, y: baseline + base * DECO.strikeAt, w: p.width, h: t, fill: st.color });
   };
@@ -314,7 +322,19 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
     const lh = snapMm(lineHeightMm(base));
     const baseOff = baselineOffsetMm(base.size, lineHeightMm(base), asc, desc);
     const lines = breakLines(tokenize(nodes, base, inCode), W);
+    let lineTop = top;
     lines.forEach((ln, li) => {
+      // Comme une ligne CSS : assez haute, au-dessus et au-dessous de la ligne de base, pour chacun de ses morceaux.
+      let up = baseOff, down = lh - baseOff;
+      for (const it of ln.items) for (const p of it.pieces) {
+        const t = p.style.title;
+        if (!t || p.style.shift) continue;
+        const th = snapMm(lineHeightMm(t)), off = baselineOffsetMm(t.size, lineHeightMm(t), asc, desc);
+        up = Math.max(up, off);
+        down = Math.max(down, th - off);
+      }
+      const y0 = lineTop, height = up + down;
+      lineTop += height;
       // Espaces suspendus en fin de ligne : ni dessinés, ni comptés.
       let end = ln.items.length;
       while (end > 0 && ln.items[end - 1]!.kind === "space") end--;
@@ -327,7 +347,7 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
         : 0;
       const extraPerSpace = spaces > 0 ? free / spaces : 0;
       let x = x0 + (align === "center" ? free / 2 : align === "right" ? free : 0);
-      const y = top + li * lh + baseOff;
+      const y = y0 + up;
       let frag: TextFragment | null = null;
       let seenWord = false;
       for (const it of items) {
@@ -363,11 +383,11 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
         }
       }
       out.lines.push({
-        top: top + li * lh, height: lh, baseline: y, text: items.map(i => i.pieces.map(p => p.text).join("")).join(""),
+        top: y0, height, baseline: y, text: items.map(i => i.pieces.map(p => p.text).join("")).join(""),
         block: curBlock, ...(base === BLOCK_STYLES.h1 || base === BLOCK_STYLES.h2 || base === BLOCK_STYLES.h3 || base === BLOCK_STYLES.h4 ? { head: true } : {})
       });
     });
-    return lines.length * lh;
+    return lineTop - top;
   };
 
   /* ----- Blocs et conteneurs ----- */

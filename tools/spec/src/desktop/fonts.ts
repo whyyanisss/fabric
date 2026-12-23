@@ -1,6 +1,9 @@
 import { ALL_FAMILIES, DEFAULT_FAMILIES, FONT_FACES, FONT_KEYS, chooseFaces, docFamilies, familiesKey, type FontKey, type FontPayload } from "../core/text/fonts.ts";
 import type { SpecDocument } from "../core/model/types.ts";
-import { fonts as nativeFonts, fs, path, toBase64, type FaceFile } from "../../../../sdk/index.ts";
+// Modules précis, pas sdk/index.ts : ce fichier sert aussi à l'aperçu (thumbnail.ts), chargé dans les autres outils.
+import { fonts as nativeFonts, fs, toBase64, type FaceFile } from "../../../../sdk/native.ts";
+import * as path from "../../../../sdk/path.ts";
+import { appRoot } from "../../../../sdk/root.ts";
 
 /**
  * Polices côté application de bureau (remplace export/fontFiles.ts et export/fontScan.ts, qui lisent le disque
@@ -19,7 +22,7 @@ export function plexBytes(): Promise<Record<FontKey, Uint8Array>> {
     const files = new Map<string, Promise<Uint8Array>>();
     const get = (f: string) => {
       let p = files.get(f);
-      if (!p) { p = fetch(`fonts/${f}`).then(r => { if (!r.ok) throw new Error(`police ${f} introuvable`); return r.arrayBuffer(); }).then(b => new Uint8Array(b)); files.set(f, p); }
+      if (!p) { p = fetch(new URL(`tools/spec/fonts/${f}`, appRoot())).then(r => { if (!r.ok) throw new Error(`police ${f} introuvable`); return r.arrayBuffer(); }).then(b => new Uint8Array(b)); files.set(f, p); }
       return p;
     };
     const out = {} as Record<FontKey, Uint8Array>;

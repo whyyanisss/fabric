@@ -10,6 +10,7 @@ import { checkFonts } from "../features/docFonts.ts";
 import { checkAssets } from "../features/images.ts";
 import { closeEditor } from "../features/text.ts";
 import { checkSources, staleBlocks } from "../features/verilog.ts";
+import { paged, rendered } from "./hooks.ts";
 import { fitOnce, zoom } from "../features/zoom.ts";
 
 /** Bandeaux et barre d'outils : rendu global, chrome de la page courante, boutons d'outils, bandeau de mise à jour. */
@@ -71,6 +72,7 @@ export function render(): void {
   renderSyncLabel();
   $("#zl").textContent = `${Math.round(zoom * 100)} %`;
   fitOnce();
+  for (const f of rendered) f();
 }
 
 /** État sur le disque annoncé par l'hôte ; null : il ne l'annonce pas (VS Code). */
@@ -101,6 +103,7 @@ export function updatePageChrome(): void {
   num.placeholder = cur.kind === "master" ? "modèle" : "";
   num.max = String(content.length);
   $("#pgcount").textContent = String(content.length);
+  for (const f of paged) f();
   const g = doc.settings.grid;
   $("#gridbtn").textContent = `Grille${g.visible ? ` ${String(g.size).replace(".", ",")} mm` : " masquée"}${g.snap ? " · aimant" : ""} ▾`;
 }

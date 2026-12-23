@@ -62,7 +62,7 @@ export class PagePanel {
 
   constructor(root: HTMLElement, ctx: PagePanelContext) {
     this.ctx = ctx;
-    root.innerHTML = `<div class="ph-title"><span>Pages</span><button data-pp="add" title="Ajouter une page à la fin">+</button></div><div class="plist" role="listbox" aria-label="Pages"></div>
+    root.innerHTML = `<div class="ph-title ptabs" role="tablist"><button data-tab="pages" role="tab" aria-selected="true">Pages</button><button data-tab="objs" role="tab" aria-selected="false" title="Objets de la page : choisir, masquer, verrouiller, ordonner">Objets</button><span class="grow"></span><button data-pp="add" title="Ajouter une page à la fin" aria-label="Ajouter une page à la fin">+</button></div><div class="plist" role="listbox" aria-label="Pages"></div>
       <div class="ph-title outline-title"><span>Plan</span></div><nav class="outline" aria-label="Plan du document"></nav>`;
     this.list = root.querySelector(".plist")!;
     this.outline = root.querySelector(".outline")!;
@@ -107,6 +107,7 @@ export class PagePanel {
       e.preventDefault();
       this.menu(card.dataset.page!, e.clientX, e.clientY);
     });
+    this.list.dataset.arrows = "y"; // ↑ ↓ sont prises ici (sdk/arrows.ts)
     this.list.addEventListener("keydown", e => this.key(e));
   }
 
@@ -123,7 +124,7 @@ export class PagePanel {
           const hide = r.hides || r.hideable ? `<button class="ohide${r.hides ? " on" : ""}" data-obj="${r.obj}" data-hide="${r.block}" aria-pressed="${r.hides}" title="${tip}" aria-label="Masquer la section sur la page et à l'export">${icon(r.hides ? "eyeOff" : "eye", 13)}</button>` : "";
           return `<div class="olr${r.hidden ? " off" : ""}">${fold}<button class="ol l${r.level}" data-obj="${r.obj}" title="Page ${r.page}"><span>${esc(r.text)}</span><i>${r.page}</i></button>${hide}</div>`;
         }).join("")
-      : `<p class="ol-empty">Les titres (Titre 1, 2, 3) des zones de texte apparaîtront ici.</p>`;
+      : `<p class="ol-empty">aucun titre</p>`;
   }
 
   render(): void {

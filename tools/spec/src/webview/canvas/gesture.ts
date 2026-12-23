@@ -1,5 +1,5 @@
 import type { Id, SpecDocument, SpecObject } from "../../core/model/types.ts";
-import { type Box, type Guide, type GuideSet, type Handle } from "../../core/geometry/geometry.ts";
+import { type Box, type Gap, type Guide, type GuideSet, type Handle } from "../../core/geometry/geometry.ts";
 import { type Point } from "../../core/shapes/shapes.ts";
 import type { FontSet } from "../../core/text/fonts.ts";
 import type { ObjectCache } from "./objectCache.ts";
@@ -67,7 +67,7 @@ export type Gesture =
   /** Poignée d'une courbe (0 : côté départ, 1 : côté arrivée). */
   | { kind: "ctrl"; pageId: Id; id: Id; which: 0 | 1; ctrl: [[number, number], [number, number]] | null }
   | { kind: "pending"; pageId: Id; x0: number; y0: number; cx0: number; cy0: number; hitId: Id | null; toggle: boolean; alt: boolean; inSel: boolean; shift: boolean }
-  | { kind: "move"; pageId: Id; ids: Id[]; copy: boolean; start: Box; cx0: number; cy0: number; p0: Point; guides: GuideSet; dx: number; dy: number; gx: Guide[]; gy: Guide[]; target: Id | null }
+  | { kind: "move"; pageId: Id; ids: Id[]; copy: boolean; start: Box; cx0: number; cy0: number; p0: Point; guides: GuideSet; dx: number; dy: number; gx: Guide[]; gy: Guide[]; gaps?: Gap[] | undefined; target: Id | null }
   | { kind: "resize"; pageId: Id; id: Id; handle: Handle; start: Box; rot: number; cx0: number; cy0: number; guides: GuideSet; box: Box }
   | { kind: "rotate"; pageId: Id; id: Id; start: number; rot: number }
   | { kind: "endpoint"; pageId: Id; id: Id; which: "p1" | "p2"; fixed: Point; guides: GuideSet; obj: SpecObject }

@@ -24,6 +24,8 @@ import { FONT_FEATURES, FONT_KEYS, fontkitMetrics, type FontKey, type FontSet } 
 export const MM_PT = 72 / 25.4;
 
 export interface PdfOptions {
+  /** Pages à garder (1 = première) ; absent : toutes. La numérotation reste celle du document entier. */
+  pages?: number[];
   /** Date fixe pour un fichier reproductible (tests). */
   date?: Date;
   /** Octets d'une ressource image (null : introuvable, cadre barré). */
@@ -105,13 +107,15 @@ export async function exportPdf(doc: SpecDocument, fontBytes: Record<FontKey, Ui
   };
 
   // Pages du document seulement : les pages modèles sont dessinées sous chaque page qui les utilise.
-  const values = fieldValues(doc);
-  for (const page of contentPages(doc)) {
+  const values = fieldValues(doc), kept = new Map<string, PDFPage>();
+  for (const [i, page] of contentPages(doc).entries()) {
+    if (opts.pages && !opts.pages.includes(i + 1)) continue;
     const p: PDFPage = pdf.addPage([page.size.w * MM_PT, page.size.h * MM_PT]);
+    kept.set(page.id, p);
     for (const item of pageScene(doc, page, metrics, values)) await drawItem(p, page.size.h, item, font, image);
   }
-  addOutline(pdf, doc);
-  addTocLinks(pdf, doc);
+  addOutline(pdf, doc, kept);
+  addTocLinks(pdf, doc, kept);
   return pdf.save();
 }
 
@@ -119,15 +123,17 @@ export async function exportPdf(doc: SpecDocument, fontBytes: Record<FontKey, Ui
  * Liens du sommaire (J12) : chaque ligne d'un sommaire ou d'une liste des figures / tableaux mène, au clic, à la page
  * et à la hauteur de son titre ou de sa légende. Zones de lien invisibles (sans bordure), posées sur les lignes.
  */
-function addTocLinks(pdf: PDFDocument, doc: SpecDocument): void {
-  const ctx = pdf.context, pages = pdf.getPages(), content = contentPages(doc);
-  content.forEach((pg, i) => {
+function addTocLinks(pdf: PDFDocument, doc: SpecDocument, kept: Map<string, PDFPage>): void {
+  const ctx = pdf.context, content = contentPages(doc);
+  for (const pg of content) {
+    const from = kept.get(pg.id);
+    if (!from) continue;
     for (const id of pg.order) {
       const o = doc.objects[id];
       if (!o || o.type !== "toc" || o.hidden || o.rot !== 0) continue;
       const targets = tocTargets(doc, o), H = pg.size.h;
       targets.forEach((t, k) => {
-        const dest = content[t.page - 1], target = pages[t.page - 1];
+        const dest = content[t.page - 1], target = dest && kept.get(dest.id);
         if (!dest || !target) return;
         const line = TOC_LINE * textScale(o), top = o.y + k * line;
         const annot = ctx.obj({
@@ -135,10 +141,10 @@ function addTocLinks(pdf: PDFDocument, doc: SpecDocument): void {
           Rect: [o.x * MM_PT, (H - top - line) * MM_PT, (o.x + o.w) * MM_PT, (H - top) * MM_PT].map(v => Math.round(v * 100) / 100),
           Dest: [target.ref, PDFName.of("XYZ"), PDFNull, PDFNumber.of(Math.round((dest.size.h - Math.max(0, t.y - 4)) * MM_PT)), PDFNull]
         });
-        pages[i]!.node.addAnnot(ctx.register(annot));
+        from.node.addAnnot(ctx.register(annot));
       });
     }
-  });
+  }
 }
 
 /** Titres de niveau 1 et 2 des zones de texte d'une page, de haut en bas : signets du PDF. */
@@ -164,17 +170,17 @@ export function pageHeadings(doc: SpecDocument, page: Page): { title: string; y:
  * Signets (conception §2.9) : un par page (son nom), et dessous les titres de niveau 1 et 2 de la page.
  * Le lecteur PDF ouvre le panneau des signets.
  */
-function addOutline(pdf: PDFDocument, doc: SpecDocument): void {
-  const ctx = pdf.context, pages = pdf.getPages();
+function addOutline(pdf: PDFDocument, doc: SpecDocument, kept: Map<string, PDFPage>): void {
+  const ctx = pdf.context;
   const root = ctx.nextRef();
-  type Node = { ref: PDFRef; title: string; page: number; top: number; kids: Node[] };
-  const nodes: Node[] = contentPages(doc).map((pg, i) => ({
-    ref: ctx.nextRef(), title: pg.name || `Page ${i + 1}`, page: i, top: pg.size.h * MM_PT,
-    kids: pageHeadings(doc, pg).map(h => ({ ref: ctx.nextRef(), title: h.title, page: i, top: (pg.size.h - h.y) * MM_PT, kids: [] }))
-  }));
+  type Node = { ref: PDFRef; title: string; page: PDFPage; top: number; kids: Node[] };
+  const nodes: Node[] = contentPages(doc).map((pg, i) => ({ pg, i, p: kept.get(pg.id) })).flatMap(({ pg, i, p }) => (!p ? [] : [{
+    ref: ctx.nextRef(), title: pg.name || `Page ${i + 1}`, page: p, top: pg.size.h * MM_PT,
+    kids: pageHeadings(doc, pg).map(h => ({ ref: ctx.nextRef(), title: h.title, page: p, top: (pg.size.h - h.y) * MM_PT, kids: [] }))
+  }]));
   const write = (list: Node[], parent: PDFRef) => {
     list.forEach((n, i) => {
-      const dest = ctx.obj([pages[n.page]!.ref, PDFName.of("XYZ"), PDFNull, PDFNumber.of(Math.round(n.top)), PDFNull]);
+      const dest = ctx.obj([n.page.ref, PDFName.of("XYZ"), PDFNull, PDFNumber.of(Math.round(n.top)), PDFNull]);
       const d = ctx.obj({ Title: PDFHexString.fromText(n.title), Parent: parent, Dest: dest });
       if (i > 0) d.set(PDFName.of("Prev"), list[i - 1]!.ref);
       if (i < list.length - 1) d.set(PDFName.of("Next"), list[i + 1]!.ref);

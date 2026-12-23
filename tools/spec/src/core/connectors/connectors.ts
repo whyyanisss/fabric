@@ -369,19 +369,6 @@ function busOf(get: (id: Id) => SpecObject | undefined, c: ConnectorProps): numb
   return 1;
 }
 
-/** Largeurs des deux ports reliés (contrôle de cohérence affiché dans le panneau), si les deux sont des ports. */
-export function portWidths(doc: SpecDocument, o: SpecObject): [number, number] | null {
-  const c = connectorProps(o), w: number[] = [];
-  for (const e of [c.from, c.to]) {
-    if (!("port" in e)) return null;
-    const b = doc.objects[e.obj];
-    const pt = b?.type === "block" ? blockProps(b).ports.find(p => p.id === e.port) : undefined;
-    if (!pt) return null;
-    w.push(pt.width);
-  }
-  return [w[0]!, w[1]!];
-}
-
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4 || 0;
 
 /**

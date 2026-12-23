@@ -3,10 +3,11 @@ import { newId } from "../model/ids.ts";
 import { insertPage, setupOf } from "../model/pageOps.ts";
 import { createImage } from "../images/image.ts";
 import { layoutTextObject } from "../scene/scene.ts";
-import { PT_MM } from "../text/styles.ts";
+import { BLOCK_STYLES, PT_MM } from "../text/styles.ts";
 import { canvas, H, paletteOf, tools, variant, W } from "./paint.ts";
 import { SCHOOL, type CoverInfo, type CoverModel, type Design, type Line } from "./types.ts";
 import { GRADIENT_MODELS } from "./gradients.ts";
+import { TRANCHE } from "./tranche.ts";
 import { VERRE } from "./verre.ts";
 import { pictureCover, type CoverPicture } from "./pictures.ts";
 import type { FontSet } from "../text/fonts.ts";
@@ -137,7 +138,7 @@ const PAINTED_MODELS: CoverModel[] = [
   }
 ];
 
-export const COVER_MODELS: CoverModel[] = [VERRE, ...GRADIENT_MODELS, ...PAINTED_MODELS];
+export const COVER_MODELS: CoverModel[] = [TRANCHE, VERRE, ...GRADIENT_MODELS, ...PAINTED_MODELS];
 
 /** Ajoute à la liste les illustrations de l'utilisateur. */
 export function addPictureCovers(pictures: CoverPicture[]): void {
@@ -172,16 +173,22 @@ export function coverPreview(id: string, info: CoverInfo): string {
       rows = l.text.split(" ").reduce<string[]>((r, w) => (r.length && `${r[r.length - 1]} ${w}`.length <= room ? [...r.slice(0, -1), `${r[r.length - 1]} ${w}`] : [...r, w]), []);
       if (rows.length <= l.rows! || mm <= 5) break;
     }
-    const y = l.bottom ? l.y - (rows.length - 1) * mm * 1.45 : l.y;
+    const lead = leadOf(l), y = l.bottom ? l.y - (rows.length - 1) * mm * lead : l.y;
     const anchor = l.align === "center" ? "middle" : l.align === "right" ? "end" : "start";
-    return `<text font-size="${mm.toFixed(2)}" fill="${l.color ?? INK}" text-anchor="${anchor}"${l.bold ? ' font-weight="700"' : ""} transform="translate(${l.x} ${y})${l.up ? " rotate(-90)" : ""}">${rows.map((r, i) => `<tspan x="0" y="${(i * mm * 1.45).toFixed(2)}">${esc(r)}</tspan>`).join("")}</text>`;
+    return `<text font-size="${mm.toFixed(2)}" fill="${l.color ?? INK}" text-anchor="${anchor}"${l.bold ? ' font-weight="700"' : ""} transform="translate(${l.x} ${y})${l.up ? " rotate(-90)" : ""}">${rows.map((r, i) => `<tspan x="0" y="${(i * mm * lead).toFixed(2)}">${esc(r)}</tspan>`).join("")}</text>`;
   }).join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" font-family="Google Sans, sans-serif">${d.art}${texts}</svg>`;
 }
 
+/** Interligne, en corps : celui du paragraphe, ou du H1 pour un titre serré. */
+const leadOf = (l: Line) => (l.tight ? BLOCK_STYLES.h1 : BLOCK_STYLES.paragraph).lineHeight;
+/** Un titre serré est un paragraphe à l'aspect H1 : sa zone a donc un corps plus petit. */
+const H1_RATIO = BLOCK_STYLES.h1.size / BLOCK_STYLES.paragraph.size;
+
 /** Zone de texte dont la première ligne de base tombe au point demandé. */
 function textObject(page: Id, l: Line, kx: number, ky: number, fonts: FontSet): SpecObject {
   const k = Math.min(kx, ky);
+  const lead = leadOf(l), marks = [...(l.tight ? [{ type: "title" as const, attrs: { level: 1 } }] : []), ...(l.bold ? [{ type: "strong" as const }] : [])];
   let mm = l.mm * k;
   const align = l.align ?? "left";
   const X = l.x * kx, Y = l.y * ky;
@@ -190,20 +197,20 @@ function textObject(page: Id, l: Line, kx: number, ky: number, fonts: FontSet): 
   /* La zone ne déborde jamais de la page. */
   const room = align === "center" ? 2 * Math.min(X, W * kx - X) : align === "right" ? X : W * kx - X;
   const w = l.max ? l.max * (l.up ? ky : kx) : Math.min(room, Math.max(...rows.map(r => r.length)) * mm * .75 + 6);
-  const content = rows.flatMap((text, i) => [...(i ? [{ type: "hard_break" as const }] : []), ...(text ? [{ type: "text" as const, text, ...(l.bold ? { marks: [{ type: "strong" as const }] } : {}) }] : [])]);
+  const content = rows.flatMap((text, i) => [...(i ? [{ type: "hard_break" as const }] : []), ...(text ? [{ type: "text" as const, text, ...(marks.length ? { marks } : {}) }] : [])]);
   const o: SpecObject = {
     id: newId("o"), page, type: "text", x: 0, y: 0, w, h: 0, rot: l.up ? -90 : 0, locked: false, hidden: false, group: null,
     props: { content: { type: "doc", content: [{ type: "paragraph", attrs: { align }, content }] } },
     style: {}
   };
   const measure = () => {
-    o.style = { textSize: Math.round(mm / PT_MM * 10) / 10, textColor: l.color ?? INK };
+    o.style = { textSize: Math.round(mm / PT_MM / (l.tight ? H1_RATIO : 1) * 10) / 10, textColor: l.color ?? INK };
     o.props = { ...o.props, content: structuredClone(o.props.content) };
     o.h = layoutTextObject(o, fonts).height;
   };
   measure();
-  if (l.max) while (o.h > l.rows! * mm * 1.45 + .5 && mm > 5 * k) { mm *= .93; measure(); }
-  const base = 1.07 * mm + (l.bottom ? Math.max(0, Math.round((o.h - mm * 1.45) / (mm * 1.45))) * mm * 1.45 : 0);
+  if (l.max) while (o.h > l.rows! * mm * lead + .5 && mm > 5 * k) { mm *= .93; measure(); }
+  const base = (.345 + lead / 2) * mm + (l.bottom ? Math.max(0, Math.round((o.h - mm * lead) / (mm * lead))) * mm * lead : 0);
   if (l.up) {
     o.x = X + o.h / 2 - base - w / 2;
     o.y = Y - w / 2 - o.h / 2;

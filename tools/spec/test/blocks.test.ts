@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDocument, validateDocument, type SpecDocument, type SpecObject } from "../src/core/model/index.ts";
 import {
-  PITCH, blockMinSize, blockNaturalSize, blockProps, blockScene, fitBlock, ink, mix, portPlaces, validateBlock, type BlockProps, type Port
+  PITCH, blockMinSize, blockNaturalSize, blockTightSize, blockProps, blockScene, fitBlock, ink, mix, portPlaces, validateBlock, type BlockProps, type Port
 } from "../src/core/blocks/blocks.ts";
 import { BLOCK_PRESETS, createBlock, newPort } from "../src/core/blocks/catalog.ts";
 import { objectItem } from "../src/core/scene/scene.ts";
@@ -246,13 +246,24 @@ test("nom sur plusieurs lignes : une ligne de texte par ligne, centré, bloc ass
 });
 
 test("blocs simples : 10 × 10 mm, symbole seul, nom affiché dès 20 mm de haut", () => {
-  for (const id of ["add", "mul", "gate", "eq", "shl", "slice", "concat", "reg", "mux2", "adc", "vco"]) {
+  for (const id of ["add", "mul", "gate", "eq", "shl", "slice", "concat", "mux2", "adc", "vco"]) {
     const o = createBlock(id, "", 0, 0, FONTS);
     assert.deepEqual([o.w, o.h], [10, 10], id);
     for (const f of blockScene(o, FONTS).fragments.filter(f => f.color !== "#475569")) assert.ok(f.x >= 0 && f.x + (FONTS[f.font].advance(f.text) / FONTS[f.font].unitsPerEm) * f.size <= o.w + 1e-6, `${id} : ${f.text}`);
   }
   const o = createBlock("add", "", 0, 0, FONTS), texts = (h: number) => blockScene({ ...o, h }, FONTS).fragments.map(f => f.text);
   assert.ok(!texts(10).includes("a1") && texts(20).includes("a1"));
+});
+
+test("registre : 10 × 15 mm, D et Q à 5 mm du haut, en face d'un bloc de 10 mm ; un ancien registre garde sa taille", () => {
+  const o = createBlock("reg", "", 0, 20, FONTS);
+  assert.deepEqual([o.w, o.h], [10, 15]);
+  assert.deepEqual(portPlaces(o).map(p => [p.x, p.y]), [[0, 5], [10, 5]]);
+  assert.deepEqual(blockNaturalSize(o, FONTS), { w: 10, h: 15 });
+  assert.equal(blockTightSize(o, FONTS).h, 10);
+  const old = { ...o, h: 10 };
+  fitBlock(old, FONTS);
+  assert.equal(old.h, 10);
 });
 
 test("taille du texte : les ports et leurs noms ne changent pas", () => {

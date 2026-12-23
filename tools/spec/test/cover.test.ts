@@ -40,6 +40,26 @@ test("page de garde : un titre très long est réduit pour tenir en deux lignes"
   assert.ok((title.style.textSize as number) < 39 && title.y + title.h < 62, `${title.style.textSize} pt, bas à ${title.y + title.h}`);
 });
 
+test("page de garde « Tranche » : mentions vides absentes, textes sans chevauchement, titre court ou long", () => {
+  const plain = COVER_MODELS.filter(m => m.id === "tranche");
+  assert.equal(plain.length, 1);
+  for (const m of plain) for (const title of ["UART", info.title, "Conception et vérification complète d'une unité de calcul MIPS32 à pipeline"]) {
+    const full = { ...info, title, subtitle: "Architecture, réalisation et mesures sur carte FPGA", kind: "Spécification", supervisor: "Prénom Nom", version: "1.2" };
+    const d = createDocument("T");
+    addCover(d, m.id, full, asset, FONTS);
+    const texts = d.pages[0]!.order.slice(1).map(o => d.objects[o]!);
+    for (const word of ["Spécification", "Encadrant", "1.2"]) assert.ok(JSON.stringify(texts).includes(word), `${m.id} : ${word}`);
+    /* Rectangle de l'encre : hauteur de la zone, largeur utile seulement pour les textes bornés. */
+    texts.forEach((a, i) => texts.slice(i + 1).forEach(b => {
+      const over = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      const beside = a.x + a.w <= b.x + 6 || b.x + b.w <= a.x + 6 || a.y === b.y;
+      assert.ok(over < 1.5 || beside, `${m.id} « ${title} » : ${JSON.stringify([a.props.content, b.props.content])} (${over.toFixed(1)} mm)`);
+    }));
+    const bare = coverPreview(m.id, { ...info, title });
+    assert.doesNotMatch(bare, /Encadrant|Version|undefined|NaN/, m.id);
+  }
+});
+
 test("page de garde : la palette choisie change la peinture, « Du modèle » garde la sienne", () => {
   for (const m of COVER_MODELS) {
     const own = coverArt(m.id, info);

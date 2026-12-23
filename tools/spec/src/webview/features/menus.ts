@@ -9,6 +9,7 @@ import { TABLE_TEMPLATES } from "../../core/tables/tables.ts";
 import { CAPTION_LABEL, TOC_LABEL, type CaptionKind, type TocKind } from "../../core/docs/docfields.ts";
 import { documentMenuItems, insertMenuItems } from "../panels/docPanel.ts";
 import { componentMenuItems } from "../panels/components.ts";
+import { removeComponent } from "./componentOps.ts";
 import { openGrid, openPageSetup } from "../dialogs/pageSetup.ts";
 import { icon } from "../app/icons.ts";
 import { showMenu, type MenuItem } from "../dialogs/menu.ts";
@@ -21,7 +22,11 @@ import { openCoverPicker } from "./cover.ts";
 import { openTables } from "./tables.ts";
 import { addText, editor } from "./text.ts";
 import { anchorMenuItems, anchorSelection, detachSelection, insertTableInText } from "./embed.ts";
-import { makeRevisionSheet, openFind, pasteMarkdown } from "./notes.ts";
+import { makeRevisionSheet, pasteMarkdown } from "./notes.ts";
+import { openFind } from "./find.ts";
+import { openCheck } from "./check.ts";
+import { arrangeDiagram, canArrange } from "./arrange.ts";
+import { IN_VSCODE, present } from "./present.ts";
 import { fit, fitMode, setZoom, zoom } from "./zoom.ts";
 
 /** Menus de la barre d'outils : blocs, formes, Insérer, Document, zoom. */
@@ -40,7 +45,7 @@ function catalogItems(choose: (tool: `block:${string}` | `comp:${string}`, label
     keywords: `${p.keywords} ${CATEGORIES[p.props.category].label}`, checked: sel.tool === `block:${p.id}`,
     run: () => choose(`block:${p.id}`, p.label)
   });
-  const comps = componentMenuItems(sync.doc, sel.tool, (key, def) => choose(`comp:${key}`, def.name));
+  const comps = componentMenuItems(sync.doc, sel.tool, (key, def) => choose(`comp:${key}`, def.name), sync.editable ? removeComponent : undefined);
   return [
     ...BLOCK_PRESETS.filter(p => p.group === "base").map(item), "-",
     ...BLOCK_PRESETS.filter(p => p.group === "function").map(item), "-",
@@ -142,7 +147,7 @@ export function openDocumentMenu(el: HTMLElement = $("#docbtn")): void {
     cover: () => openCoverPicker(),
     newMaster: () => newMaster(currentPage()?.id ?? sync.doc?.pages[0]?.id ?? ""),
     viewJson: () => actions.viewJson!(el),
-    find: openFind, pasteMarkdown: () => void pasteMarkdown(), revision: makeRevisionSheet
+    find: () => openFind(), replace: () => openFind(true), check: openCheck, ...(IN_VSCODE ? {} : { present }), ...(canArrange() ? { arrange: arrangeDiagram } : {}), pasteMarkdown: () => void pasteMarkdown(), revision: makeRevisionSheet
   }));
 }
 

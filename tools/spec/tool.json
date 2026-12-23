@@ -5,6 +5,7 @@
   "description": "Éditeur graphique de documentation technique : pages, blocs, machines à états, connexions, tableaux, chronogrammes, import Verilog, export PDF / SVG / PNG.",
   "color": "#6D28D9",
   "icon": "icon.svg",
+  "thumbnail": true,
   "fileTypes": [
     {
       "suffix": ".spec.json",
