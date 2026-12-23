@@ -23,8 +23,8 @@ export interface TextEdit { from: number; to: number; text: string; start: numbe
 export function tabEdit(value: string, start: number, end: number, width: number, back: boolean): TextEdit {
   const lineStart = value.lastIndexOf("\n", start - 1) + 1;
   const before = value.slice(lineStart, start);
-  if (value.slice(start, end).includes("\n")) {
-    // Plusieurs lignes : toutes avancent ou reculent d'un taquet.
+  if (end > start) {
+    // Une sélection n'est jamais effacée : ses lignes, même une seule, avancent ou reculent d'un taquet.
     const stop = value.indexOf("\n", end - 1);
     const to = stop < 0 ? value.length : stop;
     const text = value.slice(lineStart, to).split("\n").map(l => {
@@ -35,7 +35,7 @@ export function tabEdit(value: string, start: number, end: number, width: number
   }
   if (!back) {
     const text = toNextStop(expandTabs(before, width).length, width), at = start + text.length;
-    return { from: start, to: end, text, start: at, end: at };
+    return { from: start, to: start, text, start: at, end: at };
   }
   // Maj+Tab : revient au taquet précédent en mangeant les espaces à gauche du curseur.
   const blanks = before.length - before.trimEnd().length;
