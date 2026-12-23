@@ -20,7 +20,8 @@ function inlines(c: RtInline[] | undefined): string {
     if (n.type === "hard_break") return "  \n";
     if (n.type === "math") return `$${n.attrs.tex}$`;
     let s = n.text.replace(/\t/g, "\u2003"); // une tabulation en tête ferait un bloc de code
-    const marks = (n.marks ?? []).map(m => m.type).filter(t => MARK_WRAP[t]).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+    // Des mots à l'aspect d'un titre : en gras, Markdown n'a pas de taille de texte.
+    const marks = [...new Set((n.marks ?? []).map(m => (m.type === "title" && m.attrs?.level ? "strong" : m.type)))].filter(t => MARK_WRAP[t]).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
     // Les espaces en bordure sortent de la marque (« ** gras** » ne s'écrit pas).
     const lead = /^\s*/.exec(s)![0], trail = /\s*$/.exec(s.slice(lead.length))![0], core = s.slice(lead.length, s.length - trail.length);
     if (!core) return s;

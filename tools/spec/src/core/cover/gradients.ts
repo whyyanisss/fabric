@@ -1,6 +1,5 @@
-/** Les modèles en dégradés : halos de pixels, mosaïque, faisceaux et barres (le bassin a son fichier). */
+/** Les modèles en dégradés : halos de pixels, mosaïque, faisceaux et barres. */
 
-import { BASSIN } from "./bassin.ts";
 import { canvas, H, mix, tools, variant, W } from "./paint.ts";
 import { texts, type CoverModel } from "./types.ts";
 
@@ -120,6 +119,5 @@ export const GRADIENT_MODELS: CoverModel[] = [
         lines: texts(info, { head: p.night, ink: p.night, title: 74, sub: 87, foot: 272, mm: 13, max: 132 })
       };
     }
-  },
-  BASSIN
+  }
 ];

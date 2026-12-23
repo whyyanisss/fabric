@@ -1,4 +1,5 @@
 import { analyze, generate, serializeCell, type Analysis, type CellFile } from "../core/cell.ts";
+import { simulate, truthTable, type Bit, type State, type TruthTable } from "../core/logic.ts";
 import { place } from "../core/place.ts";
 import { bbox } from "../core/report.ts";
 import { templateSchematic, type Schematic } from "../core/schematic.ts";
@@ -24,6 +25,11 @@ export class Store {
   activeLayer: Layer = "metal1";
   hidden = new Set<Layer>();
   guides = true;
+  /** Simulation logique affichée sur le schéma (onglet « Logique »). */
+  probing = false;
+  /** Valeurs choisies pour les entrées ; une entrée absente vaut 0. */
+  private bits: Record<string, Bit> = {};
+  private logic: { of: Analysis; table: TruthTable | null; state: State | null } | null = null;
   private undoStack: string[] = [];
   private redoStack: string[] = [];
   private listeners = new Set<(docChanged: boolean) => void>();
@@ -38,6 +44,24 @@ export class Store {
   /** Changement d'affichage seul (sélection, couches visibles, onglet…). */
   changed(): void { this.emit(false); }
   get text(): string { return serializeCell(this.cell); }
+
+  /** Table de vérité et état courant ; recalculés seulement si le schéma change. L'état suivant part du précédent. */
+  get simulation(): { table: TruthTable | null; state: State | null } {
+    if (this.logic?.of !== this.analysis) {
+      const c = this.analysis.circuit;
+      this.logic = { of: this.analysis, table: truthTable(c), state: c.transistors.length ? simulate(c, this.inputs) : null };
+    }
+    return this.logic!;
+  }
+  get inputs(): Record<string, Bit> {
+    return Object.fromEntries(this.analysis.circuit.inputs.map(n => [n, this.bits[n] ?? 0]));
+  }
+  setInputs(patch: Record<string, Bit>): void {
+    const before = this.simulation.state;
+    Object.assign(this.bits, patch);
+    if (before) this.logic!.state = simulate(this.analysis.circuit, this.inputs, before);
+    this.changed();
+  }
 
   private commit(next: CellFile): void {
     this.undoStack.push(JSON.stringify(this.cell));

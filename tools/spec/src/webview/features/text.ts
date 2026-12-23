@@ -1,21 +1,24 @@
 import { textScale } from "../../core/text/styles.ts";
 import { deleteObjects, newId, type SpecObject } from "../../core/model/index.ts";
 import { TEXT_SIZE, layoutTextObject, textBoxStyle, textContent } from "../../core/scene/scene.ts";
-import { flowBreakList } from "../../core/text/textobject.ts";
+import { flowBreakList, textLead } from "../../core/text/textobject.ts";
 import { suitePageIndex } from "../../core/docs/docfields.ts";
 import { plainDoc, plainText, type RtDoc } from "../../core/text/index.ts";
 import { labelFrame, shapeProps, shapeStyle } from "../../core/shapes/shapes.ts";
-import { PAD_X, CELL_SCALE, insertRow, layoutTable, setCells, tableProps, tableStyle } from "../../core/tables/tables.ts";
+import { CELL_SCALE, gridSpan, insertRow, layoutTable, setCells, tableProps, tableStyle } from "../../core/tables/tables.ts";
 import { openCodeEditor, type CodeEditor } from "../panels/richObjects.ts";
 import { inlineTypeset, loadMath, mathReady } from "../services/mathLoader.ts";
 import { INLINE_MATH_PT } from "../../core/text/richtext.ts";
 import { CSS_FAMILY } from "../../core/text/fonts.ts";
+import { codeProps, DEFAULT_CODE_SIZE, type CodeProps } from "../../core/code/code.ts";
+import { codesOf, mapCode, rememberCode, type CodePatch } from "../editor/codeBlock.ts";
 import { TextEditor, type MathHooks } from "../editor/textEditor.ts";
 import { insertTableInText } from "./embed.ts";
+import { spaceAt } from "./space.ts";
 import { sendImageFile } from "./images.ts";
 import { PX_PER_MM } from "../canvas/workspace.ts";
 import { render } from "../app/chrome.ts";
-import { currentPage, edit, flash, fonts, sel, sync, vscode, workspace, ws } from "../app/context.ts";
+import { currentPage, edit, flash, fonts, props, sel, sync, vscode, workspace, ws } from "../app/context.ts";
 import { zoom } from "./zoom.ts";
 
 /** Édition de texte : zones de texte, étiquettes, cellules de tableau, code et formules. */
@@ -28,6 +31,8 @@ const mathHooks: MathHooks = {
   load: () => loadMath(m => vscode.postMessage(m)).then(() => undefined)
 };
 export let editingId: string | null = null;
+/** Le texte n'a pas changé depuis la fermeture de l'éditeur. */
+const same = (a: unknown, b: RtDoc): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 
 /* ---------- Texte ---------- */
@@ -53,7 +58,8 @@ export function addText(content: RtDoc = plainDoc(), editNow = true, flow = fals
   if (editNow) openEditor(id, true);
 }
 
-export function openCellEditor(id: string, r: number, c: number, selectAll = false): void {
+/** `typed` : touche frappée sur la case choisie, qui en remplace le contenu. */
+export function openCellEditor(id: string, r: number, c: number, selectAll = false, typed = ""): void {
   closeEditor(true);
   const doc = sync.doc, o = doc?.objects[id];
   if (!doc || !o || o.type !== "table" || !fonts) return;
@@ -68,26 +74,32 @@ export function openCellEditor(id: string, r: number, c: number, selectAll = fal
   document.body.classList.add("editing-text");
   const cell = p.cells[r]![c]!;
   const write = (json: RtDoc) => sync.update(d => { const x = d.objects[id]!; x.props = setCells(tableProps(x), r, c, r, c, { text: json }) as unknown as Record<string, unknown>; }, true);
-  const fill = cell.fill ?? (box.header ? st.headerFill : p.zebra && (r - p.headerRows) % 2 === 1 ? st.zebraFill : "#FFFFFF");
+  const fill = cell.fill ?? (box.header ? st.headerFill : p.zebra && !box.outside && (r - p.headerRows) % 2 === 1 ? st.zebraFill : "#FFFFFF");
   editor = new TextEditor({
-    math: mathHooks, host: wrap, scale: PX_PER_MM * zoom, x: o.x + box.x + PAD_X, y: o.y + box.y,
-    w: (box.w - 2 * PAD_X) / (CELL_SCALE * textScale(o)), textScale: CELL_SCALE * textScale(o), content: cell.text,
-    valign: { frameH: box.h }, align: box.align, color: box.header ? st.headerText : st.textColor, background: fill, selectAll,
+    fonts, onState: () => props.render(), math: mathHooks, host: wrap, scale: PX_PER_MM * zoom, x: o.x + box.x + box.padL, y: o.y + box.y,
+    w: (box.w - box.padL - box.padR) / (CELL_SCALE * textScale(o)), textScale: CELL_SCALE * textScale(o), content: cell.text,
+    valign: { frameH: box.h }, align: box.align, color: box.header ? st.headerText : st.textColor, background: fill, selectAll, cell: box.outside ? "title" : "cell",
     onTab: back => {
       // Cellule suivante dans l'ordre de lecture ; Tab sur la dernière ajoute une ligne (comme un traitement de texte).
       const t = sync.doc?.objects[id];
       if (!t || !fonts) return;
-      const order = layoutTable(t, fonts).cells.map(b => [b.r, b.c] as const);
+      const order = layoutTable(t, fonts).cells.filter(b => b.outside === box.outside).map(b => [b.r, b.c] as const);
       const i = order.findIndex(([a, b]) => a === r && b === c);
       if (!back && i === order.length - 1) {
-        sync.update(d => { const x = d.objects[id]!; x.props = insertRow(tableProps(x), tableProps(x).cells.length) as unknown as Record<string, unknown>; }, true);
-        openCellEditor(id, tableProps(sync.doc!.objects[id]!).cells.length - 1, 0, true);
+        if (box.outside) return;
+        const at = gridSpan(tableProps(t))[1];
+        sync.update(d => { const x = d.objects[id]!; x.props = insertRow(tableProps(x), at) as unknown as Record<string, unknown>; }, true);
+        openCellEditor(id, at, 0, true);
         return;
       }
       const next = order[Math.max(0, Math.min(order.length - 1, i + (back ? -1 : 1)))]!;
       openCellEditor(id, next[0], next[1], true);
     },
     onSave: json => { if (sync.doc?.objects[id]) write(json); },
+    onLate: (json, raw) => {
+      const t = sync.doc?.objects[id];
+      if (t?.type === "table" && same(tableProps(t).cells[r]?.[c]?.text, raw)) write(json);
+    },
     onClose: json => {
       editor = null;
       editingId = null;
@@ -97,13 +109,15 @@ export function openCellEditor(id: string, r: number, c: number, selectAll = fal
       ws.focus({ preventScroll: true });
     }
   });
+  if (typed) editor.typeOver(typed);
+  props.render(); // réglages du code où le curseur vient de se poser
 }
 
 /**
  * `at` : édition d'un texte de cours depuis une de ses pages de suite. La surcouche porte le texte entier, calé pour que
  * la partie de cette page reste où elle est dessinée ; le curseur se place sous le pointeur.
  */
-export function openEditor(id: string, isNew = false, at?: { pageId: string; clientX: number; clientY: number }): HTMLElement | null {
+export function openEditor(id: string, isNew = false, at?: { pageId: string; clientX: number; clientY: number }, closed?: () => void): HTMLElement | null {
   closeEditor(true);
   const doc = sync.doc, o = doc?.objects[id];
   if (!doc || !o || !fonts) return null;
@@ -129,7 +143,7 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
       // Zone de texte : corps, police et couleur propres (J15) ; l'éditeur reproduit la mise en page réduite / agrandie.
       const st = textBoxStyle(o), k = (st.textSize ?? TEXT_SIZE) / TEXT_SIZE;
       const y = atPage ? atPage.margins[0] - (flowBreakList(o)[suitePageIndex(doc, o.id, atPage.id) - 1]?.[0] ?? 0) : o.y;
-      return { x: o.x, y, w: o.w / k, textScale: k, content: textContent(o), color: st.textColor ?? undefined, family: st.font ? CSS_FAMILY[st.font] : undefined };
+      return { x: o.x, y, w: o.w / k, textScale: k, content: textContent(o), color: st.textColor ?? undefined, family: st.font ? CSS_FAMILY[st.font] : undefined, lead: textLead(o), background: "transparent" /* la page (ou la couverture) reste visible dessous */ };
     })();
   const write = (json: RtDoc) => sync.update(d => {
     const t = d.objects[id];
@@ -142,8 +156,13 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
     }
   }, true);
   editor = new TextEditor({
-    math: mathHooks, onTable: () => insertTableInText(), onImage: f => void sendImageFile(f, { pageId: o.page, x: o.x, y: o.y, text: o.id }), host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
+    fonts, onState: () => props.render(), math: mathHooks, onTable: () => insertTableInText(), onImage: f => void sendImageFile(f, { pageId: o.page, x: o.x, y: o.y, text: o.id }), host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
+    onSpace: (dir, clientY) => { const pageId = atPage?.id ?? o.page; spaceAt(pageId, workspace.toPage(pageId, 0, clientY).y, dir); },
     onSave: json => { if (sync.doc?.objects[id]) write(json); },
+    onLate: (json, raw) => {
+      const t = sync.doc?.objects[id];
+      if (t && same(t.type === "shape" ? shapeProps(t).label : textContent(t), raw)) write(json);
+    },
     onClose: json => {
       editor = null;
       editingId = null;
@@ -153,10 +172,20 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
       else if (cur && json) write(json);
       else render();
       ws.focus({ preventScroll: true });
+      closed?.();
     }
   });
   if (at) editor.placeCaretAt(at.clientX, at.clientY);
+  props.render();
   return editor.view.dom as HTMLElement;
+}
+
+/** Couleur ou corps réglé dans le panneau pendant qu'on écrit : vaut pour les mots choisis, s'il y en a. */
+export function formatWords(patch: Record<string, unknown>): boolean {
+  if (!editor) return false;
+  if ("textColor" in patch) return editor.formatWords({ color: patch.textColor as string | null });
+  if ("textSize" in patch) return editor.formatWords({ size: (patch.textSize as number | null) ?? TEXT_SIZE });
+  return false;
 }
 
 export function closeEditor(commit: boolean): void {
@@ -177,14 +206,36 @@ export function editCode(id: string): void {
     () => { codeEditor = null; ws.focus({ preventScroll: true }); });
 }
 
+/** Texte riche d'un objet (zone de texte, étiquette) et grossissement de son corps. */
+const richOf = (o: SpecObject): { doc: RtDoc; k: number } | null =>
+  o.type === "text" ? { doc: textContent(o), k: (textBoxStyle(o).textSize ?? TEXT_SIZE) / TEXT_SIZE }
+    : o.type === "shape" && shapeProps(o).label ? { doc: shapeProps(o).label!, k: textScale(o) } : null;
+
+/** Blocs de code réglés par le panneau : l'objet choisi, le bloc du curseur, ou tous ceux du texte choisi. */
+export function shownCodes(): CodeProps[] {
+  if (editor) { const c = editor.code(); return c ? [c] : []; }
+  const o = sel.ids.length === 1 ? sync.doc?.objects[sel.ids[0]!] : undefined;
+  if (o?.type === "code") return [codeProps(o)];
+  const t = o && richOf(o);
+  return t ? codesOf(t.doc).map(p => ({ ...p, size: Math.round((p.size ?? DEFAULT_CODE_SIZE) * t.k * 10) / 10 })) : [];
+}
+
 /** Code : remis en page ; formule : recomposée (erreur TeX signalée, ancienne formule gardée). */
 export function richEdit(kind: "code" | "math", patch: Record<string, unknown>, step?: string, ids: string[] = sel.ids): void {
   // Formule : MathJax d'abord (chargé à la demande), puis la modification, sur les objets choisis au départ.
   if (kind === "math" && !mathReady()) { void loadMath(m => vscode.postMessage(m)).then(() => richEdit(kind, patch, step, ids)).catch(e => flash(String((e as Error).message))); return; }
+  if (kind === "code" && editor) { editor.setCode(patch as CodePatch); return; }
   const retypeset = mathReady();
   edit(d => {
     for (const id of ids) {
-      const o = d.objects[id];
+      const o = d.objects[id], t = kind === "code" && o ? richOf(o) : null;
+      if (o && t) {
+        rememberCode(patch as CodePatch);
+        const doc = mapCode(t.doc, (_p, n) => ({ ...n, attrs: { ...n.attrs, ...patch, ...(patch.size ? { size: (patch.size as number) / t.k } : {}) } }));
+        o.props = { ...o.props, [o.type === "text" ? "content" : "label"]: doc };
+        if (o.type === "text") o.h = layoutTextObject(o, fonts!).height;
+        continue;
+      }
       if (!o || o.type !== kind) continue;
       o.props = { ...o.props, ...patch };
       if (kind === "math" && retypeset) { retypeset(o); const err = (o.props as { error?: string }).error; if (err && !step) flash(`Formule : ${err}`); }

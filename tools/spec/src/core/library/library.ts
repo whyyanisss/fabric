@@ -283,6 +283,23 @@ export function withComponent(lib: Library | null, name: string, def: ComponentD
   return { ...base, components: [...others, prev && prev.version > def.version ? prev : def].sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
+/** Bibliothèque sans un composant (toutes ses versions), et ce qui en a été retiré. Le reste du fichier est gardé tel quel. */
+export function withoutComponent(lib: Library, id: string): { lib: Library; removed: ComponentDef[] } {
+  const removed = lib.components.filter(c => c?.id === id);
+  return { lib: { ...lib, components: lib.components.filter(c => c?.id !== id) }, removed };
+}
+
+/** Retire du document les copies d'un composant dont plus rien ne se sert ; faux s'il en reste une, encore utilisée. */
+export function forgetComponent(doc: SpecDocument, id: string): boolean {
+  let free = true;
+  for (const key of Object.keys(doc.components).filter(k => idOfKey(k) === id)) {
+    const { [key]: _own, ...others } = doc.components;
+    if (JSON.stringify([doc.objects, others]).includes(JSON.stringify(key))) free = false;
+    else delete doc.components[key];
+  }
+  return free;
+}
+
 /* ---------- Validation ---------- */
 
 export function validateComponent(d: unknown, path: string): string[] {

@@ -97,3 +97,11 @@ test("PDF : le texte extrait suit exactement les lignes du moteur", { skip: pdft
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("plage de pages : seules les pages voulues, avec leurs signets", async () => {
+  const doc = sampleDoc();
+  const pdf = await PDFDocument.load(await exportPdf(doc, FONT_BYTES, { date: DATE, pages: [2] }));
+  assert.equal(pdf.getPageCount(), 1);
+  assert.equal(Math.round(pdf.getPage(0).getWidth() / MM_PT), 420);
+  assert.equal(String(pdf.catalog.lookup(PDFName.of("Outlines"), PDFDict).get(PDFName.of("Count"))), "1");
+});

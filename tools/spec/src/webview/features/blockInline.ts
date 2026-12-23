@@ -1,4 +1,4 @@
-import { blockNaturalSize, blockProps, fitBlock, nameHidden, portHit, portPlaces, type Side } from "../../core/blocks/blocks.ts";
+import { blockTightSize, blockProps, fitBlock, nameHidden, portHit, portPlaces, type Side } from "../../core/blocks/blocks.ts";
 import { newPort } from "../../core/blocks/catalog.ts";
 import type { Id, SpecObject } from "../../core/model/types.ts";
 import { edit, flash, fonts, sel, sync, workspace } from "../app/context.ts";
@@ -51,7 +51,7 @@ export function renameBlockInline(id: Id): void {
   const r = rectOf(o, 0, o.h - 6.5, o.w, 5);
   openInline({ rect: r, value: p.title, placeholder: p.preset === "tf" ? "numérateur, Maj+Entrée, dénominateur" : "nom (Maj+Entrée : nouvelle ligne)", multiline: true, onCommit: v => edit(d => {
     // Un bloc à sa taille confortable le reste : il s'élargit pour un nom (ou une fonction de transfert) plus long.
-    const t = d.objects[id]!, n = blockNaturalSize(t, fonts!), roomy = t.w >= n.w - 1e-6 && t.h >= n.h - 1e-6;
+    const t = d.objects[id]!, n = blockTightSize(t, fonts!), roomy = t.w >= n.w - 1e-6 && t.h >= n.h - 1e-6;
     t.props = { ...t.props, title: v };
     if (roomy) fitBlock(t, fonts!);
   }) });

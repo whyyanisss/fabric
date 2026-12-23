@@ -1,3 +1,4 @@
+import { relinkPlot } from "../plot/fromTable.ts";
 import type { Group, Id, Margins, Orientation, Page, PageSizeName, Size, SpecDocument, SpecObject } from "./types.ts";
 import { newId } from "./ids.ts";
 import { pageSize } from "./pages.ts";
@@ -96,6 +97,7 @@ export function duplicatePage(doc: SpecDocument, pageId: Id): Page {
     const o = doc.objects[oid];
     if (!o) continue;
     const n: SpecObject = { ...structuredClone(o), id: ids.get(oid)!, page: copy.id, group: o.group ? groups.get(o.group)! : null };
+    relinkPlot(n, ids);
     doc.objects[n.id] = n;
     copy.order.push(n.id);
   }

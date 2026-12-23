@@ -48,21 +48,21 @@ const LAYOUT_TOOLS: [LayoutTool, string, string][] = [
 function buildShell(): void {
   $("#app").innerHTML = `
     <header id="top">
-      <span class="logo"><i></i>CMOS</span>
-      <span class="doc" id="doc"></span>
-      <span class="sep"></span>
-      <div class="seg" role="tablist"><button data-mode-btn="schematic" role="tab">Schéma</button><button data-mode-btn="layout" role="tab">Layout</button></div>
-      <span class="sep"></span>
+      <span class="isle name"><span class="logo" role="link" tabindex="0" aria-label="Retour au lanceur"><i></i>CMOS</span><span class="doc" id="doc"></span></span>
+      <div class="isle seg" role="tablist"><button data-mode-btn="schematic" role="tab">Schéma</button><button data-mode-btn="layout" role="tab">Layout</button></div>
+      <div class="isle">
       <div class="group" data-tools="schematic"><button class="tool" data-sch="select" title="Sélection (V)">↖</button><button class="tool" data-sch="wire" title="Fil (W)">Fil</button></div>
       <div class="group" data-tools="layout">${LAYOUT_TOOLS.map(([t, label, title]) => `<button class="tool" data-lay="${t}" title="${title}">${label}</button>`).join("")}</div>
       <span class="sep"></span>
       <button class="icon" data-a="undo" title="Annuler (Ctrl+Z)">↶</button>
       <button class="icon" data-a="redo" title="Rétablir (Ctrl+Y)">↷</button>
+      </div>
       <span class="grow"></span>
+      <div class="isle">
       <button class="icon" data-a="zoom-" title="Zoom arrière">−</button><span id="zoom">100 %</span><button class="icon" data-a="zoom+" title="Zoom avant">+</button>
       <button data-a="fit" title="Cadrer (F)">Ajuster</button>
-      <span class="sep"></span>
-      <div class="menu"><button class="p" data-a="export">Exporter ▾</button>
+      </div>
+      <div class="isle menu"><button class="p" data-a="export">Exporter ▾</button>
         <div class="ctxmenu" hidden>
           <button data-x="cir">Netlist SPICE (.cir)</button>
           <button data-x="spice">Netlist SPICE (.spice)</button>
@@ -183,7 +183,7 @@ async function autoLayout(store: Store, view: LayoutView): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const doc = await openDocument({ tool: "cmos-cells", suffix: SUFFIX, label: "Cellule CMOS", create });
+  const doc = await openDocument({ tool: "cmos-cells", suffix: SUFFIX, label: "Cellule CMOS", create, autosave: true });
   if (!doc) return;
   let cell;
   try { cell = parseCell(doc.text); }

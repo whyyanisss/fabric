@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AUTOSAVE, Autosave, type Clock } from "../src/desktop/autosave.ts";
+import { AUTOSAVE, Autosave, type Clock } from "../autosave.ts";
 
 function clock(): Clock & { go(ms: number): Promise<void> } {
   let t = 0, next = 1;

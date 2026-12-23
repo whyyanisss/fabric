@@ -1,3 +1,4 @@
+import { layoutCode } from "../src/core/code/code.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -181,14 +182,13 @@ test("trait d'union conditionnel invisible et sans largeur", () => {
 });
 
 test("géométrie verticale « Chromium » : lignes de base mesurées dans le navigateur", () => {
-  // Valeurs mesurées dans Chromium (px CSS, voir banc d'essai) : p 15, h1 24, h2 19, h3 16,5, pre 13,5.
+  // Valeurs mesurées dans Chromium (px CSS, voir banc d'essai) : p 15, h1 24, h2 19, h3 16,5.
   const px = (mm: number) => mm * 96 / 25.4;
   const off = (s: keyof typeof BLOCK_STYLES) => px(baselineOffsetMm(BLOCK_STYLES[s].size, lineHeightMm(BLOCK_STYLES[s]), 1.025, 0.275));
   assert.ok(Math.abs(off("paragraph") - 15) < 1e-6);
   assert.ok(Math.abs(off("h1") - 24) < 1e-6);
   assert.ok(Math.abs(off("h2") - 19) < 1e-6);
   assert.ok(Math.abs(off("h3") - 16.5) < 1e-6);
-  assert.ok(Math.abs(off("code") - 13.5) < 1e-6);
   assert.ok(Math.abs(px(snapMm(lineHeightMm(BLOCK_STYLES.paragraph))) - 1299 / 64) < 1e-9, "hauteur de ligne au 1/64 px");
 });
 
@@ -204,4 +204,38 @@ test("le CSS de l'éditeur reprend les styles et désactive crénage et ligature
 test("tabulation : le texte qui suit s'aligne sur un taquet de 10 mm", () => {
   const xs = ["a", "abcd"].map(w => layoutRichText({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: `${w}\tb` }] }] }, 100, FONTS).fragments.find(f => f.text === "b")!.x);
   assert.deepEqual(xs.map(x => +x.toFixed(6)), [10, 10]);
+});
+
+test("aspect de titre sur quelques mots : eux seuls grandissent, leur ligne s'agrandit, les autres non", () => {
+  const T = (text: string, level?: 1 | 2) => ({ type: "text" as const, text, ...(level ? { marks: [{ type: "title" as const, attrs: { level } }] } : {}) });
+  const mk = (...content: ReturnType<typeof T>[]): RtDoc => ({ type: "doc", content: [{ type: "paragraph", content }, { type: "paragraph", content: [T("suite")] }] });
+  const plain = layoutRichText(mk(T("un mot fort ici")), 120, FONTS), l = layoutRichText(mk(T("un "), T("mot fort", 1), T(" ici")), 120, FONTS);
+  assert.deepEqual(validateRichText(mk(T("x", 2))), []);
+  assert.equal(validateRichText({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "x", marks: [{ type: "title", attrs: { level: 9 } }] }] }] }).length, 1);
+  const size = (s: string) => l.fragments.find(f => f.text.includes(s))!.size;
+  assert.ok(size("mot") > size("un") * 1.6);
+  assert.equal(size("un"), size("ici"));
+  assert.equal(l.fragments.find(f => f.text.includes("mot"))!.y, l.fragments[0]!.y, "même ligne de base");
+  assert.ok(l.lines[0]!.height > plain.lines[0]!.height);
+  assert.equal(l.lines[1]!.height, plain.lines[1]!.height);
+  assert.equal(l.lines[0]!.head, undefined, "pas un titre du plan");
+});
+
+test("bloc de code dans un texte : le même que l'objet « code » (couleurs, numéros, coupures, corps)", () => {
+  const source = "module m; // un commentaire assez long pour passer à la ligne suivante du bloc\n\tassign a = 1;\nendmodule";
+  const attrs = { language: "verilog", lineNumbers: true, size: 10 };
+  const inText = layoutRichText({ type: "doc", content: [{ type: "code_block", attrs, content: [txt(source)] }] }, 80, FONTS);
+  const object = layoutCode({ props: { ...attrs, source }, w: 80 }, FONTS);
+  const look = (f: { text: string; font: string; size: number; color: string; x: number }) => [f.text, f.font, f.size, f.color, +f.x.toFixed(6)];
+  assert.deepEqual(inText.fragments.map(look), object.fragments.map(look));
+  assert.equal(inText.lines.length, object.lines);
+  assert.ok(Math.abs(inText.height - object.height) < 0.05);
+});
+
+test("bloc de code : réglages vérifiés à l'ouverture, anciens documents acceptés", () => {
+  const doc = (attrs?: object) => ({ type: "doc", content: [{ type: "code_block", ...(attrs ? { attrs } : {}), content: [txt("x")] }] });
+  assert.deepEqual(validateRichText(doc()), []);
+  assert.deepEqual(validateRichText(doc({ language: "", lineNumbers: null, autoFormat: null, size: null })), []);
+  assert.equal(validateRichText(doc({ size: "gros" })).length, 1);
+  assert.equal(validateRichText(doc({ lineNumbers: 1 })).length, 1);
 });

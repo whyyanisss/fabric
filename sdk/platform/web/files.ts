@@ -236,6 +236,7 @@ type DropItem = DataTransferItem & { getAsFileSystemHandle?(): Promise<FileSyste
 export const webFiles: Platform["files"] = {
   appDir: async () => toPath("app"),
   dataDir: async () => "web:/app/documents",
+  emptyBin: async () => { throw new Error("Bin : application de bureau seulement."); },
   location(p) {
     if (!p.startsWith(PREFIX)) return paths.dirname(p);
     const { id } = parse(p);

@@ -346,10 +346,11 @@ export class TableView {
         this.store.selectRange(to);
         this.focusNum(to);
       } else if (row + delta >= 0 && row + delta < rows) this.focus(row + delta, col);
+      else handled = false; // au bord du tableau, la flèche continue vers les autres commandes (sdk/arrows.ts)
     } else if (e.key === "ArrowLeft" && plain && !e.shiftKey && collapsed && input.selectionStart === 0) {
-      if (col > 0) this.focus(row, col - 1, "end"); else if (row > 0) this.focus(row - 1, 3, "end");
+      if (col > 0) this.focus(row, col - 1, "end"); else handled = false;
     } else if (e.key === "ArrowRight" && plain && !e.shiftKey && collapsed && input.selectionStart === input.value.length) {
-      if (col < 3) this.focus(row, col + 1, "start"); else if (row < rows - 1) this.focus(row + 1, 0, "start");
+      if (col < 3) this.focus(row, col + 1, "start"); else handled = false;
     } else if (e.key === "Delete" && ctrl) {
       this.removeRows();
     } else if ((e.key === "Backspace" || e.key === "Delete") && plain && blank && rows > 1) {
@@ -374,7 +375,8 @@ export class TableView {
       if (e.altKey) this.moveRows(delta);
       else if (e.shiftKey) { this.store.selectRange(to); this.focusNum(to); }
       else { this.store.selectOnly(to); this.focusNum(to); }
-    } else if (ctrl && e.key.toLowerCase() === "a") this.store.selectAll();
+    } else if (e.key === "ArrowRight" && !ctrl && !e.altKey && !e.shiftKey) this.focus(row, 0, "start");
+    else if (ctrl && e.key.toLowerCase() === "a") this.store.selectAll();
     else if (ctrl && !e.altKey && e.key.toLowerCase() === "d") this.duplicateRows();
     else handled = false; // Ctrl+C / X / V : événements copy, cut et paste
     if (handled) e.preventDefault();

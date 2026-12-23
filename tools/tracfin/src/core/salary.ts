@@ -78,7 +78,7 @@ export function pay(all: Day[], month: string, c: Contract): Pay {
   const missing = needed.filter(d => !known.has(d)).sort();
   if (missing.length) {
     const fr = (d: string) => d.split("-").reverse().join("/");
-    warnings.push(`Jours absents des bilans importés, entre le ${fr(missing[0]!)} et le ${fr(missing.at(-1)!)} : le montant est incomplet.`);
+    warnings.push(`Bilan Kelio incomplet entre le ${fr(missing[0]!)} et le ${fr(missing.at(-1)!)}`);
   }
 
   const paid = c.paidBreak / 100;

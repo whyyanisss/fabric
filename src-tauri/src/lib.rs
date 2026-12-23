@@ -31,6 +31,12 @@ fn data_dir() -> String {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).with_file_name("data").to_string_lossy().into_owned()
 }
 
+/// Vide le bin et les versions de ses documents. Aucun chemin ne vient de la page.
+#[tauri::command]
+async fn empty_bin() -> Result<(), String> {
+    files::empty_bin(&PathBuf::from(data_dir()))
+}
+
 /// Ouvre un fichier avec l'application par défaut du système.
 #[tauri::command]
 fn open_path(path: String) -> Result<(), String> {
@@ -51,6 +57,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             startup_files,
             data_dir,
+            empty_bin,
             open_path,
             reveal_path,
             files::read_text,

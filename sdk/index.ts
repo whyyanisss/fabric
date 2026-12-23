@@ -15,8 +15,10 @@ export {
   fs, shell, fonts, files, bus, openDialog, saveDialog, saveSeries,
   watchFiles, toBase64, fromBase64, sha1Hex, type FaceFile
 } from "./native.ts";
-export { listTools, toolForFile, openTool, byLastUse,recentFiles, addRecent, removeRecent, moveRecent, type ToolManifest } from "./tools.ts";
+export { listTools, toolForFile, openTool, byLastUse, recentFiles, addRecent, removeRecent, moveRecent, setPin, isPinned, type ToolManifest } from "./tools.ts";
 export { win, inNewWindow } from "./window.ts";
 export { newPath, toolDir, safeName } from "./data.ts";
 export { openDocument, DocumentSession, type DocumentOptions } from "./document.ts";
+export { Autosave } from "./autosave.ts";
+export { keepVersion, followVersions } from "./versions-store.ts";
 export { platform } from "./platform/index.ts";

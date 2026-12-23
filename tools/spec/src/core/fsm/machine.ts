@@ -131,7 +131,7 @@ const actionsOf = (t: FsmTransition) => t.action.split(/[;,]/).map(s => s.trim()
 /* ---------- Tableaux ---------- */
 
 const para = (s: string, marks?: RtMark[]): RtDoc => (s ? { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: s, ...(marks ? { marks } : {}) }] }] } : { type: "doc", content: [{ type: "paragraph" }] });
-const head = (s: string) => ({ text: para(s, [{ type: "strong" }]) });
+const head = (s: string) => ({ text: para(s) });
 const code = (s: string) => ({ text: para(s, s ? [{ type: "code" }] : undefined) });
 const txt = (s: string) => ({ text: para(s) });
 /** Largeur (mm) d'une colonne de code d'après son texte le plus long. */
@@ -157,7 +157,7 @@ export function transitionTable(m: Machine): TableProps {
   const stateNames = m.states.map(s => stateProps(s).name);
   return {
     cols: [colW(stateNames, 22), colW(m.transitions.map(t => t.cond), 34), colW(stateNames, 24), colW(m.transitions.map(t => t.action), 26)],
-    headerRows: 1, borders: "all", template: "fsm-transitions",
+    headerRows: 1, borders: "booktabs", template: "fsm-transitions",
     cells: [["État", "Condition", "État suivant", "Action"].map(head), ...rows.map(r => r.cells)],
     ...(merges.length ? { merges } : {})
   };
@@ -171,8 +171,8 @@ export function outputTable(m: Machine): TableProps | null {
   const rows = m.states.map(s => [code(stateProps(s).name), ...sigs.map(g => ({ ...code(val(s, g)), align: "center" as const }))]);
   return {
     cols: [colW(m.states.map(s => stateProps(s).name), 22), ...sigs.map(g => colW([g, ...m.states.map(s => val(s, g))], 14))],
-    headerRows: 1, borders: "all", template: "fsm-outputs",
-    cells: [[head("État"), ...sigs.map(g => ({ text: para(g, [{ type: "strong" }, { type: "code" }]), align: "center" as const }))], ...rows]
+    headerRows: 1, borders: "booktabs", template: "fsm-outputs",
+    cells: [[head("État"), ...sigs.map(g => ({ text: para(g, [{ type: "code" }]), align: "center" as const }))], ...rows]
   };
 }
 

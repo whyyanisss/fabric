@@ -12,6 +12,8 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
+import { emptyBin } from "./bin.ts";
+import { phoneCommands } from "./phone.ts";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 
@@ -45,16 +47,6 @@ function code(args) {
   if (!app) { console.log("[code]", ...args); return; }
   const r = spawnSync(join(dir, "Code.exe"), [join(dir, rel), ...args], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, encoding: "utf8", windowsHide: true, timeout: 120_000 });
   if (r.status !== 0) throw new Error(`VS Code : ${r.stderr?.trim() || r.error?.message || r.status}`);
-}
-
-function installExtension(id) {
-  const known = readdirSync(join(root, "extensions"));
-  if (!known.includes(id)) throw new Error(`extension inconnue : ${id}`);
-  const { version } = JSON.parse(readFileSync(join(root, "extensions", id, "package.json"), "utf8"));
-  const vsix = join(root, "extensions", id, "releases", `${id}-${version}.vsix`);
-  if (!existsSync(vsix)) throw new Error(`paquet absent : lance « npm run ext ${id} ».`);
-  code(["--install-extension", vsix, "--force"]);
-  return `${id}-${version}.vsix`;
 }
 
 /* ---------- Boîtes de dialogue de Windows (mode --app) ---------- */
@@ -141,12 +133,14 @@ const commands = {
   open_path: ({ path }) => { if (app) spawn("explorer.exe", [resolve(path)], { detached: true }).unref(); else console.log("[ouvrir]", path); },
   reveal_path: ({ path }) => { if (app) spawn("explorer.exe", ["/select,", resolve(path)], { detached: true }).unref(); else console.log("[montrer]", path); },
   vscode_open: ({ path }) => code([resolve(path)]),
-  vscode_install: ({ id }) => installExtension(id),
   app_data_dir: () => appData,
   // Outil Tracfin : avec `--data=` (essais), la banque a ses propres réglages et ne touche pas aux vrais.
   ...bankCommands(join(process.argv.some(a => a.startsWith("--data=")) ? dataDir : appData, "tracfin-bank.json")),
   data_dir: () => dataDir,
+  empty_bin: () => emptyBin(dataDir),
   http_fetch: jobFetch,
+  // Banc d'essai : la page du téléphone reste sur cette machine (pas de demande du pare-feu).
+  ...phoneCommands(app ? {} : { host: "127.0.0.1" }),
   ...(app ? { dialog } : {})
 };
 
@@ -241,7 +235,7 @@ const server = createServer(async (req, res) => {
       }
       const fn = Object.hasOwn(commands, cmd) ? commands[cmd] : undefined;
       if (!fn) { res.writeHead(404).end(`commande inconnue : ${cmd}`); return; }
-      const out = await fn(body.length ? JSON.parse(body.toString("utf8")) : {});
+      const out = await fn(body.length ? JSON.parse(body.toString("utf8")) : {}, res);
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(out ?? null));
       return;
     }

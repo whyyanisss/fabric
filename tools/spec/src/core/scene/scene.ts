@@ -1,3 +1,4 @@
+import { roundRect } from "../geometry/paths.ts";
 import { scaleScene } from "./scaleScene.ts";
 import { scaleLayout } from "../text/layout.ts";
 import { textScale } from "../text/styles.ts";
@@ -16,8 +17,9 @@ import { stateScene } from "../fsm/fsm.ts";
 import { tableScene } from "../tables/tables.ts";
 import { codeScene } from "../code/code.ts";
 import { mathScene } from "../math/math.ts";
-import { imageProps, type SceneImage } from "../images/image.ts";
-import { bindFields, captionScene, fieldValues, flowObjects, hasFields, masterOf, tocScene, type Values } from "../docs/docfields.ts";
+import { imageProps, wholeImage, type SceneImage } from "../images/image.ts";
+import { erasedPaths } from "../images/pdfPage.ts";
+import { bindFields, bindMaster, captionScene, fieldValues, flowObjects, hasFields, masterOf, tocScene, type Values } from "../docs/docfields.ts";
 
 /**
  * Modèle → liste d'affichage (« scène »).
@@ -51,8 +53,6 @@ export interface SceneItem {
 export { TEXT_SIZE, layoutTextObject, textBoxStyle, textContent, type TextBoxStyle } from "../text/textobject.ts";
 import { TEXT_SIZE, layoutTextObject } from "../text/textobject.ts";
 
-const rectD = (x: number, y: number, w: number, h: number) => `M${x} ${y}L${x + w} ${y}L${x + w} ${y + h}L${x} ${y + h}Z`;
-
 /** Mise en page de l'étiquette d'une forme, dans le repère de la forme (null : pas d'étiquette). */
 export function layoutLabel(o: SpecObject, fonts: FontSet): { fragments: TextFragment[]; paths: ScenePath[]; height: number; frame: NonNullable<ReturnType<typeof labelFrame>> } | null {
   const label = shapeProps(o).label, frame = labelFrame(o);
@@ -63,7 +63,7 @@ export function layoutLabel(o: SpecObject, fonts: FontSet): { fragments: TextFra
   const dy = frame.valign === "middle" ? frame.y + (frame.h - l.height) / 2 : frame.y;
   return {
     fragments: l.fragments.map(f => ({ ...f, x: f.x + frame.x, y: f.y + dy })),
-    paths: [...l.rects.map(r => ({ d: rectD(r.x + frame.x, r.y + dy, r.w, r.h), fill: r.fill, fillOpacity: 1, stroke: r.stroke ?? null, width: r.strokeWidth ?? 0.2, dash: null, cap: "butt" as const, opacity: 1 })), ...mathPaths(l, frame.x, dy)],
+    paths: [...l.rects.map(r => ({ d: roundRect(r.x + frame.x, r.y + dy, r.w, r.h, r.r), fill: r.fill, fillOpacity: 1, stroke: r.stroke ?? null, width: r.strokeWidth ?? 0.2, dash: null, cap: "butt" as const, opacity: 1 })), ...mathPaths(l, frame.x, dy)],
     height: l.height,
     frame
   };
@@ -77,7 +77,7 @@ export function objectItem(o: SpecObject, fonts: FontSet): SceneItem | null {
     return {
       kind: "text", id: o.id, x: o.x, y: o.y, w: o.w, h: l.height, rot: o.rot, linear: false,
       fragments: l.fragments,
-      paths: [...l.rects.map(r => ({ d: rectD(r.x, r.y, r.w, r.h), fill: r.fill, fillOpacity: 1, stroke: r.stroke ?? null, width: r.strokeWidth ?? 0.2, dash: null, cap: "butt" as const, opacity: 1 })), ...mathPaths(l)]
+      paths: [...l.rects.map(r => ({ d: roundRect(r.x, r.y, r.w, r.h, r.r), fill: r.fill, fillOpacity: 1, stroke: r.stroke ?? null, width: r.strokeWidth ?? 0.2, dash: null, cap: "butt" as const, opacity: 1 })), ...mathPaths(l)]
     };
   }
   if (o.type === "shape") {
@@ -120,7 +120,7 @@ export function objectItem(o: SpecObject, fonts: FontSet): SceneItem | null {
   }
   if (o.type === "image") {
     const p = imageProps(o);
-    return { kind: "image", id: o.id, x: o.x, y: o.y, w: o.w, h: o.h, rot: o.rot, linear: false, paths: [], fragments: [], images: [{ asset: p.asset, x: 0, y: 0, w: o.w, h: o.h, opacity: p.opacity ?? 1 }] };
+    return { kind: "image", id: o.id, x: o.x, y: o.y, w: o.w, h: o.h, rot: o.rot, linear: false, paths: erasedPaths(p.erased, o.w, o.h, wholeImage({ asset: p.asset, x: 0, y: 0, w: o.w, h: o.h, opacity: 1, ...(p.crop ? { crop: p.crop } : {}) })), fragments: [], images: [{ asset: p.asset, x: 0, y: 0, w: o.w, h: o.h, opacity: p.opacity ?? 1, ...(p.crop ? { crop: p.crop } : {}), ...(p.pdf ? { pdf: p.pdf } : {}) }] };
   }
   if (o.type === "code") {
     const c = codeScene(o, fonts);
@@ -182,7 +182,7 @@ export function pageScene(doc: SpecDocument, page: Page, fonts: FontSet, values?
   const master = masterOf(doc, page);
   for (const id of master?.order ?? []) {
     const o = doc.objects[id];
-    const it = o ? objectItem(hasFields(o) ? bindFields(o, v) : o, fonts) : null;
+    const it = o ? objectItem(hasFields(o) ? bindMaster(o, v, fonts) : o, fonts) : null;
     if (it) items.push(it);
   }
   // Suites des tableaux des pages précédentes (J12), sous les objets de la page.

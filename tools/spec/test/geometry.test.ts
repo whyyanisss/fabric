@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { align, buildGuides, distribute, intersects, nearestGuide, rectFrom, resizeBox, snapMove, union, type Box } from "../src/core/geometry/geometry.ts";
+import { align, buildGuides, distribute, equalGap, intersects, nearestGuide, rectFrom, resizeBox, snapMove, union, type Box } from "../src/core/geometry/geometry.ts";
 
 const page = { w: 210, h: 297, margins: [15, 15, 15, 15] as [number, number, number, number] };
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
@@ -69,3 +69,14 @@ test("alignement et répartition", () => {
   assert.deepEqual(distribute(bs.slice(0, 2), "h"), bs.slice(0, 2), "moins de 3 : inchangé");
 });
 
+
+test("écarts égaux : entre deux voisins, à la suite, et rien hors de la rangée", () => {
+  const b = (x: number, y = 0) => ({ x, y, w: 10, h: 10 });
+  assert.equal(equalGap(b(31), [b(0), b(60)], "x", 2)!.at, 30);
+  const e = equalGap(b(41), [b(0), b(20)], "x", 2)!;
+  assert.equal(e.at, 40);
+  assert.deepEqual(e.gaps.map(g => [g.from, g.to]), [[10, 20], [30, 40]]);
+  assert.equal(equalGap(b(41), [b(65), b(85)], "x", 5)!.at, 45);
+  assert.equal(equalGap(b(31), [b(0, 50), b(60, 50)], "x", 2), null);
+  assert.equal(equalGap(b(36), [b(0), b(60)], "x", 2), null);
+});

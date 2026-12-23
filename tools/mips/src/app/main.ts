@@ -1,6 +1,7 @@
 /** Fenêtre « Atelier MIPS32 » dans Fabric : édite un fichier `.asm`, l'assemble et l'exécute. */
 
 import { hexImage } from "../core/assembler.ts";
+import { EXAMPLES } from "../core/examples.ts";
 import { parseSource, writeSource } from "../core/source.ts";
 import { fs, openDocument, path, saveDialog, shell, ui, type DocumentSession } from "../../../../sdk/index.ts";
 import { Drawer } from "./drawer.ts";
@@ -20,10 +21,9 @@ const prefs = {
 function buildShell(): void {
   $("#app").innerHTML = `
     <header id="top">
-      <span class="logo"><i></i>MIPS32</span>
+      <span class="isle name"><span class="logo" role="link" tabindex="0" aria-label="Retour au lanceur"><i></i>MIPS32</span><span class="doc" id="doc"></span></span>
+      <div class="isle">
       <button class="icon" data-view="left" title="Afficher ou masquer les instructions (Ctrl+B)">◧</button>
-      <span class="doc" id="doc"></span>
-      <span class="sep"></span>
       <div class="menu"><button data-menu="file">Fichier ▾</button>
         <div class="ctxmenu" hidden>
           <button data-a="new">Nouveau<kbd>Ctrl+N</kbd></button>
@@ -33,27 +33,33 @@ function buildShell(): void {
           <hr>
           <button data-a="hex-code">Exporter le code (.hex)</button>
           <button data-a="hex-data">Exporter les données (.hex)</button>
+          <hr>
+          <label class="check" title="Met en colonnes le fichier enregistré"><input type="checkbox" id="aligned"> Aligner les colonnes du fichier</label>
         </div>
       </div>
       <button class="icon" data-a="undo" title="Annuler (Ctrl+Z)">↶</button>
       <button class="icon" data-a="redo" title="Rétablir (Ctrl+Y)">↷</button>
-      <span class="sep"></span>
+      </div>
+      <div class="isle">
       <button class="p" data-a="run" title="Exécuter (F5)">▶ Exécuter</button>
+      <button class="icon" data-a="back" title="Reculer d'une instruction (Maj+F7)">◂</button>
       <button data-a="step" title="Une instruction (F7)">Pas à pas</button>
       <button data-a="stop" title="Arrêter (Échap)">Stop</button>
       <button data-a="reset" title="Réassembler et revenir au début (F6)">Reset</button>
       <label class="check" title="L'instruction qui suit un branchement est toujours exécutée"><input type="checkbox" id="delay"> Delay slot</label>
+      </div>
       <span class="grow"></span>
-      <label class="check"><input type="checkbox" id="aligned"> Aligner les colonnes</label>
+      <div class="isle">
       <button data-view="focus" title="Le chronogramme du pipeline en plein écran (F8)">⤢ Pipeline</button>
       <button class="icon" data-view="right" title="Afficher ou masquer les registres et la console (Ctrl+Alt+B)">◨</button>
+      </div>
     </header>
     <aside id="panel"></aside>
     <main id="ws">
       <div class="rowbar">
-        <button data-a="above" title="Maj+Entrée">+ Au-dessus</button>
-        <button data-a="below" title="Ctrl+Entrée">+ En dessous</button>
-        <button data-a="append">+ À la fin</button>
+        <button data-a="above" title="Insérer une ligne au-dessus (Maj+Entrée)">+ Dessus</button>
+        <button data-a="below" title="Insérer une ligne en dessous (Ctrl+Entrée)">+ Dessous</button>
+        <button data-a="append" title="Ajouter une ligne à la fin">+ Fin</button>
         <span class="sep"></span>
         <button data-a="duplicate" title="Ctrl+D (les lignes sélectionnées)">Dupliquer</button>
         <button class="icon" data-a="up" title="Monter (Alt+↑)">↑</button>
@@ -69,7 +75,7 @@ function buildShell(): void {
     <aside id="props"><div class="inspector"></div><div class="console"></div></aside>
     <div class="vsplit" data-side="left" title="Glisser pour redimensionner, double-clic pour masquer"></div>
     <div class="vsplit" data-side="right" title="Glisser pour redimensionner, double-clic pour masquer"></div>
-    <footer id="status"><span id="st-pos"></span><span id="st-run" class="grow"></span><span>F5 exécuter · F7 pas à pas · F6 reset · F9 point d'arrêt · Échap stop</span></footer>`;
+    <footer id="status"><span id="st-pos"></span><span id="st-run" class="grow"></span><span>F5 exécuter · F7 pas à pas · ⇧F7 reculer · F6 reset · F9 point d'arrêt · Échap stop</span></footer>`;
 }
 
 async function exportHex(kind: "code" | "data", runner: Runner, doc: DocumentSession): Promise<void> {
@@ -160,8 +166,11 @@ function splitter(handle: HTMLElement, drawer: HTMLElement): void {
 
 async function main(): Promise<void> {
   const doc = await openDocument({
-    tool: "mips", suffix: ".asm", label: "Fichier assembleur", also: [".s", ".txt"],
-    create: async () => ({ text: "", name: "programme" })
+    tool: "mips", suffix: ".asm", label: "Fichier assembleur", also: [".s", ".txt"], autosave: true,
+    create: async template => {
+      const example = EXAMPLES.find(e => e.id === template);
+      return { text: example?.source ?? "", name: example?.id ?? "programme" };
+    }
   });
   if (!doc) return;
 
@@ -190,9 +199,10 @@ async function main(): Promise<void> {
   terminal.onAnswer = text => runner.answer(text);
   const inspector = new Inspector($(".inspector"), runner, store, kind => void exportHex(kind, runner, doc));
   new Reference($("#panel"), mnemonic => table.setMnemonic(mnemonic));
+  const branches = prefs.get("branches");
   const drawer = new Drawer($(".drawer"), store, runner, {
-    value: { depth: prefs.get("depth") === "7" ? 7 : 5, ways: prefs.get("ways") === "2" ? 2 : 1 },
-    changed: ({ depth, ways }) => { prefs.set("depth", String(depth)); prefs.set("ways", String(ways)); }
+    value: { depth: prefs.get("depth") === "7" ? 7 : 5, ways: prefs.get("ways") === "2" ? 2 : 1, branches: branches === "taken" || branches === "nottaken" ? branches : "run" },
+    changed: ({ depth, ways, branches }) => { prefs.set("depth", String(depth)); prefs.set("ways", String(ways)); prefs.set("branches", branches); }
   });
 
   function chrome(): void {
@@ -207,6 +217,7 @@ async function main(): Promise<void> {
     $<HTMLButtonElement>("[data-a=redo]").disabled = !store.canRedo;
     $<HTMLButtonElement>("[data-a=run]").disabled = runner.running;
     $<HTMLButtonElement>("[data-a=step]").disabled = runner.running;
+    $<HTMLButtonElement>("[data-a=back]").disabled = !runner.canBack;
     $<HTMLButtonElement>("[data-a=stop]").disabled = !runner.running;
   }
 
@@ -216,6 +227,7 @@ async function main(): Promise<void> {
       syncDocument();
       drawer.drawPreview();
       runner.sourceChanged();
+      if (drawer.branches !== "run") drawer.drawPipeline();
     }
     if (change === "marks" || change === "cursor") table.marks();
     if (change === "cursor") drawer.highlight();
@@ -234,7 +246,7 @@ async function main(): Promise<void> {
   delay.addEventListener("change", () => {
     runner.delaySlot = delay.checked;
     prefs.set("delay", delay.checked ? "oui" : "non");
-    if (runner.sim) runner.reset();
+    if (runner.sim) runner.reset(); else drawer.drawPipeline();
   });
   aligned.checked = store.aligned;
   aligned.addEventListener("change", () => {
@@ -258,6 +270,7 @@ async function main(): Promise<void> {
     redo: () => { store.redo(); table.focus(store.cursor.row, store.cursor.col); },
     run: () => runner.run(),
     step: () => runner.step(),
+    back: () => runner.back(),
     stop: () => runner.stop(),
     reset: () => runner.reset(),
     above: () => table.insert(store.cursor.row),
@@ -271,6 +284,7 @@ async function main(): Promise<void> {
   };
   document.addEventListener("click", e => {
     const t = e.target as HTMLElement;
+    if (t.closest(".menu .check")) return;
     if (t.closest("[data-menu]")) { menu.hidden = !menu.hidden; return; }
     menu.hidden = true;
     const a = t.closest<HTMLElement>("[data-a]")?.dataset.a;
@@ -286,7 +300,7 @@ async function main(): Promise<void> {
     let action: string | null = null;
     if (e.key === "F5") action = "run";
     else if (e.key === "F6") action = "reset";
-    else if (e.key === "F7") action = "step";
+    else if (e.key === "F7") action = e.shiftKey ? "back" : "step";
     else if (e.key === "F9") action = "breakpoint";
     else if (e.key === "F8") { e.preventDefault(); view("focus"); return; }
     else if (mod && key === "b") { e.preventDefault(); view(e.altKey ? "right" : "left"); return; }

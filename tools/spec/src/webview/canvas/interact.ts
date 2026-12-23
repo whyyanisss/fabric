@@ -1,3 +1,4 @@
+import { imageProps } from "../../core/images/image.ts";
 import { textScale } from "../../core/text/styles.ts";
 import { cycleAt, cyclesOf, timingProps } from "../../core/timing/timing.ts";
 import { bitfieldDown, bitfieldHandle, bitfieldMove, bitfieldUp } from "./bitfieldGestures.ts";
@@ -21,7 +22,7 @@ import { layoutCode } from "../../core/code/code.ts";
 import { connectorProps, connectorsOf, createTransition, nearestT, resolveEnd } from "../../core/connectors/connectors.ts";
 import { circleOf } from "../../core/fsm/fsm.ts";
 import {
-  MIN_COL, TABLE_TEMPLATES, anchorOf, blankTable, cellAt, insertCol, insertRow, layoutTable, scaleCols, setColWidth, tableProps, type TableProps
+  MIN_COL, TABLE_TEMPLATES, anchorOf, blankTable, cellAt, gridSpan, insertCol, insertRow, layoutTable, scaleCols, setColWidth, tableProps, type TableProps
 } from "../../core/tables/tables.ts";
 import { attachAt, bendFor, fixedAngle, moveSegment, pagePoints, rerouted, sameAttach, stateRingAt, type Attach } from "./wires.ts";
 
@@ -163,7 +164,7 @@ export class Interaction {
       if (o.type === "table") {
         if (handle === "addrow" || handle === "addcol") {
           const p = tableProps(o);
-          this.ctx.edit(d => { d.objects[o.id]!.props = (handle === "addrow" ? insertRow(p, p.cells.length) : insertCol(p, p.cols.length)) as unknown as Record<string, unknown>; });
+          this.ctx.edit(d => { d.objects[o.id]!.props = (handle === "addrow" ? insertRow(p, gridSpan(p)[1]) : insertCol(p, p.cols.length)) as unknown as Record<string, unknown>; });
           this.ctx.flash(handle === "addrow" ? "Ligne ajoutée." : "Colonne ajoutée.");
           return true;
         }
@@ -432,8 +433,8 @@ export class Interaction {
       if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
       const over = W.pageAt(e.clientX, e.clientY);
       g.target = over && over.pageId !== g.pageId ? over.pageId : null;
-      const r = g.target || e.altKey ? { dx, dy, gx: [], gy: [] } : snapMove(g.start, dx, dy, g.guides, this.snapOptions(g.pageId, k));
-      g.dx = r.dx; g.dy = r.dy; g.gx = r.gx; g.gy = r.gy;
+      const r = g.target || e.altKey ? { dx, dy, gx: [], gy: [], gaps: undefined } : snapMove(g.start, dx, dy, g.guides, this.snapOptions(g.pageId, k));
+      g.dx = r.dx; g.dy = r.dy; g.gx = r.gx; g.gy = r.gy; g.gaps = r.gaps;
       // Position d'arrivée en millimètres entiers (Alt : libre).
       if (!e.altKey && !g.target) { g.dx = Math.round(g.start.x + g.dx) - g.start.x; g.dy = Math.round(g.start.y + g.dy) - g.start.y; }
       if (!e.altKey && !g.target) portMagnet(this, g, SNAP_PX / k, e.shiftKey, dx, dy);
@@ -747,10 +748,11 @@ export class Interaction {
     // peut être verrouillé.
     let ids = g.alt ? [...this.ids] : this.ids.filter(id => !doc.objects[id]?.locked);
     if (!ids.length) { this.g = null; this.ctx.flash("Verrouillé (Ctrl+L)."); return; }
-    // Un conteneur emporte les objets posés dedans.
+    // Un conteneur emporte les objets posés dedans ; un encadré repris d'un PDF aussi.
     const extra = new Set<Id>();
     for (const id of ids) {
-      if (doc.objects[id]?.type === "shape" && shapeProps(doc.objects[id]!).shape === "container") {
+      const o = doc.objects[id];
+      if (o && (o.type === "shape" ? shapeProps(o).shape === "container" : o.type === "image" && !!imageProps(o).pdf)) {
         for (const c of containedObjects(doc, id)) if (!ids.includes(c) && (g.alt || !doc.objects[c]!.locked)) extra.add(c);
       }
     }

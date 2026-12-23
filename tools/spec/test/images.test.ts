@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PDFDocument, PDFName, PDFDict } from "pdf-lib";
 import { createDocument, newId, validateDocument } from "../src/core/model/index.ts";
-import { createImage, imageSize } from "../src/core/images/image.ts";
+import { createImage, cropTo, dragCrop, fullBox, imageSize } from "../src/core/images/image.ts";
 import { layoutTextObject, objectItem, pageScene } from "../src/core/scene/scene.ts";
 import { pageSvg } from "../src/export/svg.ts";
 import { exportPdf } from "../src/export/pdf.ts";
@@ -69,4 +69,47 @@ test("zone de texte : corps, police supplémentaire et couleur propres", () => {
   assert.equal(x1.fragments[0]!.color, "#1D4ED8");
   assert.ok(x1.fragments.some(f => f.font.startsWith("mono-")), "le code reste en police de code");
   assert.equal(objectItem({ ...o, style: { font: "x2" } }, FONTS)!.fragments[0]!.font, "x2-regular");
+});
+
+test("recadrage : l'image ne bouge pas sur la page, même tournée, et se retrouve entière", () => {
+  const { d, i1 } = docWithImages(), o = d.objects[i1.id]!;
+  cropTo(o, { x: 0.25, y: 0, w: 0.5, h: 0.5 });
+  assert.deepEqual([o.x, o.y, o.w, o.h], [40, 20, 40, 56.5]);
+  assert.deepEqual(validateDocument(d), []);
+  assert.deepEqual(fullBox(o), { x: 20, y: 20, w: 80, h: 113 });
+  o.rot = 30;
+  const before = fullBox(o);
+  cropTo(o, { x: 0.1, y: 0.2, w: 0.3, h: 0.6 });
+  const after = fullBox(o);
+  for (const k of ["x", "y", "w", "h"] as const) assert.ok(Math.abs(before[k] - after[k]) < 1e-9, k);
+  cropTo(o, { x: 0, y: 0, w: 1, h: 1 });
+  assert.equal("crop" in o.props, false);
+  o.props.crop = { x: 0.5, y: 0, w: 0.8, h: 1 };
+  assert.ok(validateDocument(d).some(e => e.includes("props.crop")));
+});
+
+test("recadrage : le cadre tiré reste dans l'image et garde une taille minimale", () => {
+  const c = { x: 0.25, y: 0.25, w: 0.5, h: 0.5 }, min = { w: 0.125, h: 0.125 };
+  assert.deepEqual(dragCrop(c, "nw", -1, -1, min), { x: 0, y: 0, w: 0.75, h: 0.75 });
+  assert.deepEqual(dragCrop(c, "e", -1, 1, min), { x: 0.25, y: 0.25, w: 0.125, h: 0.5 });
+  assert.deepEqual(dragCrop(c, "", 1, -1, min), { x: 0.5, y: 0, w: 0.5, h: 0.5 });
+});
+
+test("recadrage : PNG et PDF ne montrent que la partie choisie", async () => {
+  const two = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="20" height="20" fill="#FF0000"/><rect x="20" width="20" height="20" fill="#0000FF"/></svg>';
+  const { d, i1, i2 } = docWithImages(), page = d.pages[0]!;
+  delete d.objects[i1.id];
+  page.order = [i2.id];
+  cropTo(d.objects[i2.id]!, { x: 0.5, y: 0, w: 0.5, h: 1 });
+  await initPng(readFileSync("../../node_modules/@resvg/resvg-wasm/index_bg.wasm")).catch(() => {}); // déjà prêt
+  const svg = pageSvg(d, page, FONTS, { textMode: "text", assetHref: () => `data:image/svg+xml;base64,${Buffer.from(two).toString("base64")}`, background: "#FFFFFF" });
+  assert.match(svg, /<svg x="0" y="0" width="20" height="20" overflow="hidden"><image x="-20" y="0" width="40"/);
+  assert.ok((await svgToPng(svg, 30)).width > 0);
+  let asked = 0;
+  const bytes = await exportPdf(d, FONT_BYTES, {
+    asset: () => ({ bytes: new TextEncoder().encode(two), mime: "image/svg+xml" }),
+    rasterizeSvg: (s, w) => { asked = w; return rasterizeSvgImage(s, w); }
+  });
+  assert.ok(Math.abs(asked - 40) < 1e-9, "rendue à la taille de l'image entière");
+  assert.ok((await PDFDocument.load(bytes)).getPageCount() > 0);
 });

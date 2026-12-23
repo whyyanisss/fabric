@@ -85,6 +85,17 @@ export function formatLines(lines: readonly Line[], aligned: boolean): Segment[]
   });
 }
 
+/** Une ligne telle qu'elle est écrite, espaces compris, découpée en morceaux colorables (aperçu de Ctrl+K). */
+export function segments(source: string): Segment[] {
+  const at = commentStart(source), code = at < 0 ? source : source.slice(0, at);
+  const m = /^(\s*[^\s:]+\s*:)?(\s*\S*)(.*)$/s.exec(code)!;
+  const all: Segment[] = [
+    { text: m[1] ?? "", kind: "label" }, { text: m[2]!, kind: "op" }, { text: m[3]!, kind: "params" },
+    { text: at < 0 ? "" : source.slice(at), kind: "comment" }
+  ];
+  return all.filter(s => s.text);
+}
+
 /** Contenu du fichier `.asm` ; vide si le tableau l'est. */
 export function writeSource(lines: readonly Line[], aligned: boolean): string {
   const text = formatLines(lines, aligned).map(l => l.map(s => s.text).join("")).join("\n");

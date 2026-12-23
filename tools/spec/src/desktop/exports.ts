@@ -5,6 +5,7 @@ import type { WebviewMessage } from "../shared/protocol.ts";
 import type { SvgOptions } from "../export/svg.ts";
 import { fs, path, saveDialog, saveSeries, shell, toBase64, ui } from "../../../../sdk/index.ts";
 import { documentFonts } from "./fonts.ts";
+import { PDF_MIME } from "../core/images/pdfPage.ts";
 
 /**
  * Exports PDF / SVG / PNG / JSON. Le moteur (pdf-lib, fontkit, resvg : ~1,5 Mo) est un morceau séparé du paquet,
@@ -64,14 +65,14 @@ function done(files: string[], what: string): void {
 }
 
 /** PDF d'un document (octets). */
-async function renderPdf(x: Engine, doc: SpecDocument, dir: string): Promise<Uint8Array> {
+async function renderPdf(x: Engine, doc: SpecDocument, dir: string, pages?: number[]): Promise<Uint8Array> {
   const { bytes: fontBytes } = await layout(x, doc, dir);
   // pdf-lib demande les images de façon synchrone : on les lit toutes avant.
   const assets = new Map<string, { bytes: Uint8Array; mime: string } | null>();
   await Promise.all(Object.entries(doc.assets).map(async ([id, a]) => {
     try { assets.set(id, { bytes: await fs.readBytes(path.resolve(dir, a.path)), mime: a.mime }); } catch { assets.set(id, null); }
   }));
-  return x.exportPdf(doc, fontBytes, { asset: id => assets.get(id) ?? null, rasterizeSvg: (svg, w) => x.rasterizeSvgImage(svg, w) });
+  return x.exportPdf(doc, fontBytes, { ...(pages ? { pages } : {}), asset: id => assets.get(id) ?? null, rasterizeSvg: (svg, w) => x.rasterizeSvgImage(svg, w) });
 }
 
 /**
@@ -107,25 +108,16 @@ export async function exportNotebook(ref: DocRef): Promise<void> {
   }
 }
 
-export async function exportPdf(ref: DocRef): Promise<void> {
+export async function exportPdf(ref: DocRef, pages?: number[]): Promise<void> {
   const doc = parsed(ref);
   if (!doc) return;
-  const target = await saveDialog({ defaultPath: path.join(ref.dir, `${stem(ref.path)}.pdf`), filters: [{ name: "PDF", extensions: ["pdf"] }] });
+  const target = await saveDialog({ defaultPath: path.join(ref.dir, `${stem(ref.path)}${pages ? `-p${pages.length > 1 ? `${pages[0]}-${pages.at(-1)}` : pages[0]}` : ""}.pdf`), filters: [{ name: "PDF", extensions: ["pdf"] }] });
   if (!target) return;
   const t = ui.toast("Export PDF…", { sticky: true });
   try {
     const x = await loadEngine();
     await withPng(x);
-    const { bytes: fontBytes } = await layout(x, doc, ref.dir);
-    // pdf-lib demande les images de façon synchrone : on les lit toutes avant.
-    const assets = new Map<string, { bytes: Uint8Array; mime: string } | null>();
-    await Promise.all(Object.entries(doc.assets).map(async ([id, a]) => {
-      try { assets.set(id, { bytes: await fs.readBytes(path.resolve(ref.dir, a.path)), mime: a.mime }); } catch { assets.set(id, null); }
-    }));
-    const pdf = await x.exportPdf(doc, fontBytes, {
-      asset: id => assets.get(id) ?? null,
-      rasterizeSvg: (svg, w) => x.rasterizeSvgImage(svg, w)
-    });
+    const pdf = await renderPdf(x, doc, ref.dir, pages);
     await fs.writeBytes(target, pdf);
     t.close();
     done([target], "PDF");
@@ -144,7 +136,7 @@ export async function exportImage(ref: DocRef, msg: Extract<WebviewMessage, { ty
     const { metrics, outline, bytes: fb } = await layout(x, doc, ref.dir);
     const png = msg.format === "png";
     const hrefs = new Map<string, string | null>();
-    await Promise.all(Object.entries(doc.assets).map(async ([id, a]) => hrefs.set(id, await assetDataUrl(ref.dir, a.path))));
+    await Promise.all(Object.entries(doc.assets).filter(([, a]) => a.mime !== PDF_MIME).map(async ([id, a]) => hrefs.set(id, await assetDataUrl(ref.dir, a.path))));
     const assetHref = (id: string) => hrefs.get(id) ?? null;
     const opts: SvgOptions = png || msg.textMode === "paths"
       ? { textMode: "paths", outline, background: png && msg.transparent ? null : "#FFFFFF", assetHref }

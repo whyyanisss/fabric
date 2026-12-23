@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { createDocument, insertPage, newId, validateDocument, type SpecDocument, type SpecObject } from "../src/core/model/index.ts";
 import {
-  addMaster, bindText, brokenRefs, captionProps, contentPages, fieldValues, nextLabel, relayoutDocument, setMaster, tocProps, type CaptionKind
+  addMaster, isCover, bindText, brokenRefs, captionProps, contentPages, fieldValues, nextLabel, relayoutDocument, setMaster, tocProps, type CaptionKind
 } from "../src/core/docs/docfields.ts";
 import { pageScene } from "../src/core/scene/scene.ts";
 import { exportPdf } from "../src/export/pdf.ts";
@@ -44,6 +44,34 @@ test("pages modèles : ajoutées en fin de document, appliquées, jamais compté
   assert.deepEqual(validateDocument(d), []);
   const pdf = await PDFDocument.load(await exportPdf(d, FONT_BYTES, { date: new Date(NOW) }));
   assert.equal(pdf.getPageCount(), 4, "la page modèle n'est pas exportée");
+});
+
+test("en-tête et pied « Article » et « Cartouche » : champs remplacés, titre long coupé, dans la feuille et hors de la zone de texte, page de garde reconnue", () => {
+  for (const kind of ["article", "titleblock"] as const) for (const margins of [[15, 15, 15, 15], [20, 25, 20, 25], [12, 10, 12, 10]] as const) {
+    const { d, put } = report();
+    put(0, textObj(h(1, "Introduction"), para("…")));
+    d.meta.author = "Prénom Nom";
+    const p = d.pages[0]!;
+    p.margins = [...margins];
+    const m = addMaster(d, p, "Modèle", kind);
+    setMaster(d, [p.id], m.id);
+    relayoutDocument(d, FONTS);
+    assert.deepEqual(validateDocument(d), []);
+    const s = sceneText(d, 0);
+    for (const t of ["Introduction", "Rapport UART", ...(kind === "titleblock" ? ["Prénom Nom", "2026-11-27", "1 / 3"] : [])]) assert.ok(s.includes(t), `${t} : ${s}`);
+    for (const o of m.order.map(id => d.objects[id]!)) {
+      assert.ok(o.x >= 0 && o.y >= 0 && o.x + o.w <= p.size.w + 1e-6 && o.y + o.h <= p.size.h, JSON.stringify(o.props));
+      assert.ok(o.y + o.h <= margins[0] || o.y >= p.size.h - margins[2], `marges ${margins} : ${o.y}`);
+    }
+    d.meta.title = "Conception et vérification complète d'une unité de calcul MIPS32 à pipeline superscalaire et exécution spéculative";
+    const long = pageScene(d, p, FONTS).filter(it => it.fragments.some(f => f.text.includes("Conception")));
+    assert.equal(long.length, 1);
+    assert.equal(new Set(long[0]!.fragments.map(f => f.y)).size, 1, "une seule ligne");
+    assert.ok(long[0]!.fragments.map(f => f.text).join("").endsWith("…"));
+    assert.equal(isCover(d, p), false);
+    put(0, { ...textObj(para("")), id: "o_garde", type: "image", x: 0, y: 0, w: p.size.w, h: p.size.h, locked: true } as never);
+    assert.equal(isCover(d, p), true);
+  }
 });
 
 test("champs : page, nombre de pages, titre, date, section — remplacés page par page sous la page modèle", () => {

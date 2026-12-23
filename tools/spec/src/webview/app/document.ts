@@ -8,6 +8,7 @@ import { fitBlock } from "../../core/blocks/blocks.ts";
 import { relayoutConnectors } from "../../core/connectors/connectors.ts";
 import { fitState } from "../../core/fsm/fsm.ts";
 import { fitTable } from "../../core/tables/tables.ts";
+import { refreshPlots } from "../../core/plot/fromTable.ts";
 import { fitCode } from "../../core/code/code.ts";
 import { relayoutDocument } from "../../core/docs/docfields.ts";
 import { loadMath, mathReady } from "../services/mathLoader.ts";
@@ -35,6 +36,7 @@ export function normalize(d: SpecDocument): void {
       if (rt) rt(o); else void loadMath(m => vscode.postMessage(m)).then(() => sync.setNormalizer(normalize));
     }
   }
+  refreshPlots(d);
   relayoutDocument(d, f); // légendes numérotées, sommaires à jour
   relayoutConnectors(d); // fichier modifié ailleurs : les fils rejoignent leurs ports
   declutterConnectors(d, f); // et leurs textes ne chevauchent rien

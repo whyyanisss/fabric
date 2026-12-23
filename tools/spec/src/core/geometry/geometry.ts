@@ -51,6 +51,8 @@ export interface Guide {
 export interface GuideSet {
   x: Guide[]; // lignes verticales (positions en x), triées
   y: Guide[]; // lignes horizontales, triées
+  /** Boîtes des autres objets, pour les écarts égaux. */
+  boxes?: Box[];
 }
 
 /**
@@ -76,7 +78,7 @@ export function buildGuides(page: { w: number; h: number; margins: [number, numb
   }
   x.sort((a, b) => a.at - b.at);
   y.sort((a, b) => a.at - b.at);
-  return { x, y };
+  return { x, y, boxes: others };
 }
 
 /** Guide le plus proche de `v` à moins de `tol`, par dichotomie. */
@@ -107,6 +109,41 @@ export interface SnapResult {
   /** Guides retenus (pour l'affichage) ; vides si la grille ou rien n'a agi. */
   gx: Guide[];
   gy: Guide[];
+  /** Écarts égaux retenus. */
+  gaps?: Gap[];
+}
+
+/** Écart entre deux objets voisins : de `from` à `to` sur l'axe, dessiné à la hauteur `at` de l'autre axe. */
+export interface Gap { axis: "x" | "y"; from: number; to: number; at: number }
+
+/**
+ * Écart égal sur un axe : la boîte se place à mi-chemin de ses deux voisins, ou à la même distance du dernier que les
+ * deux précédents entre eux. Ne regarde que les objets de la même rangée (ou colonne). Null si rien n'est à portée.
+ */
+export function equalGap(box: Box, others: Box[], axis: "x" | "y", tol: number): { at: number; gaps: Gap[] } | null {
+  const X = axis === "x", lo = (b: Box) => (X ? b.x : b.y), len = (b: Box) => (X ? b.w : b.h), hi = (b: Box) => lo(b) + len(b);
+  const clo = (b: Box) => (X ? b.y : b.x), chi = (b: Box) => clo(b) + (X ? b.h : b.w);
+  const row = others.filter(b => clo(b) < chi(box) - 1e-6 && chi(b) > clo(box) + 1e-6);
+  const mid = lo(box) + len(box) / 2;
+  const before = row.filter(b => hi(b) <= mid).sort((a, b) => hi(b) - hi(a)), after = row.filter(b => lo(b) >= mid).sort((a, b) => lo(a) - lo(b));
+  /** Hauteur commune aux deux boîtes, où tracer la cote. */
+  const level = (a: Box, b: Box) => (Math.max(clo(a), clo(b)) + Math.min(chi(a), chi(b))) / 2;
+  const cand: { at: number; gaps: Gap[] }[] = [], at = (v: number): Box => (X ? { ...box, x: v } : { ...box, y: v });
+  const [p, q] = before, [n, m] = after;
+  if (p && n && lo(n) - hi(p) > len(box)) {
+    const v = (hi(p) + lo(n) - len(box)) / 2;
+    cand.push({ at: v, gaps: [{ axis, from: hi(p), to: v, at: level(p, at(v)) }, { axis, from: v + len(box), to: lo(n), at: level(at(v), n) }] });
+  }
+  if (p && q && lo(p) - hi(q) > 1e-6) {
+    const g = lo(p) - hi(q), v = hi(p) + g;
+    cand.push({ at: v, gaps: [{ axis, from: hi(q), to: lo(p), at: level(q, p) }, { axis, from: hi(p), to: v, at: level(p, at(v)) }] });
+  }
+  if (n && m && lo(m) - hi(n) > 1e-6) {
+    const g = lo(m) - hi(n), v = lo(n) - g - len(box);
+    cand.push({ at: v, gaps: [{ axis, from: v + len(box), to: lo(n), at: level(at(v), n) }, { axis, from: hi(n), to: lo(m), at: level(n, m) }] });
+  }
+  const best = cand.filter(c => Math.abs(c.at - lo(box)) <= tol).sort((a, b) => Math.abs(a.at - lo(box)) - Math.abs(b.at - lo(box)))[0];
+  return best ?? null;
 }
 
 const snapToGrid = (v: number, step: number, origin: number) => origin + Math.round((v - origin) / step) * step;
@@ -135,7 +172,12 @@ export function snapMove(box: Box, dx: number, dy: number, guides: GuideSet, o: 
   };
   const [ndx, gx] = axis(guides.x, box.x, box.w, dx, o.grid?.ox);
   const [ndy, gy] = axis(guides.y, box.y, box.h, dy, o.grid?.oy);
-  return { dx: ndx, dy: ndy, gx, gy };
+  // Aucun alignement sur un axe : un écart égal entre voisins vaut mieux que la grille.
+  let fx = ndx, fy = ndy;
+  const gaps: Gap[] = [], others = guides.boxes ?? [];
+  if (!gx.length) { const e = equalGap({ ...box, x: box.x + dx, y: box.y + ndy }, others, "x", o.tol); if (e) { fx = e.at - box.x; gaps.push(...e.gaps); } }
+  if (!gy.length) { const e = equalGap({ ...box, x: box.x + fx, y: box.y + dy }, others, "y", o.tol); if (e) { fy = e.at - box.y; gaps.push(...e.gaps); } }
+  return { dx: fx, dy: fy, gx, gy, ...(gaps.length ? { gaps } : {}) };
 }
 
 /* ---------- Redimensionnement ---------- */

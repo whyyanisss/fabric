@@ -6,6 +6,7 @@
   "summary": "Assembleur, simulateur pas à pas et pipeline.",
   "color": "#1D4ED8",
   "icon": "icon.svg",
+  "thumbnail": true,
   "fileTypes": [
     {
       "suffix": ".asm",
@@ -22,5 +23,31 @@
     "width": 1480,
     "height": 860
   },
-  "build": "build.mjs"
+  "build": "build.mjs",
+  "templates": [
+    {
+      "id": "",
+      "label": "vide"
+    },
+    {
+      "id": "somme",
+      "label": "somme d'un tableau"
+    },
+    {
+      "id": "factorielle",
+      "label": "factorielle (récursive)"
+    },
+    {
+      "id": "chaine",
+      "label": "longueur d'une chaîne"
+    },
+    {
+      "id": "tri",
+      "label": "tri par sélection"
+    },
+    {
+      "id": "aleas",
+      "label": "aléas du pipeline"
+    }
+  ]
 }

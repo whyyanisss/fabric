@@ -141,3 +141,31 @@ test("« Recharger » prend le disque tel qu'il est au moment du clic", async t 
   assert.equal(doc.text, "ailleurs 2");
   assert.equal(doc.dirty, false);
 });
+
+test("enregistrement automatique : après la pause, sans écraser une version venue d'ailleurs", async t => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"] });
+  const disk = { content: "0", at: 1 }, writes: string[] = [];
+  t.mock.method(platform.fs, "writeText", async (_: string, text: string) => { writes.push(text); disk.content = text; disk.at++; });
+  t.mock.method(platform.fs, "readText", async () => disk.content);
+  t.mock.method(platform.fs, "mtimes", async () => [disk.at]);
+  t.mock.method(platform.window, "setTitle", async () => {});
+  const doc = new DocumentSession({ tool: "x", suffix: ".x", label: "x", autosave: true, create: async () => null }, "/x.x", "0");
+  const kept: string[] = [], reloaded: string[] = [];
+  doc.onSaved = (_, text) => kept.push(text);
+  doc.onReload(text => reloaded.push(text));
+  doc.setText("1");
+  t.mock.timers.tick(900);
+  await settle();
+  assert.deepEqual(writes, [], "la pause n'est pas finie");
+  t.mock.timers.tick(200);
+  await settle();
+  assert.deepEqual([writes, kept, doc.dirty], [["1"], ["1"], false]);
+  // Le même fichier, changé ailleurs pendant qu'on tape.
+  disk.content = "ailleurs";
+  doc.setText("2");
+  t.mock.method(doc as unknown as { onDiskChange(): Promise<void> }, "onDiskChange", async () => {});
+  t.mock.timers.tick(1100);
+  await settle();
+  assert.equal(disk.content, "ailleurs");
+  assert.equal(doc.dirty, true);
+});

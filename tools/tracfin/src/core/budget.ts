@@ -94,16 +94,39 @@ export function categorize(txs: Tx[], overrides: Record<string, Category>, emplo
 
 export interface Month { month: string; income: number; expense: number; byCategory: Map<Category, number> }
 
-/** Les mois, du plus récent au plus ancien. L'épargne et les virements internes ne sont ni un revenu ni une dépense. */
+/** Ce qu'une opération change au mois. L'épargne et les virements internes ne sont ni un revenu ni une dépense. */
+function flow(t: Tx, c: Category): "in" | "out" | null {
+  if (c === "Virement interne" || c === "Épargne") return null;
+  return t.amount > 0 && !SPENDING.has(c) ? "in" : "out";
+}
+
+/** Dépenses cumulées jour après jour : la case 0 est le 1er du mois. */
+export function cumulative(txs: Tx[], cats: Map<string, Category>, month: string): number[] {
+  const days = new Array<number>(lengthOf(month)).fill(0);
+  for (const t of txs) if (t.date.startsWith(month) && flow(t, cats.get(t.id)!) === "out") days[+t.date.slice(8, 10) - 1]! -= t.amount;
+  let sum = 0;
+  return days.map(d => sum += d);
+}
+
+/**
+ * Mois complets auxquels comparer `month` : les trois précédents, sans le plus ancien de l'historique, que la banque a
+ * sans doute tronqué. Moins de deux : pas d'habitude, donc rien à comparer.
+ */
+export function usualMonths(history: Month[], month: string): Month[] {
+  const before = history.slice(0, -1).filter(m => m.month < month).slice(0, 3);
+  return before.length < 2 ? [] : before;
+}
+
+/** Les mois, du plus récent au plus ancien. */
 export function months(txs: Tx[], cats: Map<string, Category>): Month[] {
   const all = new Map<string, Month>();
   for (const t of txs) {
-    const c = cats.get(t.id)!;
-    if (c === "Virement interne" || c === "Épargne") continue;
+    const c = cats.get(t.id)!, way = flow(t, c);
+    if (!way) continue;
     const key = t.date.slice(0, 7);
     const m = all.get(key) ?? { month: key, income: 0, expense: 0, byCategory: new Map() };
     all.set(key, m);
-    if (t.amount > 0 && !SPENDING.has(c)) m.income += t.amount;
+    if (way === "in") m.income += t.amount;
     else { m.expense -= t.amount; m.byCategory.set(c, (m.byCategory.get(c) ?? 0) - t.amount); }
   }
   return [...all.values()].sort((a, b) => b.month.localeCompare(a.month));

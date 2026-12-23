@@ -1,9 +1,10 @@
+import { roundRect } from "../geometry/paths.ts";
 import { textScale } from "../text/styles.ts";
 import type { Id, SpecObject } from "../model/types.ts";
 import { newId } from "../model/ids.ts";
 import { fontEpoch, type FontSet } from "../text/fonts.ts";
 import { layoutRichText, mathPaths, scaleLayout, type TextFragment, type TextLayout } from "../text/layout.ts";
-import { plainDoc, validateRichText, type RtDoc } from "../text/richtext.ts";
+import { plainDoc, plainText, validateRichText, type RtDoc } from "../text/richtext.ts";
 import type { ScenePath } from "../shapes/shapes.ts";
 import { ink } from "../blocks/blocks.ts";
 
@@ -14,14 +15,16 @@ import { ink } from "../blocks/blocks.ts";
  * - Chaque cellule contient du TEXTE RICHE (même moteur que les zones de texte : gras, code, listes…), mis en page
  *   en corps réduit (9 pt au lieu de 10,5 pt) : la mise en page est faite à la largeur / k, puis réduite de k. L'éditeur
  *   de cellule applique la même réduction : retours à la ligne identiques à l'écran, en édition et dans le PDF.
- * - Lignes d'en-tête (fond foncé, texte blanc), zébrage, bordures (toutes, horizontales, extérieures, aucune),
- *   fusions de cellules, fond et alignement par cellule.
+ * - Présentation par défaut « à filets » (booktabs de LaTeX) : filet épais en haut et en bas, filet fin sous l'en-tête et
+ *   sous chaque groupe de colonnes, ni fond ni trait vertical, nombres alignés à droite. Sinon une grille : en-tête sur
+ *   fond, zébrage, bordures (toutes, horizontales, extérieures, aucune).
+ * - Fusions de cellules, fond et alignement par cellule.
  *
  * Toutes les opérations renvoient de NOUVELLES propriétés (jamais de mutation) : cache de rendu et historique.
  */
 
 export type Align = "left" | "center" | "right";
-export type Borders = "all" | "horizontal" | "outer" | "none";
+export type Borders = "booktabs" | "all" | "horizontal" | "outer" | "none";
 
 export interface Cell {
   text: RtDoc;
@@ -38,7 +41,11 @@ export interface TableProps {
   /** Lignes × colonnes. Une cellule couverte par une fusion garde son contenu (rendu en cas de scission). */
   cells: Cell[][];
   merges?: Merge[];
+  /** Lignes d'en-tête, titre compris. */
   headerRows: number;
+  /** Lignes de titre, au-dessus du filet du haut, et de notes (source…), sous celui du bas : une case sur toute la largeur. */
+  titleRows?: number;
+  noteRows?: number;
   borders: Borders;
   /**
    * Traits choisis un à un (remplace `borders` quand présent) : contour, lignes horizontales et verticales
@@ -58,6 +65,12 @@ export interface TableProps {
   template?: string;
 }
 
+/** Présentation à filets ; des traits choisis un à un (`rules`) l'emportent. */
+export const isBooktabs = (p: Pick<TableProps, "borders" | "rules">): boolean => p.borders === "booktabs" && !p.rules;
+
+/** Lignes du tableau proprement dit, entre les filets : [première, après la dernière). */
+export const gridSpan = (p: Pick<TableProps, "cells" | "titleRows" | "noteRows">): [number, number] => [p.titleRows ?? 0, p.cells.length - (p.noteRows ?? 0)];
+
 export interface Rules { outer: boolean; h: boolean; v: boolean }
 
 /** Traits d'un tableau : réglage `rules`, sinon l'ancien `borders` (le contour « horizontales » n'a que haut et bas). */
@@ -65,6 +78,7 @@ export function rulesOf(p: Pick<TableProps, "borders" | "rules">): Rules & { sid
   if (p.rules) return { ...p.rules, sides: p.rules.outer };
   switch (p.borders) {
     case "all": return { outer: true, h: true, v: true, sides: true };
+    case "booktabs": return { outer: true, h: false, v: false, sides: false };
     case "horizontal": return { outer: true, h: true, v: false, sides: false };
     case "outer": return { outer: true, h: false, v: false, sides: true };
     default: return { outer: false, h: false, v: false, sides: false };
@@ -96,8 +110,11 @@ const COLOR = /^#[0-9a-fA-F]{6}$/;
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
 
 export const tableProps = (o: { props: Record<string, unknown> }): TableProps => o.props as unknown as TableProps;
-export function tableStyle(o: { style: Record<string, unknown> }): TableStyle {
-  const st = { ...DEFAULT_TABLE_STYLE, ...(o.style as Partial<TableStyle>) };
+/** À filets : traits foncés, en-tête sans fond (une couleur choisie reste). */
+const BOOKTABS_STYLE: Partial<TableStyle> = { headerFill: "#FFFFFF", borderColor: "#111827" };
+
+export function tableStyle(o: { props: Record<string, unknown>; style: Record<string, unknown> }): TableStyle {
+  const st = { ...DEFAULT_TABLE_STYLE, ...(isBooktabs(tableProps(o)) ? BOOKTABS_STYLE : {}), ...(o.style as Partial<TableStyle>) };
   // Texte d'en-tête non choisi : contraste automatique avec la couleur d'en-tête (blanc sur un en-tête foncé).
   if (o.style.headerText === undefined) st.headerText = ink(st.headerFill);
   return st;
@@ -117,6 +134,42 @@ export function anchorOf(p: TableProps, r: number, c: number): { r: number; c: n
   return m ? { ...m } : { r, c, rs: 1, cs: 1 };
 }
 
+/* ---------- Présentation à filets ---------- */
+
+/** Nombre, avec signe, monnaie ou unité courte : « 647 », « $447,000.00 », « 3,3 V », « 12 % ». */
+const NUMBER = /^[-+±−]?\s?[$€£]?\s?\d[\d\s.,]*\s?(?:%|[a-zµΩ€$°]{1,3})?$/iu;
+const alignMemo = new WeakMap<Cell[][], { head: number; aligns: Align[] }>();
+
+/** Alignement de chaque colonne quand la case n'en a pas : à droite si le corps n'a que des nombres (sauf la première). */
+export function columnAligns(p: TableProps): Align[] {
+  const hit = alignMemo.get(p.cells);
+  if (hit?.head === p.headerRows) return hit.aligns;
+  const aligns = p.cols.map((_, c): Align => {
+    const vals = c ? p.cells.slice(p.headerRows, gridSpan(p)[1]).map(r => plainText(r[c]?.text ?? plainDoc()).trim()).filter(Boolean) : [];
+    return vals.length && vals.every(v => NUMBER.test(v)) ? "right" : "left";
+  });
+  alignMemo.set(p.cells, { head: p.headerRows, aligns });
+  return aligns;
+}
+
+/** Passe un tableau « à filets » : la grille, le zébrage et le gras d'un en-tête tout en gras s'en vont. */
+export function toBooktabs(p: TableProps): TableProps {
+  const { rules: _r, zebra: _z, ...rest } = p, q: TableProps = { ...rest, borders: "booktabs" };
+  const n = q.cells[0]?.length ?? 0;
+  if (!q.headerRows || !n) return q;
+  const heads = q.cells.slice(q.titleRows ?? 0, q.headerRows);
+  if (!heads.length) return q;
+  type N = { type: string; marks?: { type: string }[]; content?: N[] };
+  const bold = (x: N): boolean => (x.type === "text" ? !!x.marks?.some(m => m.type === "strong") : (x.content ?? []).every(bold));
+  return heads.every(r => r.every(c => bold(c.text as unknown as N))) ? formatCells(q, q.titleRows ?? 0, 0, q.headerRows - 1, n - 1, { op: "toggle", mark: "strong" }) : q;
+}
+
+/** Retour à la grille complète. */
+export function toGrid(p: TableProps): TableProps {
+  const { rules: _r, ...rest } = p;
+  return { ...rest, borders: "all" };
+}
+
 /* ---------- Mise en page ---------- */
 
 export interface CellBox {
@@ -130,7 +183,12 @@ export interface CellBox {
   w: number;
   h: number;
   header: boolean;
-  /** Texte mis en page (déjà réduit), à placer en (x + PAD_X, y + dy). */
+  /** Titre ou note : hors des filets. */
+  outside: boolean;
+  /** Marges du texte, à gauche et à droite (nulles au bord d'un tableau à filets : le texte s'aligne sur eux). */
+  padL: number;
+  padR: number;
+  /** Texte mis en page (déjà réduit), à placer en (x + padL, y + dy). */
   layout: TextLayout;
   dy: number;
   align: Align;
@@ -161,26 +219,29 @@ export function layoutTable(o: { props: Record<string, unknown>; style: Record<s
   const p = tableProps(o), st = tableStyle(o);
   const rows = p.cells.length, xs = [0];
   for (const w of p.cols) xs.push(r4(xs[xs.length - 1]! + w));
-  const heights = new Array<number>(rows).fill(MIN_ROW);
+  const book = isBooktabs(p), [top, end0] = gridSpan(p), out = (r: number) => r < top || r >= end0;
+  const minH = (r: number) => (out(r) || (book && r >= p.headerRows) ? 5 : MIN_ROW), padY = (r: number) => (out(r) ? 0.8 : book && r >= p.headerRows ? 0.5 : PAD_Y);
+  const heights: number[] = p.cells.map((_, r) => minH(r)), auto = book ? columnAligns(p) : [];
   const boxes: Omit<CellBox, "y" | "h" | "dy">[] = [];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < p.cols.length; c++) {
       const a = anchorOf(p, r, c);
       if (a.r !== r || a.c !== c) continue; // cellule couverte par une fusion
       const cell = p.cells[r]?.[c] ?? { text: plainDoc() };
-      const header = r < p.headerRows;
+      const outside = out(r), header = !outside && r < p.headerRows;
       const w = xs[Math.min(c + a.cs, p.cols.length)]! - xs[c]!;
-      const align = cell.align ?? "left";
-      const layout = layoutCell(cell.text, w - 2 * PAD_X, fonts, align, header ? st.headerText : st.textColor, textScale(o));
-      boxes.push({ r, c, rs: a.rs, cs: a.cs, x: xs[c]!, w, header, layout, align });
-      if (a.rs === 1) heights[r] = Math.max(heights[r]!, layout.height + 2 * PAD_Y);
+      const align = cell.align ?? (outside ? (r < top ? "center" : "left") : book && header && a.cs > 1 ? "center" : auto[c] ?? "left");
+      const flush = book || outside, padL = flush && c === 0 ? 0 : PAD_X, padR = flush && c + a.cs >= p.cols.length ? 0 : PAD_X;
+      const layout = layoutCell(cell.text, w - padL - padR, fonts, align, header ? st.headerText : st.textColor, textScale(o));
+      boxes.push({ r, c, rs: a.rs, cs: a.cs, x: xs[c]!, w, header, outside, padL, padR, layout, align });
+      if (a.rs === 1) heights[r] = Math.max(heights[r]!, layout.height + 2 * padY(r));
     }
   }
   // Cellules fusionnées sur plusieurs lignes : si elles ne tiennent pas, la dernière ligne couverte grandit.
   for (const b of boxes) {
     if (b.rs === 1) continue;
     const end = Math.min(b.r + b.rs, rows);
-    const have = heights.slice(b.r, end).reduce((s, h) => s + h, 0), need = b.layout.height + 2 * PAD_Y;
+    const have = heights.slice(b.r, end).reduce((s, h) => s + h, 0), need = b.layout.height + 2 * padY(b.r);
     if (need > have) heights[end - 1]! += need - have;
   }
   const ys = [0];
@@ -221,7 +282,7 @@ export function fragmentProps(props: Record<string, unknown>, from: number, to: 
     const merges = (p.merges ?? []).flatMap(g =>
       g.r + g.rs <= hdr ? [g] : g.r >= from && g.r + g.rs <= to ? [{ ...g, r: g.r + shift }] : from === 0 && g.r + g.rs <= to ? [g] : []);
     const { split: _s, breaks: _b, ...rest } = p;
-    out = { ...rest, cells: [...p.cells.slice(0, hdr), ...p.cells.slice(from, to)], merges, headerRows: from > 0 ? hdr : Math.min(p.headerRows, to), zebraFrom: from > 0 ? from - hdr : 0 } as unknown as Record<string, unknown>;
+    out = { ...rest, cells: [...p.cells.slice(0, hdr), ...p.cells.slice(from, to)], merges, headerRows: from > 0 ? hdr : Math.min(p.headerRows, to), noteRows: Math.max(0, to - (p.cells.length - (p.noteRows ?? 0))), zebraFrom: from > 0 ? from - hdr : 0 } as unknown as Record<string, unknown>;
     m.set(key, out);
   }
   return out;
@@ -234,7 +295,8 @@ export function fragmentProps(props: Record<string, unknown>, from: number, to: 
  */
 export function computeBreaks(p: TableProps, l: TableLayout, avail: (i: number) => number): number[] {
   const rows = p.cells.length, hdr = Math.min(p.headerRows, rows), hh = l.ys[hdr]!;
-  const ok = (r: number) => r > hdr && r < rows && !(p.merges ?? []).some(m => m.r < r && r < m.r + m.rs);
+  const last = gridSpan(p)[1]; // une note reste avec la fin du tableau
+  const ok = (r: number) => r > hdr && r < last && !(p.merges ?? []).some(m => m.r < r && r < m.r + m.rs);
   const out: number[] = [];
   let start = 0;
   for (let i = 0; i < 500; i++) {
@@ -269,6 +331,40 @@ const rect = (x: number, y: number, w: number, h: number) => `M${f(x)} ${f(y)}L$
 const fillPath = (d: string, fill: string): ScenePath => ({ d, fill, fillOpacity: 1, stroke: null, width: 0, dash: null, cap: "butt", opacity: 1 });
 const linePath = (d: string, stroke: string, width: number): ScenePath => ({ d, fill: null, fillOpacity: 1, stroke, width, dash: null, cap: "butt", opacity: 1 });
 
+/** Filets d'un tableau « booktabs » : épais en haut et en bas, fin sous l'en-tête, plus fin sous chaque groupe de colonnes. */
+function booktabsRules(p: TableProps, l: TableLayout, st: TableStyle): ScenePath[] {
+  const bw = st.borderWidth ?? 0.2, line = (y: number, x1 = 0, x2 = l.width) => `M${f(x1)} ${f(y)}L${f(x2)} ${f(y)}`;
+  const out: ScenePath[] = [], [top, end] = gridSpan(p);
+  const groups = l.cells.filter(b => !b.outside && b.cs > 1 && b.r + b.rs < p.headerRows).map(b => line(b.y + b.h, b.x + b.padL, b.x + b.w - b.padR)).join("");
+  if (groups) out.push(linePath(groups, st.borderColor, f(bw * 0.6)));
+  if (p.headerRows > top && p.headerRows < end) out.push(linePath(line(l.ys[p.headerRows]!), st.borderColor, f(bw)));
+  out.push(linePath(line(l.ys[top]!) + line(l.ys[end]!), st.borderColor, f(bw * 1.75)));
+  return out;
+}
+
+/** Traits d'un tableau en grille. */
+function gridRules(p: TableProps, l: TableLayout, st: TableStyle): ScenePath[] {
+  const paths: ScenePath[] = [];
+  // Bord bas et bord droit de chaque cellule maîtresse (les fusions restent d'un seul tenant).
+  const ru = rulesOf(p), bw = st.borderWidth ?? 0.2;
+  const [top, end] = gridSpan(p), y0 = l.ys[top]!, y1 = l.ys[end]!;
+  let d = "";
+  for (const b of l.cells) {
+    if (b.outside) continue;
+    if (ru.h && b.y + b.h < y1 - 1e-6 && b.r + b.rs > p.headerRows) d += `M${f(b.x)} ${f(b.y + b.h)}L${f(b.x + b.w)} ${f(b.y + b.h)}`;
+    if (ru.v && b.x + b.w < l.width - 1e-6) d += `M${f(b.x + b.w)} ${f(b.y)}L${f(b.x + b.w)} ${f(b.y + b.h)}`;
+  }
+  if (d) paths.push(linePath(d, st.borderColor, bw));
+  if (p.headerRows > top && p.headerRows < end && (ru.outer || ru.h)) {
+    const y = l.ys[p.headerRows]!;
+    paths.push(linePath(`M0 ${f(y)}L${f(l.width)} ${f(y)}`, st.borderColor, f(bw * 1.5)));
+  }
+  // Contour : même couleur que les filets (jamais un trait noir autour du tableau).
+  if (ru.outer && ru.sides) paths.push(linePath(rect(0, y0, l.width, y1 - y0), st.borderColor, f(bw * 1.25)));
+  else if (ru.outer) paths.push(linePath(`M0 ${f(y0)}L${f(l.width)} ${f(y0)}M0 ${f(y1)}L${f(l.width)} ${f(y1)}`, st.borderColor, f(bw * 1.25)));
+  return paths;
+}
+
 export function tableScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; fragments: TextFragment[] } {
   const p0 = tableProps(o);
   // Tableau scindé : l'objet ne montre que sa première partie ; les suites sont dessinées sur les pages suivantes.
@@ -278,28 +374,15 @@ export function tableScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[];
   // Fond blanc (le tableau masque la grille et ce qui est dessous), puis en-tête, zébrage et fonds de cellules.
   paths.push(fillPath(rect(0, 0, l.width, l.height), "#FFFFFF"));
   for (const b of l.cells) {
-    const fill = p.cells[b.r]?.[b.c]?.fill ?? (b.header ? st.headerFill : p.zebra && (b.r - p.headerRows + (p.zebraFrom ?? 0)) % 2 === 1 ? st.zebraFill : null);
+    const fill = p.cells[b.r]?.[b.c]?.fill ?? (b.header ? st.headerFill : p.zebra && !b.outside && (b.r - p.headerRows + (p.zebraFrom ?? 0)) % 2 === 1 ? st.zebraFill : null);
     if (fill) paths.push(fillPath(rect(b.x, b.y, b.w, b.h), fill));
   }
-  // Bordures : bord bas et bord droit de chaque cellule maîtresse (les fusions restent d'un seul tenant).
-  const ru = rulesOf(p), bw = st.borderWidth ?? 0.2;
-  let d = "";
-  for (const b of l.cells) {
-    if (ru.h && b.y + b.h < l.height - 1e-6 && b.r + b.rs > p.headerRows) d += `M${f(b.x)} ${f(b.y + b.h)}L${f(b.x + b.w)} ${f(b.y + b.h)}`;
-    if (ru.v && b.x + b.w < l.width - 1e-6) d += `M${f(b.x + b.w)} ${f(b.y)}L${f(b.x + b.w)} ${f(b.y + b.h)}`;
-  }
-  if (d) paths.push(linePath(d, st.borderColor, bw));
-  if (p.headerRows > 0 && p.headerRows < p.cells.length && (ru.outer || ru.h)) {
-    const y = l.ys[p.headerRows]!;
-    paths.push(linePath(`M0 ${f(y)}L${f(l.width)} ${f(y)}`, st.borderColor, f(bw * 1.5)));
-  }
-  // Contour : même couleur que les filets (jamais un trait noir autour du tableau).
-  if (ru.outer && ru.sides) paths.push(linePath(rect(0, 0, l.width, l.height), st.borderColor, f(bw * 1.25)));
-  else if (ru.outer) paths.push(linePath(`M0 0L${f(l.width)} 0M0 ${f(l.height)}L${f(l.width)} ${f(l.height)}`, st.borderColor, f(bw * 1.25)));
+  if (isBooktabs(p)) paths.push(...booktabsRules(p, l, st));
+  else paths.push(...gridRules(p, l, st));
   // Texte des cellules (et ses fonds de code), décalé dans la cellule.
   for (const b of l.cells) {
-    const ox = b.x + PAD_X, oy = b.y + b.dy;
-    for (const r of b.layout.rects) paths.push({ d: rect(r.x + ox, r.y + oy, r.w, r.h), fill: r.fill, fillOpacity: 1, stroke: r.stroke ?? null, width: r.strokeWidth ?? 0.2, dash: null, cap: "butt", opacity: 1 });
+    const ox = b.x + b.padL, oy = b.y + b.dy;
+    for (const r of b.layout.rects) paths.push({ d: roundRect(r.x + ox, r.y + oy, r.w, r.h, r.r), fill: r.fill, fillOpacity: 1, stroke: r.stroke ?? null, width: r.strokeWidth ?? 0.2, dash: null, cap: "butt", opacity: 1 });
     paths.push(...mathPaths(b.layout, ox, oy));
     for (const fr of b.layout.fragments) fragments.push({ ...fr, x: fr.x + ox, y: fr.y + oy });
   }
@@ -311,16 +394,26 @@ export function tableScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[];
 const emptyCell = (): Cell => ({ text: plainDoc() });
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
+/** Titres et notes : une seule case, sur toute la largeur. */
+function spanOutside(p: TableProps): TableProps {
+  const [top, end] = gridSpan(p), n = p.cols.length, rows = p.cells.map((_, r) => r).filter(r => r < top || r >= end);
+  if (!rows.length) return p;
+  const merges = (p.merges ?? []).filter(m => m.r >= top && m.r < end);
+  return { ...p, merges: n > 1 ? [...merges, ...rows.map(r => ({ r, c: 0, rs: 1, cs: n }))] : merges };
+}
+
 /** Insère une ligne avant l'indice `at` (en fin si `at` = nombre de lignes). Les fusions traversées s'allongent. */
 export function insertRow(p: TableProps, at: number): TableProps {
+  const [top, end] = gridSpan(p);
   const cells = clone(p.cells);
   cells.splice(at, 0, p.cols.map(emptyCell));
   const merges = (p.merges ?? []).map(m => (at <= m.r ? { ...m, r: m.r + 1 } : at < m.r + m.rs ? { ...m, rs: m.rs + 1 } : m));
-  return { ...p, cells, merges, headerRows: at < p.headerRows ? p.headerRows + 1 : p.headerRows };
+  return spanOutside({ ...p, cells, merges, headerRows: at < p.headerRows ? p.headerRows + 1 : p.headerRows, ...(at < top ? { titleRows: top + 1 } : at > end ? { noteRows: p.cells.length - end + 1 } : {}) });
 }
 
 export function deleteRow(p: TableProps, at: number): TableProps {
-  if (p.cells.length <= 1) return p;
+  const [top, end] = gridSpan(p);
+  if (end - top <= 1 && at >= top && at < end) return p; // un titre ou une note seuls ne font pas un tableau
   const cells = clone(p.cells);
   cells.splice(at, 1);
   const merges = (p.merges ?? []).flatMap(m => {
@@ -329,7 +422,7 @@ export function deleteRow(p: TableProps, at: number): TableProps {
     const rs = m.rs - 1;
     return rs * m.cs > 1 ? [{ ...m, rs }] : [];
   });
-  return { ...p, cells, merges, headerRows: at < p.headerRows ? p.headerRows - 1 : p.headerRows };
+  return { ...p, cells, merges, headerRows: at < p.headerRows ? p.headerRows - 1 : p.headerRows, ...(at < top ? { titleRows: top - 1 } : at >= end ? { noteRows: p.cells.length - end - 1 } : {}) };
 }
 
 /** Insère une colonne avant `at`, de largeur `w` (par défaut : celle de la colonne voisine). */
@@ -339,7 +432,7 @@ export function insertCol(p: TableProps, at: number, w?: number): TableProps {
   cols.splice(at, 0, width);
   const cells = clone(p.cells).map(row => { row.splice(at, 0, emptyCell()); return row; });
   const merges = (p.merges ?? []).map(m => (at <= m.c ? { ...m, c: m.c + 1 } : at < m.c + m.cs ? { ...m, cs: m.cs + 1 } : m));
-  return { ...p, cols, cells, merges };
+  return spanOutside({ ...p, cols, cells, merges });
 }
 
 export function deleteCol(p: TableProps, at: number): TableProps {
@@ -369,7 +462,8 @@ export function mergeCells(p: TableProps, r1: number, c1: number, r2: number, c2
       if (nra !== ra || nrb !== rb || nca !== ca || ncb !== cb) { [ra, rb, ca, cb] = [nra, nrb, nca, ncb]; changed = true; }
     }
   }
-  if (ra === rb && ca === cb) return p;
+  const [top, end] = gridSpan(p);
+  if ((ra === rb && ca === cb) || (ra < top && rb >= top) || (ra < end && rb >= end)) return p; // ni avec un titre, ni avec une note
   const merges = (p.merges ?? []).filter(m => !(m.r >= ra && m.r <= rb && m.c >= ca && m.c <= cb));
   merges.push({ r: ra, c: ca, rs: rb - ra + 1, cs: cb - ca + 1 });
   return { ...p, merges };
@@ -377,8 +471,8 @@ export function mergeCells(p: TableProps, r1: number, c1: number, r2: number, c2
 
 /** Annule la fusion qui contient (r, c). */
 export function splitCell(p: TableProps, r: number, c: number): TableProps {
-  const m = mergeAt(p, r, c);
-  return m ? { ...p, merges: (p.merges ?? []).filter(x => x !== m) } : p;
+  const m = mergeAt(p, r, c), [top, end] = gridSpan(p);
+  return m && r >= top && r < end ? { ...p, merges: (p.merges ?? []).filter(x => x !== m) } : p;
 }
 
 /** Largeur d'une colonne (au moins 5 mm). */
@@ -435,15 +529,14 @@ export function formatCells(p: TableProps, r1: number, c1: number, r2: number, c
 /* ---------- Modèles ---------- */
 
 const t = (s: string): RtDoc => plainDoc(s);
-const b = (s: string): RtDoc => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: s, marks: [{ type: "strong" }] }] }] });
 const code = (s: string): RtDoc => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: s, marks: [{ type: "code" }] }] }] });
 
 export interface TableTemplate { id: string; label: string; keywords: string; props: TableProps }
 
 function make(id: string, cols: number[], header: string[], rows: (RtDoc | string)[][], extra: Partial<TableProps> = {}): TableProps {
   return {
-    cols, headerRows: 1, borders: "all", template: id, ...extra,
-    cells: [header.map(h => ({ text: b(h) })), ...rows.map(r => r.map(v => ({ text: typeof v === "string" ? t(v) : v })))]
+    cols, headerRows: 1, borders: "booktabs", template: id, ...extra,
+    cells: [header.map(h => ({ text: t(h) })), ...rows.map(r => r.map(v => ({ text: typeof v === "string" ? t(v) : v })))]
   };
 }
 
@@ -453,12 +546,12 @@ export const TABLE_TEMPLATES: TableTemplate[] = [
     [code("rst_n"), "in", "1", "Reset asynchrone, actif bas"],
     [code("data"), "in", "8", "Octet à émettre"],
     [code("tx"), "out", "1", "Ligne série (repos à 1)"]
-  ], { zebra: true }) },
+  ]) },
   { id: "regmap", label: "Carte de registres", keywords: "registres registre carte adresse map csr", props: make("regmap", [22, 28, 16, 22, 72], ["Adresse", "Nom", "Accès", "Reset", "Description"], [
     [code("0x00"), code("CTRL"), "RW", code("0x00"), "Contrôle : bit 0 = activation"],
     [code("0x04"), code("STATUS"), "RO", code("0x01"), "État : bit 0 = prêt"],
     [code("0x08"), code("DATA"), "RW", code("0x00"), "Donnée à émettre"]
-  ], { zebra: true }) },
+  ]) },
   { id: "pinout", label: "Brochage", keywords: "brochage broches pins pinout connecteur", props: make("pinout", [18, 30, 22, 90], ["Broche", "Nom", "Type", "Description"], [
     ["1", code("VCC"), "Alim.", "3,3 V"], ["2", code("GND"), "Masse", ""], ["3", code("TX"), "Sortie", "UART, émission"], ["4", code("RX"), "Entrée", "UART, réception"]
   ]) },
@@ -467,14 +560,14 @@ export const TABLE_TEMPLATES: TableTemplate[] = [
   ]) },
   { id: "revisions", label: "Historique des révisions", keywords: "révisions historique versions changelog", props: make("revisions", [20, 26, 34, 80], ["Version", "Date", "Auteur", "Modifications"], [
     ["1.0", "2026-11-27", "", "Première version"]
-  ], { borders: "horizontal" }) }
+  ]) }
 ];
 
 /** Tableau vide de `rows` × `cols` (une ligne d'en-tête), colonnes de largeur égale sur `width` mm. */
 export function blankTable(rows: number, cols: number, width = 120): TableProps {
   const w = r4(Math.max(MIN_COL, width / cols));
   return {
-    cols: new Array(cols).fill(w), headerRows: rows > 1 ? 1 : 0, borders: "all",
+    cols: new Array(cols).fill(w), headerRows: rows > 1 ? 1 : 0, borders: "booktabs",
     cells: Array.from({ length: rows }, () => Array.from({ length: cols }, emptyCell))
   };
 }
@@ -506,8 +599,10 @@ export function validateTable(o: { props: Record<string, unknown>; style: Record
     });
   });
   const rows = Array.isArray(cells) ? cells.length : 0, ncols = Array.isArray(cols) ? cols.length : 0;
+  const top = p.titleRows ?? 0, note = p.noteRows ?? 0;
+  if (![top, note].every(v => Number.isInteger(v) && (v as number) >= 0) || (top as number) + (note as number) >= Math.max(1, rows) || (Number.isInteger(p.headerRows) && (top as number) > (p.headerRows as number))) e.push(`${path}.props.titleRows, noteRows : titres (compris dans l'en-tête) et notes autour d'au moins une ligne attendus`);
   if (!Number.isInteger(p.headerRows) || (p.headerRows as number) < 0 || (p.headerRows as number) > rows) e.push(`${path}.props.headerRows : entier de 0 au nombre de lignes attendu`);
-  if (!["all", "horizontal", "outer", "none"].includes(p.borders as string)) e.push(`${path}.props.borders : "all", "horizontal", "outer" ou "none" attendu`);
+  if (!["booktabs", "all", "horizontal", "outer", "none"].includes(p.borders as string)) e.push(`${path}.props.borders : "booktabs", "all", "horizontal", "outer" ou "none" attendu`);
   if (p.zebra !== undefined && typeof p.zebra !== "boolean") e.push(`${path}.props.zebra : booléen attendu`);
   if (p.split !== undefined && typeof p.split !== "boolean") e.push(`${path}.props.split : booléen attendu`);
   if (p.breaks !== undefined && (!Array.isArray(p.breaks) || !p.breaks.every((b, i, a) => Number.isInteger(b) && b > 0 && b < rows && (i === 0 || b > (a[i - 1] as number)))))

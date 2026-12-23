@@ -24,6 +24,12 @@ let redraw = () => {};
 function apply(): void {
   const theme = current();
   root.dataset.theme = theme;
+  // Icône de la fenêtre et de la barre des tâches : claire ou sombre, comme la page.
+  const icon = document.querySelector<HTMLLinkElement>("link[rel=icon][data-dark]");
+  if (icon) {
+    icon.dataset.light ??= icon.getAttribute("href")!;
+    icon.setAttribute("href", icon.dataset[theme]!);
+  }
   // SPEC choisit ses couleurs d'après la classe que VS Code mettrait sur <body>.
   const body = document.body;
   if (body?.classList.contains("vscode-dark") || body?.classList.contains("vscode-light")) {
@@ -59,7 +65,10 @@ function kinds(dark: boolean): Kind[] {
 }
 
 interface Point { x: number; y: number }
-interface Koi { fx: number; fy: number; a: number; v: number; p: number; kind: number; trail: Point[] }
+interface Koi { fx: number; fy: number; a: number; v: number; p: number; kind: number; trail: Point[]; swim: number }
+interface Ring extends Point { at: number; reach: number }
+/** Le banc au moment de quitter une page : la suivante le reprend au même endroit. */
+interface Saved { width: number; height: number; school: { a: number; swim: number; trail: number[] }[] }
 interface Cell { i: number; j: number; koi: number; run: number; soft: boolean }
 
 const hash = (i: number, j: number) => { const n = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return n - Math.floor(n); };
@@ -69,7 +78,12 @@ function pond(canvas: HTMLCanvasElement): void {
   if (!g) return;
   let width = 0, height = 0;
   const school: Koi[] = ([[.12, .22, 1.2], [.84, .28, 2.6], [.16, .74, -.5], [.8, .8, -2.3], [.5, .94, 3.3]] as const)
-    .map(([fx, fy, a], n) => ({ fx, fy, a, v: 1.1 + .14 * n, p: n * 2.3, kind: n, trail: [] }));
+    .map(([fx, fy, a], n) => ({ fx, fy, a, v: 1.1 + .14 * n, p: n * 2.3, kind: n, trail: [], swim: n }));
+  /** Allure du banc : elle monte d'un coup et retombe doucement. */
+  let pace = 1;
+  /** Miette jetée d'un clic sur l'eau : les carpes y viennent. */
+  let crumb: (Point & { at: number }) | null = null;
+  let rings: Ring[] = [];
 
   const spawn = (k: Koi) => {
     let x = k.fx * width, y = k.fy * height, a = k.a + Math.PI;
@@ -82,7 +96,7 @@ function pond(canvas: HTMLCanvasElement): void {
     }
   };
 
-  const advance = (k: Koi, t: number, excited: boolean) => {
+  const advance = (k: Koi, t: number) => {
     const head = k.trail[0]!;
     k.a += Math.sin(t * .0006 + k.p * 3) * .022 + Math.sin(t * .0017 + k.p) * .012;
     let want: number | null = null, force = 0;
@@ -92,7 +106,20 @@ function pond(canvas: HTMLCanvasElement): void {
     const mx = Math.min(110, width / 6), my = Math.min(90, height / 6);
     if (head.x < mx || head.x > width - mx || head.y < my || head.y > height - my) { want = Math.atan2(height / 2 - head.y, width / 2 - head.x); force = .03; }
     if (want !== null) k.a += Math.atan2(Math.sin(want - k.a), Math.cos(want - k.a)) * force;
-    const v = k.v * (excited ? 3 : 1);
+    let v = k.v * pace;
+    // Seulement les voisines : les autres traverseraient la carte du lanceur.
+    if (crumb && Math.hypot(crumb.x - head.x, crumb.y - head.y) < 380) {
+      const far = Math.hypot(crumb.x - head.x, crumb.y - head.y);
+      if (far < 26) {
+        rings.push({ x: crumb.x, y: crumb.y, at: t, reach: 70 });
+        crumb = null;
+      } else {
+        want = Math.atan2(crumb.y - head.y, crumb.x - head.x);
+        force = .085;
+        // Plus lente en approchant : elle tourne assez court pour l'attraper.
+        v *= far > 130 ? 2.4 : 1.5;
+      }
+    }
     k.trail.unshift({ x: head.x + Math.cos(k.a) * v, y: head.y + Math.sin(k.a) * v });
     let run = 0;
     for (let n = 1; n < k.trail.length; n++) {
@@ -107,13 +134,18 @@ function pond(canvas: HTMLCanvasElement): void {
   };
 
   const shape = (k: Koi, cells: Map<number, Cell>) => {
+    // La queue bat, la tête file droit.
+    const wave = (u: number) => Math.sin(k.swim - u * 6) * u * u * 13;
     let run = 0, next = 0;
     for (let n = 1; n < k.trail.length; n++) {
-      const p = k.trail[n]!, q = k.trail[n - 1]!, step = Math.hypot(p.x - q.x, p.y - q.y) || 1;
+      let p = k.trail[n]!, q = k.trail[n - 1]!;
+      const step = Math.hypot(p.x - q.x, p.y - q.y) || 1;
       run += step;
       if (run < next) continue;
       next += 6;
-      const u = run / LENGTH, nx = -(p.y - q.y) / step, ny = (p.x - q.x) / step;
+      const u = run / LENGTH, nx = -(p.y - q.y) / step, ny = (p.x - q.x) / step, sway = wave(u);
+      p = { x: p.x + nx * sway, y: p.y + ny * sway };
+      q = { x: q.x + nx * sway, y: q.y + ny * sway };
       const r = u < .12 ? 10 + u * 90 : u < .82 ? 21 * (1 - (u - .12) / .82) + 4 : 5;
       for (let i = -r; i <= r; i += CELL * .7) for (let j = -r; j <= r; j += CELL * .7)
         if (i * i + j * j <= r * r) put(cells, p.x + i, p.y + j, k.kind, run, false);
@@ -125,15 +157,32 @@ function pond(canvas: HTMLCanvasElement): void {
     }
   };
 
+  /** Ronds dans l'eau, sur la même grille que les carpes. */
+  const ripple = (t: number, dark: boolean) => {
+    rings = rings.filter(r => t - r.at < 900);
+    g.fillStyle = dark ? "#5a5a61" : "#b9b8b3";
+    for (const r of rings) {
+      const life = Math.max(0, (t - r.at) / 900), radius = r.reach * (1 - (1 - life) ** 2), n = Math.ceil(radius / CELL) + 1;
+      const ci = Math.floor(r.x / CELL), cj = Math.floor(r.y / CELL);
+      g.globalAlpha = (1 - life) * .8;
+      for (let i = ci - n; i <= ci + n; i++) for (let j = cj - n; j <= cj + n; j++)
+        if (Math.abs(Math.hypot(i - ci, j - cj) * CELL - radius) < CELL * .55) g.fillRect(i * CELL + 1, j * CELL + 1, CELL - 1.5, CELL - 1.5);
+    }
+    g.globalAlpha = 1;
+  };
+
   const paint = (t: number, move: boolean) => {
     const dark = root.dataset.theme === "dark";
     const palette = kinds(dark);
     const excited = root.classList.contains("busy");
     const cells = new Map<number, Cell>();
     g.clearRect(0, 0, width, height);
+    pace += ((excited ? 3 : 1) - pace) * (excited ? .3 : .05);
+    if (crumb && t - crumb.at > 7000) crumb = null;
+    ripple(t, dark);
     for (const k of school) {
       if (!k.trail.length) spawn(k);
-      if (move) advance(k, t, excited);
+      if (move) { advance(k, t); k.swim += .13 * (crumb ? 2 : pace); }
       shape(k, cells);
     }
     g.font = "bold 10px Consolas,monospace";
@@ -153,21 +202,64 @@ function pond(canvas: HTMLCanvasElement): void {
     g.globalAlpha = 1;
   };
 
+  const shift = (k: Koi, from: { width: number; height: number }) => {
+    const head = k.trail[0];
+    if (!head) return;
+    const dx = head.x * (width / from.width - 1), dy = head.y * (height / from.height - 1);
+    k.trail = k.trail.map(p => ({ x: p.x + dx, y: p.y + dy }));
+  };
+
+  const POND = "fabric.pond";
+  const restore = () => {
+    try {
+      const s = JSON.parse(sessionStorage.getItem(POND) ?? "") as Saved;
+      if (!(s.width > 0 && s.height > 0) || s.school.length !== school.length) return;
+      school.forEach((k, n) => {
+        const { a, swim, trail } = s.school[n]!;
+        if (trail.length < 4) return;
+        k.trail = Array.from({ length: trail.length >> 1 }, (_, i) => ({ x: trail[2 * i]!, y: trail[2 * i + 1]! }));
+        shift(k, s);
+        // Dans un outil elles nagent partout ; au lanceur, pas derrière la liste.
+        if (isHub && Math.hypot((k.trail[0]!.x - width / 2) / 360, (k.trail[0]!.y - height / 2) / 220) < 1) { k.trail = []; return; }
+        k.a = a;
+        k.swim = swim;
+      });
+    } catch { /* première page, ou stockage refusé : chacune part de sa place */ }
+  };
+  const keep = () => {
+    const round = (v: number) => Math.round(v * 10) / 10;
+    const s: Saved = { width, height, school: school.map(k => ({ a: k.a, swim: k.swim, trail: k.trail.flatMap(p => [round(p.x), round(p.y)]) })) };
+    try { sessionStorage.setItem(POND, JSON.stringify(s)); } catch { /* rien à retenir */ }
+  };
+
   const resize = () => {
-    const ratio = devicePixelRatio || 1;
+    const ratio = devicePixelRatio || 1, before = { width, height };
     width = innerWidth;
     height = innerHeight;
     canvas.width = width * ratio;
     canvas.height = height * ratio;
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
-    for (const k of school) k.trail = [];
-    paint(0, false);
+    // Chaque carpe garde sa place dans la fenêtre, d'un seul bloc.
+    if (before.width) for (const k of school) shift(k, before);
+    paint(performance.now(), false);
   };
   addEventListener("resize", resize);
+  width = innerWidth;
+  height = innerHeight;
+  restore();
   resize();
   redraw = () => paint(performance.now(), false);
 
   if (still) return;
+  addEventListener("pagehide", keep);
+  // Seulement sur l'eau : un clic dans l'interface ne la trouble pas.
+  addEventListener("pointerdown", e => {
+    const on = e.target as Element;
+    if (e.button || !(on === root || on === document.body || on.id === "term" || on.id === "app")) return;
+    const at = performance.now();
+    crumb = { x: e.clientX, y: e.clientY, at };
+    rings.push({ x: e.clientX, y: e.clientY, at, reach: 130 });
+  });
   // 30 images par seconde suffisent, et laissent le processeur aux outils.
   let last = 0;
   const frame = (t: number) => {
@@ -178,6 +270,22 @@ function pond(canvas: HTMLCanvasElement): void {
   };
   requestAnimationFrame(frame);
 }
+
+/** Change de thème : le nouveau s'étend en rond depuis le bouton. */
+function flip(from: HTMLElement): void {
+  if (still || !document.startViewTransition) { apply(); return; }
+  const r = from.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const reach = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  root.classList.add("flip");
+  const change = document.startViewTransition(apply);
+  change.ready.then(() => root.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${reach}px at ${x}px ${y}px)`] },
+    { duration: 420, easing: "cubic-bezier(.4,0,.2,1)", pseudoElement: "::view-transition-new(root)" })).catch(() => { /* fenêtre masquée : le thème est déjà changé */ });
+  void change.finished.finally(() => root.classList.remove("flip"));
+}
+
+// Arrivée des blocs (motion.css) : une fois par page, sans rejouer quand un panneau se rouvre.
+root.classList.add("enter");
+addEventListener("load", () => setTimeout(() => root.classList.remove("enter"), 1200));
 
 apply();
 system.addEventListener("change", apply);
@@ -191,7 +299,7 @@ addEventListener("DOMContentLoaded", () => {
   button.type = "button";
   button.onclick = () => {
     try { localStorage.setItem(KEY, current() === "dark" ? "light" : "dark"); } catch { /* stockage refusé : rien à retenir */ }
-    apply();
+    flip(button!);
   };
   document.body.prepend(canvas);
   document.body.append(button);

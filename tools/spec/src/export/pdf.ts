@@ -1,10 +1,11 @@
 import { textScale } from "../core/text/styles.ts";
 import {
-  PDFDocument, PDFHexString, PDFName, PDFNull, PDFNumber, rgb, type PDFRef, LineCapStyle, pushGraphicsState, popGraphicsState, concatTransformationMatrix,
-  type PDFFont, type PDFPage, type PDFImage
+  PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNull, PDFNumber, rgb, type PDFRef, LineCapStyle, pushGraphicsState, popGraphicsState, concatTransformationMatrix, rectangle, clip, endPath,
+  type PDFFont, type PDFPage, type PDFImage, type PDFEmbeddedPage
 } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
-import { missingImagePaths } from "../core/images/image.ts";
+import { PDF_MIME, type PdfRef } from "../core/images/pdfPage.ts";
+import { missingImagePaths, wholeImage } from "../core/images/image.ts";
 import type { Page, SpecDocument } from "../core/model/types.ts";
 import { pageScene, toPage, type SceneItem } from "../core/scene/scene.ts";
 import { TOC_LINE, contentPages, fieldValues, tocTargets } from "../core/docs/docfields.ts";
@@ -24,6 +25,8 @@ import { FONT_FEATURES, FONT_KEYS, fontkitMetrics, type FontKey, type FontSet } 
 export const MM_PT = 72 / 25.4;
 
 export interface PdfOptions {
+  /** Pages à garder (1 = première) ; absent : toutes. La numérotation reste celle du document entier. */
+  pages?: number[];
   /** Date fixe pour un fichier reproductible (tests). */
   date?: Date;
   /** Octets d'une ressource image (null : introuvable, cadre barré). */
@@ -104,14 +107,29 @@ export async function exportPdf(doc: SpecDocument, fontBytes: Record<FontKey, Ui
     return im;
   };
 
+  // Pages de PDF reprises : les originales, en vectoriel ; à défaut (PDF chiffré, page annotée), leur image.
+  const originals = new Map<string, Promise<Map<number, Original>>>();
+  const original = async (ref: PdfRef): Promise<Original | null> => {
+    let o = originals.get(ref.asset);
+    if (!o) {
+      const wanted = new Set(Object.values(doc.objects).map(x => x.props.pdf as PdfRef | undefined).filter(r => r?.asset === ref.asset).map(r => r!.page));
+      const a = opts.asset?.(ref.asset);
+      o = a?.mime === PDF_MIME ? embedOriginals(pdf, a.bytes, [...wanted]).catch(() => new Map()) : Promise.resolve(new Map());
+      originals.set(ref.asset, o);
+    }
+    return (await o).get(ref.page) ?? null;
+  };
+
   // Pages du document seulement : les pages modèles sont dessinées sous chaque page qui les utilise.
-  const values = fieldValues(doc);
-  for (const page of contentPages(doc)) {
+  const values = fieldValues(doc), kept = new Map<string, PDFPage>();
+  for (const [i, page] of contentPages(doc).entries()) {
+    if (opts.pages && !opts.pages.includes(i + 1)) continue;
     const p: PDFPage = pdf.addPage([page.size.w * MM_PT, page.size.h * MM_PT]);
-    for (const item of pageScene(doc, page, metrics, values)) await drawItem(p, page.size.h, item, font, image);
+    kept.set(page.id, p);
+    for (const item of pageScene(doc, page, metrics, values)) await drawItem(p, page.size.h, item, font, image, original);
   }
-  addOutline(pdf, doc);
-  addTocLinks(pdf, doc);
+  addOutline(pdf, doc, kept);
+  addTocLinks(pdf, doc, kept);
   return pdf.save();
 }
 
@@ -119,15 +137,17 @@ export async function exportPdf(doc: SpecDocument, fontBytes: Record<FontKey, Ui
  * Liens du sommaire (J12) : chaque ligne d'un sommaire ou d'une liste des figures / tableaux mène, au clic, à la page
  * et à la hauteur de son titre ou de sa légende. Zones de lien invisibles (sans bordure), posées sur les lignes.
  */
-function addTocLinks(pdf: PDFDocument, doc: SpecDocument): void {
-  const ctx = pdf.context, pages = pdf.getPages(), content = contentPages(doc);
-  content.forEach((pg, i) => {
+function addTocLinks(pdf: PDFDocument, doc: SpecDocument, kept: Map<string, PDFPage>): void {
+  const ctx = pdf.context, content = contentPages(doc);
+  for (const pg of content) {
+    const from = kept.get(pg.id);
+    if (!from) continue;
     for (const id of pg.order) {
       const o = doc.objects[id];
       if (!o || o.type !== "toc" || o.hidden || o.rot !== 0) continue;
       const targets = tocTargets(doc, o), H = pg.size.h;
       targets.forEach((t, k) => {
-        const dest = content[t.page - 1], target = pages[t.page - 1];
+        const dest = content[t.page - 1], target = dest && kept.get(dest.id);
         if (!dest || !target) return;
         const line = TOC_LINE * textScale(o), top = o.y + k * line;
         const annot = ctx.obj({
@@ -135,10 +155,10 @@ function addTocLinks(pdf: PDFDocument, doc: SpecDocument): void {
           Rect: [o.x * MM_PT, (H - top - line) * MM_PT, (o.x + o.w) * MM_PT, (H - top) * MM_PT].map(v => Math.round(v * 100) / 100),
           Dest: [target.ref, PDFName.of("XYZ"), PDFNull, PDFNumber.of(Math.round((dest.size.h - Math.max(0, t.y - 4)) * MM_PT)), PDFNull]
         });
-        pages[i]!.node.addAnnot(ctx.register(annot));
+        from.node.addAnnot(ctx.register(annot));
       });
     }
-  });
+  }
 }
 
 /** Titres de niveau 1 et 2 des zones de texte d'une page, de haut en bas : signets du PDF. */
@@ -164,17 +184,17 @@ export function pageHeadings(doc: SpecDocument, page: Page): { title: string; y:
  * Signets (conception §2.9) : un par page (son nom), et dessous les titres de niveau 1 et 2 de la page.
  * Le lecteur PDF ouvre le panneau des signets.
  */
-function addOutline(pdf: PDFDocument, doc: SpecDocument): void {
-  const ctx = pdf.context, pages = pdf.getPages();
+function addOutline(pdf: PDFDocument, doc: SpecDocument, kept: Map<string, PDFPage>): void {
+  const ctx = pdf.context;
   const root = ctx.nextRef();
-  type Node = { ref: PDFRef; title: string; page: number; top: number; kids: Node[] };
-  const nodes: Node[] = contentPages(doc).map((pg, i) => ({
-    ref: ctx.nextRef(), title: pg.name || `Page ${i + 1}`, page: i, top: pg.size.h * MM_PT,
-    kids: pageHeadings(doc, pg).map(h => ({ ref: ctx.nextRef(), title: h.title, page: i, top: (pg.size.h - h.y) * MM_PT, kids: [] }))
-  }));
+  type Node = { ref: PDFRef; title: string; page: PDFPage; top: number; kids: Node[] };
+  const nodes: Node[] = contentPages(doc).map((pg, i) => ({ pg, i, p: kept.get(pg.id) })).flatMap(({ pg, i, p }) => (!p ? [] : [{
+    ref: ctx.nextRef(), title: pg.name || `Page ${i + 1}`, page: p, top: pg.size.h * MM_PT,
+    kids: pageHeadings(doc, pg).map(h => ({ ref: ctx.nextRef(), title: h.title, page: p, top: (pg.size.h - h.y) * MM_PT, kids: [] }))
+  }]));
   const write = (list: Node[], parent: PDFRef) => {
     list.forEach((n, i) => {
-      const dest = ctx.obj([pages[n.page]!.ref, PDFName.of("XYZ"), PDFNull, PDFNumber.of(Math.round(n.top)), PDFNull]);
+      const dest = ctx.obj([n.page.ref, PDFName.of("XYZ"), PDFNull, PDFNumber.of(Math.round(n.top)), PDFNull]);
       const d = ctx.obj({ Title: PDFHexString.fromText(n.title), Parent: parent, Dest: dest });
       if (i > 0) d.set(PDFName.of("Prev"), list[i - 1]!.ref);
       if (i < list.length - 1) d.set(PDFName.of("Next"), list[i + 1]!.ref);
@@ -207,13 +227,54 @@ export function itemMatrix(it: SceneItem, pageH: number): [number, number, numbe
   return [ax - ox, ay - oy, bx - ox, by - oy, ox, oy];
 }
 
+interface Original { page: PDFEmbeddedPage; w: number; h: number; rot: number }
+
+/** Pages d'un PDF incorporées telles quelles, ensemble (polices partagées). Absentes : celles que cela changerait. */
+async function embedOriginals(pdf: PDFDocument, bytes: Uint8Array, pages: number[]): Promise<Map<number, Original>> {
+  const src = await PDFDocument.load(bytes), out = new Map<number, Original>();
+  // Calques masqués : ils réapparaîtraient.
+  const layers = src.catalog.lookupMaybe(PDFName.of("OCProperties"), PDFDict)?.lookupMaybe(PDFName.of("D"), PDFDict);
+  if ((layers?.lookupMaybe(PDFName.of("OFF"), PDFArray)?.size() ?? 0) > 0 || layers?.has(PDFName.of("BaseState"))) return out;
+  const kept = pages.filter(n => {
+    const p = src.getPages()[n - 1];
+    if (!p?.node.Contents()) return false;
+    // Une page incorporée perd ses annotations (surlignages, champs) ; les liens, eux, ne se voient pas.
+    const notes = p.node.Annots();
+    for (let i = 0; i < (notes?.size() ?? 0); i++) if (notes!.lookupMaybe(i, PDFDict)?.lookupMaybe(PDFName.of("Subtype"), PDFName) !== PDFName.of("Link")) return false;
+    return true;
+  });
+  const boxes = kept.map(n => {
+    const p = src.getPages()[n - 1]!, c = p.getCropBox(), m = p.getMediaBox();
+    return { left: Math.max(c.x, m.x), bottom: Math.max(c.y, m.y), right: Math.min(c.x + c.width, m.x + m.width), top: Math.min(c.y + c.height, m.y + m.height) };
+  });
+  const done = kept.length ? await pdf.embedPages(kept.map(n => src.getPages()[n - 1]!), boxes) : [];
+  kept.forEach((n, i) => out.set(n, { page: done[i]!, w: boxes[i]!.right - boxes[i]!.left, h: boxes[i]!.top - boxes[i]!.bottom, rot: ((src.getPages()[n - 1]!.getRotation().angle % 360) + 360) % 360 }));
+  return out;
+}
+
+/** Page d'origine dans le rectangle `f` (mm), tournée comme elle s'affiche (/Rotate, sens horaire). */
+function drawOriginal(p: PDFPage, o: Original, f: { x: number; y: number; w: number; h: number }, opacity: number): void {
+  const X = f.x * MM_PT, Y = -(f.y + f.h) * MM_PT, W = f.w * MM_PT, H = f.h * MM_PT, { w, h } = o;
+  const m: [number, number, number, number, number, number] = o.rot === 90 ? [0, -H / w, W / h, 0, X, Y + H] : o.rot === 180 ? [-W / w, 0, 0, -H / h, X + W, Y + H]
+    : o.rot === 270 ? [0, H / w, -W / h, 0, X + W, Y] : [W / w, 0, 0, H / h, X, Y];
+  p.pushOperators(pushGraphicsState(), concatTransformationMatrix(...m));
+  p.drawPage(o.page, { x: 0, y: 0, opacity });
+  p.pushOperators(popGraphicsState());
+}
+
 async function drawItem(p: PDFPage, pageH: number, it: SceneItem, font: (k: FontKey) => Promise<PDFFont>,
-  image: (id: string, w: number, h: number) => Promise<PDFImage | null> = async () => null): Promise<void> {
+  image: (id: string, w: number, h: number) => Promise<PDFImage | null> = async () => null,
+  original: (ref: PdfRef) => Promise<Original | null> = async () => null): Promise<void> {
   p.pushOperators(pushGraphicsState(), concatTransformationMatrix(...itemMatrix(it, pageH)));
   // Repère de l'objet : x vers la droite, y vers le HAUT (en points) ; une image occupe [y, y+h] mm vers le bas.
   for (const im of it.images ?? []) {
-    const img = await image(im.asset, im.w, im.h);
-    if (img) p.drawImage(img, { x: im.x * MM_PT, y: -(im.y + im.h) * MM_PT, width: im.w * MM_PT, height: im.h * MM_PT, opacity: im.opacity });
+    const f = wholeImage(im), page = im.pdf ? await original(im.pdf) : null, img = page ? null : await image(im.asset, f.w, f.h);
+    if (page || img) {
+      if (im.crop) p.pushOperators(pushGraphicsState(), rectangle(im.x * MM_PT, -(im.y + im.h) * MM_PT, im.w * MM_PT, im.h * MM_PT), clip(), endPath());
+      if (page) drawOriginal(p, page, f, im.opacity);
+      else if (img) p.drawImage(img, { x: f.x * MM_PT, y: -(f.y + f.h) * MM_PT, width: f.w * MM_PT, height: f.h * MM_PT, opacity: im.opacity });
+      if (im.crop) p.pushOperators(popGraphicsState());
+    }
     else for (const path of missingImagePaths(im.w, im.h)) p.drawSvgPath(path.d, { x: im.x * MM_PT, y: -im.y * MM_PT, scale: MM_PT, ...(path.fill ? { color: color(path.fill) } : {}), borderColor: color(path.stroke!), borderWidth: path.width });
   }
   for (const path of it.paths) {

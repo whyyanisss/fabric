@@ -2,7 +2,7 @@ import type { Palette } from "./paint.ts";
 
 export const SCHOOL = "Master SESI, Sorbonne Université";
 
-export interface CoverInfo { title: string; subtitle?: string; author: string; date: string; seed: number; /** Absente : celle du modèle. */ palette?: string; /** Contours d'un texte gras, posé en (0, 0) sur sa ligne de base (mm) : « Verre » les déforme. */ outline?: (text: string, size: number) => string }
+export interface CoverInfo { title: string; subtitle?: string; author: string; date: string; seed: number; /** Type de document. */ kind?: string; /** Absente : celle du modèle. */ palette?: string; /** Contours d'un texte gras, posé en (0, 0) sur sa ligne de base (mm) : « Verre » les déforme. */ outline?: (text: string, size: number) => string }
 
 export interface Line {
   /** Point de départ (ou milieu, ou fin, selon `align`) de la première ligne de base, en mm. */
@@ -38,12 +38,12 @@ interface Layout {
 }
 
 /** Les mentions d'une page de garde, dans le même ordre de lecture pour tous les modèles. */
-export function texts({ title, subtitle, author, date }: CoverInfo, l: Layout): Line[] {
+export function texts({ title, subtitle, author, date, kind }: CoverInfo, l: Layout): Line[] {
   const max = l.max ?? 184, right = l.date === undefined;
   return [
     { x: 13, y: 17, mm: 4, text: SCHOOL, color: l.head, bold: true },
     /* Le type de document se pose juste au-dessus du titre, d’une ou deux lignes (estimation). */
-    { x: 13, y: l.title - l.mm * (title.length * l.mm * .52 <= max ? 1.15 : 2.6), mm: 4.4, text: "Rapport de projet", color: l.ink, bold: true },
+    { x: 13, y: l.title - l.mm * (title.length * l.mm * .52 <= max ? 1.15 : 2.6), mm: 4.4, text: kind || "Rapport de projet", color: l.ink, bold: true },
     { x: 13, y: l.title, mm: l.mm, text: title, color: l.ink, max, rows: 2, bold: true, bottom: true },
     { x: 13, y: l.sub, mm: 5, text: subtitle || "Sous-titre ou sujet du projet", color: l.ink, max, rows: 1 },
     { x: 13, y: l.foot, mm: 3.2, text: "Auteur", color: l.ink, bold: true },

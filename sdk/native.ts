@@ -69,7 +69,4 @@ export function fromBase64(b64: string): Uint8Array {
   return out;
 }
 
-export async function sha1Hex(bytes: Uint8Array): Promise<string> {
-  const h = new Uint8Array(await crypto.subtle.digest("SHA-1", bytes as BufferSource));
-  return [...h].map(b => b.toString(16).padStart(2, "0")).join("");
-}
+export { sha1Hex } from "./hash.ts";

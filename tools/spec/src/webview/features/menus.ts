@@ -9,19 +9,25 @@ import { TABLE_TEMPLATES } from "../../core/tables/tables.ts";
 import { CAPTION_LABEL, TOC_LABEL, type CaptionKind, type TocKind } from "../../core/docs/docfields.ts";
 import { documentMenuItems, insertMenuItems } from "../panels/docPanel.ts";
 import { componentMenuItems } from "../panels/components.ts";
+import { removeComponent } from "./componentOps.ts";
 import { openGrid, openPageSetup } from "../dialogs/pageSetup.ts";
 import { icon } from "../app/icons.ts";
 import { showMenu, type MenuItem } from "../dialogs/menu.ts";
 import { actions } from "../app/actions.ts";
 import { $, currentPage, flash, pointer, sel, sync, vscode, workspace } from "../app/context.ts";
 import { openFonts } from "./docFonts.ts";
-import { requestImage } from "./images.ts";
+import { hasPhone, requestImage, requestPhonePhotos } from "./images.ts";
+import { hasPdf, requestPdf } from "./pdf.ts";
 import { gridCtx, newMaster, setupCtx } from "./pages.ts";
 import { openCoverPicker } from "./cover.ts";
 import { openTables } from "./tables.ts";
 import { addText, editor } from "./text.ts";
 import { anchorMenuItems, anchorSelection, detachSelection, insertTableInText } from "./embed.ts";
-import { makeRevisionSheet, openFind, pasteMarkdown } from "./notes.ts";
+import { makeRevisionSheet, pasteMarkdown } from "./notes.ts";
+import { openFind } from "./find.ts";
+import { openCheck } from "./check.ts";
+import { arrangeDiagram, canArrange } from "./arrange.ts";
+import { IN_VSCODE, present } from "./present.ts";
 import { fit, fitMode, setZoom, zoom } from "./zoom.ts";
 
 /** Menus de la barre d'outils : blocs, formes, Insérer, Document, zoom. */
@@ -40,7 +46,7 @@ function catalogItems(choose: (tool: `block:${string}` | `comp:${string}`, label
     keywords: `${p.keywords} ${CATEGORIES[p.props.category].label}`, checked: sel.tool === `block:${p.id}`,
     run: () => choose(`block:${p.id}`, p.label)
   });
-  const comps = componentMenuItems(sync.doc, sel.tool, (key, def) => choose(`comp:${key}`, def.name));
+  const comps = componentMenuItems(sync.doc, sel.tool, (key, def) => choose(`comp:${key}`, def.name), sync.editable ? removeComponent : undefined);
   return [
     ...BLOCK_PRESETS.filter(p => p.group === "base").map(item), "-",
     ...BLOCK_PRESETS.filter(p => p.group === "function").map(item), "-",
@@ -85,6 +91,8 @@ export function openQuickAdd(el?: HTMLElement): void {
     { label: "Tableau : choisir la taille…", icon: icon("table"), hint: "G", keywords: "lignes colonnes grille", run: () => openTables() },
     ...TABLE_TEMPLATES.map(t => item(`table:${t.id}`, t.label, `tableau ${t.keywords}`, "Tableau", icon("table"))),
     { label: "Image…", icon: icon("image"), hint: "PNG, JPEG, SVG", keywords: "photo figure", run: () => requestImage(at) },
+    ...(hasPhone() ? [{ label: "Photo du téléphone", icon: icon("image"), keywords: "iphone image qr", run: () => requestPhonePhotos(at) }] : []),
+    ...(hasPdf() ? [{ label: "Pages d'un PDF…", icon: icon("image"), keywords: "td sujet importer reprendre modifier", run: () => requestPdf() }] : []),
     item("math", "Formule", "equation maths tex latex", "M", icon("math")),
     item("plot", "Graphique (courbes)", "courbe fonction axes plot", "", icon("plot")),
     item("code", "Bloc de code", "verilog programme source", "K", icon("code")),
@@ -125,6 +133,8 @@ export function openInsertMenu(el: HTMLElement = $("#tool-insert")): void {
     insertField: f => insertFieldAnywhere(f),
     tables: () => openTables(el),
     image: () => requestImage(null),
+    ...(hasPdf() ? { pdf: () => requestPdf() } : {}),
+    ...(hasPhone() ? { phone: () => requestPhonePhotos(null) } : {}),
     flowText: () => addText(undefined, true, true),
     tableInText: () => insertTableInText(),
     anchor: () => anchorSelection(),
@@ -140,9 +150,9 @@ export function openDocumentMenu(el: HTMLElement = $("#docbtn")): void {
     pageSetup: () => { const p = currentPage(); if (p) openPageSetup($("#pagefmt"), p.id, setupCtx); },
     grid: () => openGrid($("#gridbtn"), gridCtx),
     cover: () => openCoverPicker(),
-    newMaster: () => newMaster(currentPage()?.id ?? sync.doc?.pages[0]?.id ?? ""),
+    newMaster: kind => newMaster(currentPage()?.id ?? sync.doc?.pages[0]?.id ?? "", kind),
     viewJson: () => actions.viewJson!(el),
-    find: openFind, pasteMarkdown: () => void pasteMarkdown(), revision: makeRevisionSheet
+    find: () => openFind(), replace: () => openFind(true), check: openCheck, ...(IN_VSCODE ? {} : { present }), ...(canArrange() ? { arrange: arrangeDiagram } : {}), pasteMarkdown: () => void pasteMarkdown(), revision: makeRevisionSheet
   }));
 }
 

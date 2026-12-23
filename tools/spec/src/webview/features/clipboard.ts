@@ -1,7 +1,10 @@
 import { copyObjects, parseClip, pasteObjects, type Clip } from "../../core/model/index.ts";
 import { type RtDoc } from "../../core/text/index.ts";
 import { isImageMime } from "../../core/images/image.ts";
-import { PASTE_OFFSET, currentPage, edit, flash, pointer, sel, sync } from "../app/context.ts";
+import { createTable } from "../../core/tables/tables.ts";
+import { gridTable, parseGrid } from "../../core/tables/grid.ts";
+import { cellsText, pasteCells, runTableOp } from "./tables.ts";
+import { PASTE_OFFSET, currentPage, edit, flash, fonts, pointer, sel, sync } from "../app/context.ts";
 import { boxOf } from "../../core/model/objectOps.ts";
 import { union } from "../../core/geometry/geometry.ts";
 import { sendImageFile } from "./images.ts";
@@ -19,6 +22,15 @@ let clipboard: { clip: Clip; pasted: number } | null = null;
 export function copySelection(cut: boolean, data: DataTransfer | null): boolean {
   const doc = sync.doc;
   if (!doc || !sel.ids.length) return false;
+  // Des cases choisies : leur contenu, à coller ici ou dans un tableur.
+  const cells = sel.cell ? cellsText() : null;
+  if (cells !== null) {
+    clipboard = null;
+    if (data) data.setData("text/plain", cells); else void navigator.clipboard?.writeText(cells).catch(() => {});
+    if (cut) runTableOp("clear");
+    flash(cut ? "Cases coupées." : "Cases copiées.");
+    return true;
+  }
   const clip = copyObjects(doc, sel.ids);
   clipboard = { clip, pasted: 0 };
   data?.setData("text/plain", JSON.stringify(clip));
@@ -49,6 +61,16 @@ export function pasteFrom(text: string | null, at?: { pageId: string; x: number;
     let ids: string[] = [];
     edit(d => { ids = pasteObjects(d, c, page.id, dx, dy); });
     sel.select(ids);
+    return;
+  }
+  if (text && !clip && pasteCells(text)) return;
+  const grid = text ? parseGrid(text) : null;
+  if (grid && fonts) {
+    const [mt, mr, , ml] = page.margins, room = page.size.w - ml - mr, props = gridTable(grid, room), w = props.cols.reduce((a, b) => a + b, 0);
+    const o = createTable(page.id, here ? Math.max(ml, Math.min(Math.round(here.x), page.size.w - mr - w)) : ml, here ? Math.round(here.y) : mt, props, fonts);
+    edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === page.id)!.order.push(o.id); });
+    sel.select([o.id]);
+    flash(`Tableau collé : ${grid.length} lignes, ${grid[0]!.length} colonnes.`);
     return;
   }
   if (text && text.trim()) {

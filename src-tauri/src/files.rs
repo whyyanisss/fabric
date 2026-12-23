@@ -88,6 +88,22 @@ pub async fn rename(from: String, to: String) -> Result<(), String> {
     fs::rename(&from, &to).map_err(|e| err(e, &from))
 }
 
+/// Supprime définitivement le contenu de `.corbeille` et celui de ses versions. Un lien n'est pas suivi.
+pub fn empty_bin(data: &Path) -> Result<(), String> {
+    for dir in [data.join(".corbeille"), data.join(".versions").join(".corbeille")] {
+        if !fs::symlink_metadata(&dir).map(|m| m.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        for entry in fs::read_dir(&dir).map_err(|e| err(e, &dir.to_string_lossy()))?.flatten() {
+            let path = entry.path();
+            let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            let gone = if is_dir { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };
+            gone.map_err(|e| err(e, &path.to_string_lossy()))?;
+        }
+    }
+    Ok(())
+}
+
 #[derive(Serialize)]
 pub struct Entry {
     name: String,

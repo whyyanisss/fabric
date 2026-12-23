@@ -25,6 +25,16 @@ test("plusieurs lignes choisies avancent puis reculent ensemble", () => {
   assert.equal(apply(out, tabEdit(out, 0, out.length, 8, true)), v);
 });
 
+test("une seule ligne choisie, en entier ou en partie : décalée, jamais effacée", () => {
+  const v = "lw r8\naddu r9\nnop";
+  for (const [a, b] of [[6, 13], [6, 14], [8, 10]] as const) {
+    const e = tabEdit(v, a, b, 8, false), out = apply(v, e);
+    assert.equal(out, "lw r8\n        addu r9\nnop");
+    assert.equal(out.slice(e.start, e.end), "        addu r9", "la ligne reste choisie");
+    assert.equal(apply(out, tabEdit(out, e.start, e.end, 8, true)), v);
+  }
+});
+
 test("tabulations collées : développées jusqu'au taquet ; Entrée garde le retrait", () => {
   assert.equal(expandTabs("loop:\tlw\t$8, 0($4)", 8), "loop:   lw      $8, 0($4)");
   assert.equal(apply("    nop", newlineEdit("    nop", 7, 7)), "    nop\n    ");

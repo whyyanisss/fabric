@@ -44,6 +44,19 @@ export const win = {
   fit: (width: number, height: number) => platform.window.fit(width, height)
 };
 
+/**
+ * Demande de navigation venue d'un autre script de la page (sdk/palette.ts) : lui n'a pas accès au document ouvert,
+ * donc c'est ici qu'on l'enregistre ou qu'on pose la question.
+ */
+export interface GoRequest { url: string; size?: { width: number; height: number }; beside?: boolean }
+if (typeof document !== "undefined" && typeof addEventListener === "function") {
+  addEventListener("fabric:go", e => {
+    const { url, size, beside } = (e as CustomEvent<GoRequest>).detail;
+    const run = () => navigate(new URL(url), size);
+    void (beside ? inNewWindow(run) : run());
+  });
+}
+
 // Dans une page d'outil seulement : le logo de la barre et Alt+Origine reviennent au lanceur.
 if (typeof document !== "undefined" && location.pathname.includes("/tools/")) {
   const home = () => void navigate(appRoot());

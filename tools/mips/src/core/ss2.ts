@@ -34,6 +34,17 @@ interface Pending {
   target: boolean;
 }
 
+/** Instruction dans le buffer, du cycle `from` au cycle `to` compris (celui de son lancement ou de son annulation). */
+export interface Buffered {
+  text: string;
+  from: number;
+  to: number;
+  /** Chargée à la suite d'un branchement pris, puis invalidée. */
+  cancelled: boolean;
+}
+
+export interface SuperscalarView { slots: Slot[]; stats: PipelineStats; buffer: Buffered[] }
+
 interface State {
   d: number;
   writers: Map<number, Writer>;
@@ -63,6 +74,7 @@ interface State {
   /** Saut pris lancé, dont les instructions chargées à tort restent à montrer. */
   cancel: { decode: number; wrong: WrongPath; after: number } | null;
   slots: Slot[];
+  buffer: Buffered[];
   stalls: number;
   lost: number;
 }
@@ -70,12 +82,12 @@ interface State {
 const start = (): State => ({
   d: 2, writers: new Map(), lanes: [{ x: 0, m: 0, w: 0 }, { x: 0, m: 0, w: 0 }],
   lastX: 0, lastM: 0, lastW: 0, lastAccess: 0, previous: 1, queue: [], received: 0, launched: 0, launches: [],
-  fetches: new Map(), group: -1, start: 0, jump: null, redirect: 0, blocked: null, cancel: null, slots: [], stalls: 0, lost: 0
+  fetches: new Map(), group: -1, start: 0, jump: null, redirect: 0, blocked: null, cancel: null, slots: [], buffer: [], stalls: 0, lost: 0
 });
 
 const clone = (s: State): State => ({
   ...s, writers: new Map(s.writers), lanes: s.lanes.map(l => ({ ...l })), queue: [...s.queue], launches: [...s.launches],
-  fetches: new Map(s.fetches), slots: [...s.slots]
+  fetches: new Map(s.fetches), slots: [...s.slots], buffer: [...s.buffer]
 });
 
 export interface SuperscalarOptions {
@@ -90,7 +102,7 @@ export class Superscalar {
   readonly delaySlot: boolean;
   private readonly keep: number;
   private state = start();
-  private shown: { slots: Slot[]; stats: PipelineStats } | null = null;
+  private shown: SuperscalarView | null = null;
 
   constructor(options: SuperscalarOptions) {
     this.forwarding = options.forwarding;
@@ -116,11 +128,13 @@ export class Superscalar {
   }
 
   /** Chronogramme tel qu'il serait si rien ne suivait les instructions reçues. */
-  view(): { slots: Slot[]; stats: PipelineStats } {
+  view(): SuperscalarView {
     if (!this.shown) {
       const s = clone(this.state);
       while (s.queue.length) this.cycle(s);
-      this.shown = { slots: s.slots, stats: { instructions: s.launched, cycles: s.lastW, stalls: s.stalls, flushes: s.lost } };
+      // Premier DEC possible pour l'instruction suivante : une voie libre et, après un saut pris, la cible chargée.
+      const next = Math.max(Math.min(...s.lanes.map(l => l.x)), s.jump === null ? 0 : s.redirect + 1);
+      this.shown = { slots: s.slots, buffer: s.buffer, stats: { instructions: s.launched, cycles: s.launched ? next - 2 : 0, span: s.lastW, stalls: s.stalls, flushes: s.lost } };
     }
     return this.shown;
   }
@@ -143,6 +157,12 @@ export class Superscalar {
   private add(s: State, slot: Slot): void {
     s.slots.push(slot);
     if (s.slots.length > this.keep * 1.5) s.slots.splice(0, s.slots.length - this.keep);
+  }
+
+  private hold(s: State, text: string, from: number, to: number, cancelled = false): void {
+    if (from > to) return;
+    s.buffer.push({ text, from, to, cancelled });
+    if (s.buffer.length > this.keep * 1.5) s.buffer.splice(0, s.buffer.length - this.keep);
   }
 
   /** Lance au cycle `s.d` ce qui peut l'être, puis passe au cycle suivant. */
@@ -179,14 +199,15 @@ export class Superscalar {
       }
       s.queue.shift();
       const n = ++s.launched;
-      // Dans le tampon, elle reste en IFC depuis le lancement précédent (ou depuis son chargement, après un saut).
-      const fetch = item.target ? this.fetched(s, item) : s.previous;
+      // Dans le tampon, elle reste en IFC depuis le lancement précédent, ou depuis son chargement (cible d'un saut et sa voisine).
+      const fetch = Math.max(this.fetched(s, item), s.previous);
       const stalls = w - d - 3;
       const slot: Slot = {
         n, pc: item.pc, text: info.text, enter: [fetch, d], x, after: [m, w], shared: launched.length > 0,
         flushed: false, stalls, cause: stalls ? cause : null, forwards
       };
       this.add(s, slot);
+      this.hold(s, info.text, this.fetched(s, item) + 1, d);
       launched.push(slot);
       s.blocked = null;
       s.stalls += stalls;
@@ -220,10 +241,14 @@ export class Superscalar {
   /** Instructions qui suivaient en mémoire et se trouvaient dans le tampon quand le saut a été décidé. */
   private flush(s: State, wrong: WrongPath, last: number, decode: number): void {
     let fetch = s.fetches.get(this.lastGroup(s)) ?? 1, count = 0;
-    for (const [k, instruction] of wrong.entries()) {
+    // Le matériel charge aussi ce qui suit la fin du code : « x », « y », « z », comme dans le cours.
+    for (let k = 0; k < 3; k++) {
+      const known = wrong[k], instruction = known ?? { pc: last + 4 * (k + 1), text: "xyz"[k - wrong.length]! };
       // Nouveau couple : au cycle suivant, s'il reste deux places.
-      if (instruction.pc % 8 !== 4 || instruction.pc !== last + 4 * (k + 1)) fetch = Math.max(fetch + 1, this.launch(s, s.launched + k - 2));
+      if (instruction.pc % 8 !== 4 || instruction.pc !== last + 4 * (k + 1)) fetch = Math.max(fetch + 1, this.launch(s, s.launched + k - 3));
       if (fetch > decode) break;
+      this.hold(s, instruction.text, fetch + 1, decode, true);
+      if (!known) continue;
       this.add(s, { n: 0, ...instruction, enter: [fetch], x: decode + 1, flushed: true, stalls: 0, cause: null, forwards: [] });
       count++;
     }
@@ -236,11 +261,4 @@ export class Superscalar {
     if (!head) return s.group;
     return head.start < s.launched ? head.group : head.group - 1;
   }
-}
-
-/** Placement d'un code dessiné (SPEC) : chaque ligne une fois, telle qu'écrite, sans saut pris. */
-export function ss2(list: readonly Decoded[], forwarding: boolean): Slot[] {
-  const model = new Superscalar({ forwarding, delaySlot: true, keep: Infinity });
-  list.forEach((info, i) => model.push({ pc: 4 * i, info, taken: false }));
-  return model.view().slots;
 }

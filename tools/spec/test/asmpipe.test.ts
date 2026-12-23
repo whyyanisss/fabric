@@ -1,11 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SAMPLE_ASM, scheduleOf } from "../src/core/asmpipe/asmpipe.ts";
-import { readAsm, schedule, type ScheduleOptions } from "../src/core/asmpipe/schedule.ts";
+import { SAMPLE_ASM, asmPipeScene, createAsmPipe, scheduleOf } from "../src/core/asmpipe/asmpipe.ts";
+import { readAsm, schedule, type ScheduleOptions } from "../../mips/src/core/schedule.ts";
 import { cellAt, stageNames } from "../../mips/src/core/pipeline.ts";
+import { bufferAt, PLACES } from "../../mips/src/core/chart.ts";
+import { FONTS } from "./fonts.ts";
 
-const base: ScheduleOptions = { depth: 5, ways: 1, forwarding: true };
-const run = (src: string, more: Partial<ScheduleOptions> = {}) => schedule(src, { ...base, ...more });
+const base: ScheduleOptions = { depth: 5, ways: 1, forwarding: true, taken: false, delaySlot: true };
+const run = (src: string, more: Partial<ScheduleOptions> = {}) => schedule(readAsm(src), { ...base, ...more });
 const rows = (src: string, more: Partial<ScheduleOptions> = {}) => run(src, more).slots.map(s => [...s.enter, s.x]);
 /** Suspensions de la dernière instruction, et étage où elle reçoit son bypass. */
 const last = (src: string, forwarding = true) => {
@@ -59,11 +61,11 @@ test("un branchement attend avant DEC, un calcul avant EXE", () => {
 });
 
 // Cases d'une ligne, cycle par cycle : « . » avant le chargement, minuscule quand l'instruction attend.
-const chart = (src: string, forwarding = true) => {
-  const s = run(src, { ways: 2, forwarding }), names = stageNames(5);
+const chart = (src: string, more: Partial<ScheduleOptions> = {}) => {
+  const s = run(src, { ways: 2, ...more }), names = stageNames(5);
   return s.slots.map(slot => {
     let line = "";
-    for (let c = 1; c <= s.cycles; c++) {
+    for (let c = 1; c <= s.span; c++) {
       const at = cellAt(slot, c, names), letter = at ? at.stage[0]! : ".";
       line += at?.wait ? letter.toLowerCase() : letter;
     }
@@ -90,7 +92,7 @@ test("SS2, exemple 0 du cours : bulles nop*, attentes et bypass", () => {
   ]);
   assert.deepEqual(arrows(EX0), ["sll r6, r6, 1: r6 MEM>EXE", "sw r6, 0(r5): r6 EXE>EXE", "bne r5, r7, loop: r5 EXE>DEC"]);
   const s = run(EX0, { ways: 2 });
-  assert.deepEqual([s.instructions, s.cycles], [6, 10]);
+  assert.deepEqual([s.instructions, s.cycles, s.span], [6, 6, 10]);
 });
 
 test("SS2, exemple 1 du cours : voies indépendantes et un seul accès mémoire", () => {
@@ -119,5 +121,95 @@ test("SS2, règle 13 : deux écritures du même registre ne sont pas en WBK ense
 });
 
 test("superscalaire : toujours 5 étages", () => {
-  assert.deepEqual(scheduleOf({ source: "add r1,r2,r3", ways: 2, depth: 7 }).cycles, 5);
+  assert.deepEqual(scheduleOf({ source: "add r1,r2,r3", ways: 2, depth: 7 }).span, 5);
+});
+
+/* ---------- Branchements pris ---------- */
+
+const FORWARD = "beq r1, r0, fin\nadd r2, r3, r4\nadd r5, r3, r4\nadd r6, r3, r4\nfin: sub r7, r3, r4\nnop";
+
+test("branchement pris vers l'avant : annulation, puis la cible", () => {
+  assert.deepEqual(chart(FORWARD, { ways: 1, taken: true, delaySlot: false }), ["beq   IDEMW...", "add   .IX.....", "fin:  ..IDEMW.", "nop   ...IDEMW"]);
+  assert.deepEqual(chart(FORWARD, { ways: 1, taken: true }), ["beq   IDEMW...", "add   .IDEMW..", "fin:  ..IDEMW.", "nop   ...IDEMW"]);
+  assert.equal(run(FORWARD, { taken: true, delaySlot: false }).flushes, 1);
+  assert.deepEqual(run(FORWARD, { depth: 7, taken: true }).slots.map(s => s.flushed), [false, false, true, false, false]);
+});
+
+test("branchement non pris : le delay slot ne change rien", () => {
+  assert.deepEqual(rows(FORWARD), rows(FORWARD, { delaySlot: false }));
+  assert.equal(run(FORWARD).slots.length, 6);
+});
+
+test("boucle prise : la cible est montrée une fois, puis le dessin s'arrête", () => {
+  const s = run(`${SAMPLE_ASM}\nadd r1, r2, r3`, { taken: true });
+  assert.deepEqual(s.slots.map(x => x.text.split(" ")[0]), ["loop:", "addi", "sw", "addiu", "bne", "nop", "loop:"]);
+  assert.equal(run("x: b x", { taken: true, delaySlot: false }).slots.length, 2);
+});
+
+test("cible inconnue : les instructions annulées ferment le dessin", () => {
+  for (const jump of ["jr r31", "beq r1, r0, ailleurs"]) {
+    const s = run(`${jump}\nadd r2, r3, r4\nadd r5, r3, r4`, { taken: true, delaySlot: false });
+    assert.deepEqual(s.slots.map(x => x.flushed), [false, true], jump);
+    assert.deepEqual([s.cycles, s.span], [2, 5]);
+  }
+  assert.equal(run("nop\nb x", { taken: true }).slots.length, 2);
+});
+
+test("superscalaire, boucle prise : la cible garde sa vraie voisine de lancement", () => {
+  assert.deepEqual(chart(`loop: ${EX1}`, { taken: true }).slice(-2), ["loop: ......IDEMW.", "lw    ......IDEeMW"]);
+  assert.deepEqual(chart("x: add r1,r2,r3\nadd r4,r5,r6\nb x\nnop", { taken: true }).slice(-2), ["x:    ...IDEMW", "add   ...IDEMW"]);
+});
+
+/* ---------- Cycles d'IFC à IFC, buffer d'instructions ---------- */
+
+/** Une ligne par place du buffer, une colonne par cycle. */
+const buffer = (src: string, cycles: number, more: Partial<ScheduleOptions> = {}) => {
+  const s = run(src, { ways: 2, ...more });
+  return Array.from({ length: PLACES }, (_, k) => Array.from({ length: cycles }, (_, c) => bufferAt(s.buffer, c + 1)[k]?.op ?? "-").join(" "));
+};
+
+test("cours : 7 cycles par tour pour l'exemple 0, 6 pour l'exemple 1, d'IFC à IFC", () => {
+  const turn = (src: string) => { const s = run(`loop: ${src}`, { ways: 2, taken: true }); return [s.instructions, s.cycles]; };
+  assert.deepEqual(turn(EX0), [6, 7]);
+  assert.deepEqual(turn(EX1), [8, 6]);
+});
+
+test("scalaire : le tour finit à l'IFC de la cible, qui n'est pas comptée", () => {
+  for (const delaySlot of [false, true]) for (const depth of [5, 7] as const) {
+    const s = run(SAMPLE_ASM, { taken: true, delaySlot, depth });
+    assert.equal(s.cycles, s.slots.at(-1)!.enter[0]! - 1);
+    assert.equal(s.instructions, delaySlot ? 6 : 5);
+  }
+});
+
+test("buffer : le schéma du cours pour l'exemple 0, x et y compris", () => {
+  assert.deepEqual(buffer(`loop: ${EX0}`, 11, { taken: true }), [
+    "- lw sll sw sw bne bne - lw sll sw",
+    "- sll sw addiu addiu nop nop - sll sw addiu",
+    "- - addiu bne bne x x - - addiu bne",
+    "- - - nop nop y y - - - nop"
+  ]);
+});
+
+test("buffer : jamais plus de quatre instructions, avec ou sans bypass ni delay slot", () => {
+  for (const forwarding of [false, true]) for (const delaySlot of [false, true]) for (const taken of [false, true]) for (const src of [EX0, EX1, SAMPLE_ASM.slice(6), FORWARD]) {
+    const s = run(`loop: ${src}`, { ways: 2, forwarding, delaySlot, taken });
+    for (let c = 1; c <= s.span; c++) assert.ok(bufferAt(s.buffer, c).length <= PLACES, `${src} cycle ${c}`);
+  }
+});
+
+test("dessin : l'opcode seul, sans étiquette ni opérandes", () => {
+  const o = createAsmPipe("p", 0, 0, FONTS), texts = asmPipeScene(o, FONTS).fragments.map(t => t.text);
+  for (const op of ["lw", "addi", "sw", "addiu", "bne", "nop"]) assert.ok(texts.includes(op), op);
+  assert.ok(!texts.some(t => /loop|0\(r4\)|dépendances|→|attend/.test(t)));
+});
+
+test("dessin : toutes les coordonnées sont valides et restent dans le bloc", () => {
+  for (const ways of [1, 2] as const) for (const depth of [5, 7] as const) for (const cell of [4, 8, 14]) for (const taken of [false, true]) {
+    const o = createAsmPipe("p", 0, 0, FONTS, `${FORWARD}\nlw r1, 0(r2)\nbeq r1, r0, fin\nnop`);
+    o.props = { ...o.props, ways, depth, cell, taken, delaySlot: false, arrows: true };
+    const scene = asmPipeScene(o, FONTS);
+    for (const p of scene.paths) assert.doesNotMatch(p.d, /NaN|undefined|Infinity/);
+    for (const t of scene.fragments) assert.ok(t.x >= 0 && t.y > 0 && t.y <= scene.height, t.text);
+  }
 });

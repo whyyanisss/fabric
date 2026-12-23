@@ -98,6 +98,6 @@ export function portMoveUp(ix: Interaction, g: PortMove): void {
 export function portMagnet(ix: Interaction, g: Extract<Gesture, { kind: "move" }>, tol: number, locked: boolean, dx: number, dy: number): void {
   if (g.ids.length !== 1) return;
   const p = portSnap(ix.ctx.doc()!, g.ids[0]!, g.dx, g.dy, tol);
-  if (p.gy.length && !(locked && dy === 0)) { g.dy = p.dy; g.gy = p.gy; }
-  if (p.gx.length && !(locked && dx === 0)) { g.dx = p.dx; g.gx = p.gx; }
+  if (p.gy.length && !(locked && dy === 0)) { g.dy = p.dy; g.gy = p.gy; g.gaps = g.gaps?.filter(x => x.axis === "x"); }
+  if (p.gx.length && !(locked && dx === 0)) { g.dx = p.dx; g.gx = p.gx; g.gaps = g.gaps?.filter(x => x.axis === "y"); }
 }

@@ -3,7 +3,8 @@ import { fallbackFont, pickFont, type Family, type FontKey, type FontSet } from 
 import { INLINE_MATH_PT, type Align, type RtBlock, type RtDoc, type RtInline, type RtListItem, type RtMark, type RtMathRender } from "./richtext.ts";
 import { normalizePath } from "../geometry/paths.ts";
 import type { ScenePath } from "../shapes/shapes.ts";
-import { BLOCK_STYLES, CALLOUT_BOX, LINK_COLOR, RULE, TASK, CALLOUT_STYLE, CODE_BLOCK, DECO, HIGHLIGHT_COLOR, INLINE_CODE_COLOR, LIST, SCRIPT, PT_MM, TAB, TAB_STOP, baselineOffsetMm, lineHeightMm, snapMm, type BlockStyle } from "./styles.ts";
+import { codeGrid, gridFragments, gutterX, textCode } from "../code/code.ts";
+import { BLOCK_STYLES, CALLOUT_BOX, LINK_COLOR, RULE, TASK, CALLOUT_STYLE, CODE_BLOCK, DECO, HIGHLIGHT_COLOR, INLINE_CODE_COLOR, LIST, SCRIPT, PT_MM, TAB, TAB_STOP, baselineOffsetMm, lineHeightMm, lookStyle, sizedStyle, snapMm, type BlockStyle } from "./styles.ts";
 
 /**
  * Moteur de mise en page du texte riche. PUR et DÉTERMINISTE : mêmes polices + même document + même largeur
@@ -39,6 +40,8 @@ export interface TextRect {
   fill: string;
   stroke?: string;
   strokeWidth?: number;
+  /** Rayon des coins. */
+  r?: number;
 }
 
 export interface LayoutLine {
@@ -86,9 +89,12 @@ interface Style {
   shift: number;
   /** Formule en ligne : tracé composé et échelle (corps du bloc / corps de composition). */
   math?: { r: RtMathRender; k: number };
+  /** Mots d'un autre corps (aspect d'un titre, taille choisie) : leur ligne prend la hauteur qu'il leur faut. */
+  title?: BlockStyle;
   underline?: boolean;
   strike?: boolean;
-  highlight?: boolean;
+  /** Couleur du surlignage. */
+  highlight?: string;
 }
 
 interface Piece {
@@ -116,6 +122,8 @@ export interface LayoutOptions {
   family?: Family;
   /** Réduction du texte (corps choisi) : la hauteur des repères d'objets, en mm de page, est divisée par ce facteur. */
   embedK?: number;
+  /** Interligne des paragraphes (multiple du corps), à la place de celui du style. */
+  lead?: number;
 }
 
 /** Mise en page réduite ou agrandie d'un facteur k (corps de texte choisi, cellules de tableau). */
@@ -125,7 +133,7 @@ export function scaleLayout(l: TextLayout, k: number): TextLayout {
     width: l.width * k, height: l.height * k, lines: l.lines.map(x => ({ ...x, top: x.top * k, height: x.height * k, baseline: x.baseline * k })),
     fragments: l.fragments.map(fr => ({ ...fr, x: fr.x * k, y: fr.y * k, size: fr.size * k })),
     math: l.math.map(m => ({ ...m, x: m.x * k, y: m.y * k, k: m.k * k, base: m.base * k })),
-    rects: l.rects.map(rc => ({ ...rc, x: rc.x * k, y: rc.y * k, w: rc.w * k, h: rc.h * k }))
+    rects: l.rects.map(rc => ({ ...rc, x: rc.x * k, y: rc.y * k, w: rc.w * k, h: rc.h * k, ...(rc.r ? { r: rc.r * k } : {}) }))
   };
 }
 
@@ -150,7 +158,11 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
 
   /* ----- En ligne : nœuds → morceaux stylés → jetons (mots, espaces, sauts) ----- */
 
-  const inlineStyle = (base: BlockStyle, marks: RtMark[] = [], inCode = false, math?: RtMathRender): Style => {
+  const inlineStyle = (block: BlockStyle, marks: RtMark[] = [], inCode = false, math?: RtMathRender): Style => {
+    const level = inCode ? undefined : marks.find(m => m.type === "title")?.attrs?.level;
+    const pt = inCode ? undefined : marks.find(m => m.type === "size")?.attrs?.size;
+    const title = pt ? sizedStyle(block, pt) : level === undefined ? undefined : lookStyle(level);
+    const base: BlockStyle = title ? { ...title, color: block.color } : block;
     const has = (t: string) => marks.some(m => m.type === t);
     const code = has("code");
     const family = inCode || code ? "mono" : base.family === "sans" && opts.family ? opts.family : base.family;
@@ -160,8 +172,9 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
     const size = base.size * PT_MM;
     return {
       font: pickFont(family, weight, has("em")), size: script ? size * SCRIPT.scale : size, color, shift: script * size,
+      ...(title ? { title } : {}),
       ...(math ? { math: { r: math, k: base.size / INLINE_MATH_PT } } : {}),
-      ...(has("underline") || has("link") ? { underline: true } : {}), ...(has("strike") ? { strike: true } : {}), ...(has("highlight") ? { highlight: true } : {})
+      ...(has("underline") || has("link") ? { underline: true } : {}), ...(has("strike") ? { strike: true } : {}), ...(has("highlight") ? { highlight: marks.find(m => m.type === "highlight")?.attrs?.color ?? HIGHLIGHT_COLOR } : {})
     };
   };
 
@@ -300,7 +313,7 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
   /** Surlignage, souligné et barré d'un morceau : de fines barres dans `rects` (le surlignage est dessiné sous le texte). */
   const decorate = (p: Piece, x: number, baseline: number): void => {
     const st = p.style, base = st.size / (st.shift ? SCRIPT.scale : 1), t = Math.max(0.12, base * DECO.thickness);
-    if (st.highlight) out.rects.unshift({ x, y: baseline + base * DECO.hlTop, w: p.width, h: base * (DECO.hlBottom - DECO.hlTop), fill: HIGHLIGHT_COLOR });
+    if (st.highlight) out.rects.unshift({ x, y: baseline + base * DECO.hlTop, w: p.width, h: base * (DECO.hlBottom - DECO.hlTop), fill: st.highlight });
     if (st.underline) out.rects.push({ x, y: baseline + base * DECO.underlineAt, w: p.width, h: t, fill: st.color });
     if (st.strike) out.rects.push({ x, y: baseline + base * DECO.strikeAt, w: p.width, h: t, fill: st.color });
   };
@@ -314,7 +327,19 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
     const lh = snapMm(lineHeightMm(base));
     const baseOff = baselineOffsetMm(base.size, lineHeightMm(base), asc, desc);
     const lines = breakLines(tokenize(nodes, base, inCode), W);
+    let lineTop = top;
     lines.forEach((ln, li) => {
+      // Comme une ligne CSS : assez haute, au-dessus et au-dessous de la ligne de base, pour chacun de ses morceaux.
+      let up = baseOff, down = lh - baseOff;
+      for (const it of ln.items) for (const p of it.pieces) {
+        const t = p.style.title;
+        if (!t || p.style.shift) continue;
+        const th = snapMm(lineHeightMm(t)), off = baselineOffsetMm(t.size, lineHeightMm(t), asc, desc);
+        up = Math.max(up, off);
+        down = Math.max(down, th - off);
+      }
+      const y0 = lineTop, height = up + down;
+      lineTop += height;
       // Espaces suspendus en fin de ligne : ni dessinés, ni comptés.
       let end = ln.items.length;
       while (end > 0 && ln.items[end - 1]!.kind === "space") end--;
@@ -327,7 +352,7 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
         : 0;
       const extraPerSpace = spaces > 0 ? free / spaces : 0;
       let x = x0 + (align === "center" ? free / 2 : align === "right" ? free : 0);
-      const y = top + li * lh + baseOff;
+      const y = y0 + up;
       let frag: TextFragment | null = null;
       let seenWord = false;
       for (const it of items) {
@@ -363,17 +388,18 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
         }
       }
       out.lines.push({
-        top: top + li * lh, height: lh, baseline: y, text: items.map(i => i.pieces.map(p => p.text).join("")).join(""),
+        top: y0, height, baseline: y, text: items.map(i => i.pieces.map(p => p.text).join("")).join(""),
         block: curBlock, ...(base === BLOCK_STYLES.h1 || base === BLOCK_STYLES.h2 || base === BLOCK_STYLES.h3 || base === BLOCK_STYLES.h4 ? { head: true } : {})
       });
     });
-    return lines.length * lh;
+    return lineTop - top;
   };
 
   /* ----- Blocs et conteneurs ----- */
 
+  const paragraph: BlockStyle = opts.lead ? { ...BLOCK_STYLES.paragraph, lineHeight: opts.lead } : BLOCK_STYLES.paragraph;
   const blockStyle = (b: RtBlock): BlockStyle =>
-    b.type === "heading" ? BLOCK_STYLES[(["h1", "h2", "h3", "h4"] as const)[b.attrs.level - 1]!] : b.type === "code_block" ? BLOCK_STYLES.code : BLOCK_STYLES.paragraph;
+    b.type === "heading" ? BLOCK_STYLES[(["h1", "h2", "h3", "h4"] as const)[b.attrs.level - 1]!] : b.type === "code_block" ? BLOCK_STYLES.code : paragraph;
 
   const spaceBefore = (b: RtBlock): number => (b.type === "rule" ? RULE.space : b.type === "bullet_list" || b.type === "ordered_list" ? LIST.spaceBefore : blockStyle(b).spaceBefore);
 
@@ -411,12 +437,16 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
         return h;
       }
       case "code_block": {
-        const padX = CODE_BLOCK.padX, padY = snapMm(CODE_BLOCK.padY);
-        const rect: TextRect = { x: x0, y: top, w: W, h: 0, fill: CODE_BLOCK.background, stroke: CODE_BLOCK.border, strokeWidth: CODE_BLOCK.borderWidth };
-        out.rects.push(rect);
-        const h = textBlock(b.content ?? [], BLOCK_STYLES.code, x0 + padX, top + padY, Math.max(0, W - 2 * padX), "left", true);
-        rect.h = h + 2 * padY;
-        return rect.h;
+        // Le même moteur que l'objet « code » ; seules les hauteurs suivent les arrondis du navigateur, comme le reste du texte.
+        const p = textCode(b.attrs, (b.content ?? []).map(t => t.text).join("")), g = codeGrid(p, W, fonts), m = fonts["mono-regular"];
+        const st: BlockStyle = { ...BLOCK_STYLES.code, size: g.size / PT_MM }, pad = snapMm(CODE_BLOCK.pad), lh = snapMm(lineHeightMm(st));
+        const off = baselineOffsetMm(st.size, lineHeightMm(st), m.ascent / m.unitsPerEm, m.descent / m.unitsPerEm), at = (r: number) => top + pad + r * lh;
+        const h = 2 * pad + g.rows.length * lh;
+        out.rects.push({ x: x0, y: top, w: W, h, fill: CODE_BLOCK.background, stroke: CODE_BLOCK.border, strokeWidth: CODE_BLOCK.borderWidth, r: CODE_BLOCK.radius });
+        if (g.gutter) out.rects.push({ x: x0 + gutterX(g), y: top + 0.6, w: CODE_BLOCK.rule, h: h - 1.2, fill: CODE_BLOCK.border });
+        out.fragments.push(...gridFragments(g, fonts, r => at(r) + off, x0));
+        g.rows.forEach((row, r) => out.lines.push({ top: at(r), height: lh, baseline: at(r) + off, text: (row.no === null ? "  " : "") + row.runs.map(c => c.text).join(""), block: curBlock }));
+        return h;
       }
       case "rule":
         out.rects.push({ x: x0, y: top, w: W, h: RULE.h, fill: RULE.color });
@@ -434,7 +464,7 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
           const linesBefore = out.lines.length;
           const h = container(li.content, cx, y, cw, ordered ? depth : depth + 1);
           // Le marqueur est aligné sur la PREMIÈRE ligne de l'élément, au style paragraphe (comme ::before).
-          const p = BLOCK_STYLES.paragraph, s: Style = { font: pickFont(opts.family ?? "sans", 400, false), size: p.size * PT_MM, color: opts.color ?? p.color, shift: 0 };
+          const p = paragraph, s: Style = { font: pickFont(opts.family ?? "sans", 400, false), size: p.size * PT_MM, color: opts.color ?? p.color, shift: 0 };
           const base = baselineOffsetMm(p.size, lineHeightMm(p), asc, desc);
           const firstTop = out.lines[linesBefore]?.top ?? y;
           if (task !== null) {
@@ -501,7 +531,7 @@ export function sliceLayout(l: TextLayout, from: number, to: number): TextLayout
   const rects: TextRect[] = [];
   for (const r of l.rects) {
     const y0 = Math.max(r.y, from), y1 = Math.min(r.y + r.h, to);
-    if (y1 - y0 > EPS) rects.push({ ...r, y: y0 - from, h: y1 - y0 });
+    if (y1 - y0 > EPS) rects.push({ ...r, y: y0 - from, h: y1 - y0, ...(r.r && y1 - y0 < r.h - EPS ? { r: 0 } : {}) }); // coupé par la page : coins droits
   }
   return {
     width: l.width, height: bottom - from, rects,

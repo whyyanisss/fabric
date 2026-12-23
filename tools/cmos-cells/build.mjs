@@ -13,6 +13,7 @@ export default async function build({ toolDir, outDir, common }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cellules CMOS</title>
 <link rel="stylesheet" href="../../theme.css">
+<link rel="stylesheet" href="../../studio.css">
 <link rel="stylesheet" href="cells.css">
 </head>
 <body>
@@ -21,5 +22,5 @@ export default async function build({ toolDir, outDir, common }) {
 </body>
 </html>
 `);
-  return [{ ...common, entryPoints: { cells: join(toolDir, "src/app/main.ts"), autoroute: join(toolDir, "src/app/autoroute.worker.ts") }, outdir: outDir, format: "esm", platform: "browser" }];
+  return [{ ...common, entryPoints: { cells: join(toolDir, "src/app/main.ts"), thumbnail: join(toolDir, "src/app/thumbnail.ts"), autoroute: join(toolDir, "src/app/autoroute.worker.ts") }, outdir: outDir, format: "esm", platform: "browser" }];
 }

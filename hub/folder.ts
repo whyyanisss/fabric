@@ -1,15 +1,15 @@
-import { moveRecent, removeRecent, safeName, files, fs, path } from "../sdk/index.ts";
+import { followVersions, moveRecent, removeRecent, safeName, files, fs, path } from "../sdk/index.ts";
+import { HUB_FOLDER as KEY } from "../sdk/data.ts";
 import { duplicate, freePath, move, splitName, trash, TRASH } from "./library.ts";
 
 /**
  * Les fichiers d'un outil (`data/<outil>/…`), montrés dans la liste du lanceur : le dossier affiché, et ce qu'on peut
- * faire d'une ligne (renommer, ranger, dupliquer, supprimer). Supprimer met à la corbeille ; Ctrl+Z la reprend.
+ * faire d'une ligne (renommer, ranger, dupliquer, supprimer). Supprimer met à la corbeille ; Ctrl+Z la reprend. La
+ * corbeille se parcourt comme un dossier : elle note d'où vient chaque élément (`.origines.json`).
  */
 
 export interface Entry { name: string; path: string; dir: boolean; at: number | null }
 
-/** Dossier affiché (relatif à `data/`), retrouvé au retour d'un outil. */
-const KEY = "fabric.at";
 const UNDO = "fabric.trash";
 
 let root = "";
@@ -17,6 +17,7 @@ let root = "";
 export let at: string | null = null;
 export let entries: Entry[] = [];
 
+export const inTrash = () => at === TRASH;
 export const dir = () => path.join(root, at ?? "");
 export const app = () => at?.split("/")[0] ?? "";
 
@@ -70,6 +71,7 @@ export async function rename(e: Entry, typed: string): Promise<string> {
   if (!name || name === stem) return e.path;
   const target = path.join(path.dirname(e.path), name + ext);
   await move(fs, e.path, target, e.dir);
+  await followVersions(e.path, target);
   moveRecent(e.path, target);
   await reload();
   return target;
@@ -94,6 +96,7 @@ export async function destinations(e: Entry): Promise<{ path: string; label: str
 export async function moveInto(e: Entry, folder: string): Promise<void> {
   const target = await freePath(fs, folder, e.name, e.dir);
   await move(fs, e.path, target, e.dir);
+  await followVersions(e.path, target);
   moveRecent(e.path, target);
   await reload();
 }
@@ -107,8 +110,37 @@ export async function copy(e: Entry): Promise<string> {
 interface Removed { from: string; to: string; dir: boolean }
 const removed = (): Removed[] => { try { return JSON.parse(sessionStorage.getItem(UNDO) ?? "[]"); } catch { return []; } };
 
+const originsFile = () => path.join(root, TRASH, ".origines.json");
+/** Nom dans la corbeille → emplacement d'origine. Illisible ou absent : rien n'est su, rien n'est bloqué. */
+async function origins(): Promise<Record<string, string>> {
+  try { return (await fs.exists(originsFile())) ? JSON.parse(await fs.readText(originsFile())) as Record<string, string> : {}; } catch { return {}; }
+}
+
+/** Nombre d'éléments dans la corbeille. */
+export const trashCount = async (): Promise<number> => (await list(path.join(root, TRASH)).catch(() => [])).length;
+
+/** Vide la corbeille pour de bon : plus rien à reprendre. */
+export async function flush(): Promise<void> {
+  try { await files.emptyBin(); }
+  finally { sessionStorage.removeItem(UNDO); await reload(); }
+}
+
+/** Remet un élément de la corbeille à sa place (à défaut, dans `fallback`) ; renvoie son chemin. */
+export async function putBack(e: Entry, fallback: string): Promise<string> {
+  const from = (await origins())[e.name] ?? path.join(root, fallback, e.name);
+  await fs.mkdir(path.dirname(from));
+  const target = await freePath(fs, path.dirname(from), path.basename(from), e.dir);
+  await move(fs, e.path, target, e.dir);
+  await followVersions(e.path, target);
+  await reload();
+  return target;
+}
+
 export async function remove(e: Entry): Promise<void> {
   const to = await trash(fs, root, e.path, e.dir);
+  await followVersions(e.path, to);
+  // Le retrait est fait : ne pas pouvoir noter l'origine n'est pas une raison d'échouer.
+  await fs.writeText(originsFile(), JSON.stringify({ ...(await origins()), [path.basename(to)]: e.path }, null, 2)).catch(() => {});
   removeRecent(e.path);
   sessionStorage.setItem(UNDO, JSON.stringify([...removed(), { from: e.path, to, dir: e.dir }]));
   await reload();
@@ -116,11 +148,15 @@ export async function remove(e: Entry): Promise<void> {
 
 /** Reprend le dernier élément supprimé ; renvoie son chemin, ou null s'il n'y a rien à annuler. */
 export async function restore(): Promise<string | null> {
-  const stack = removed(), last = stack.pop();
-  if (!last || !(await fs.exists(last.to)) || !last.to.includes(TRASH)) return null;
+  const stack = removed();
+  let last = stack.pop();
+  // Déjà repris depuis la corbeille : on passe au précédent.
+  while (last && (!last.to.includes(TRASH) || !(await fs.exists(last.to)))) last = stack.pop();
+  if (!last) { sessionStorage.removeItem(UNDO); return null; }
   await fs.mkdir(path.dirname(last.from));
   const target = await freePath(fs, path.dirname(last.from), path.basename(last.from), last.dir);
   await move(fs, last.to, target, last.dir);
+  await followVersions(last.to, target);
   sessionStorage.setItem(UNDO, JSON.stringify(stack));
   await reload();
   return target;

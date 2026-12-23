@@ -29,7 +29,7 @@ const PACKAGES: Record<Layer, string[]> = {
   core: ["prosemirror-", "mathjax-full", "prismjs"],
   shared: [],
   export: ["node:", "pdf-lib", "@pdf-lib/", "fontkit", "@resvg/"],
-  desktop: ["@tauri-apps/"],
+  desktop: ["@tauri-apps/", "pdfjs-dist"],
   webview: ["prosemirror-", "@pdf-lib/fontkit", "prismjs", "mathjax-full"]
 };
 

@@ -6,11 +6,17 @@ import { Plugin, PluginKey } from "prosemirror-state";
 import { history, undo, redo } from "prosemirror-history";
 import { baseKeymap, chainCommands, exitCode, lift, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
 import { slashMenu, type SlashItem } from "./slash.ts";
-import { CALLOUT_STYLE } from "../../core/text/styles.ts";
+import { calloutSpare, leaveCallout, withSpare, withoutSpare } from "./callouts.ts";
+import { BLOCK_STYLES, CALLOUT_STYLE, HIGHLIGHT_COLOR } from "../../core/text/styles.ts";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
+import { selectLine } from "./line.ts";
+import { codeAt, codeBlocks, codeEnter, codeTab, formatCode, rememberCode, setCode, toggleCode, type CodePatch } from "./codeBlock.ts";
+import type { CodeProps } from "../../core/code/code.ts";
+import type { FontSet } from "../../core/text/fonts.ts";
 import { schema } from "./schema.ts";
-import { TAB } from "../../core/text/styles.ts";
-import { expandTabs, toNextStop } from "../../core/code/indent.ts";
+import { toolbar, togglePop } from "./toolbar.ts";
+import { clearFormat, look, partial, runs, setColor, setHighlight, setLook, setSize, stepSize, wordSize } from "./words.ts";
+import { leadCss } from "../../core/text/styles.ts";
 import type { Align, RtDoc, RtMathRender } from "../../core/text/richtext.ts";
 
 /**
@@ -29,6 +35,10 @@ export interface MathHooks {
 }
 
 export interface TextEditorOptions {
+  /** Polices du document : largeur d'un caractère du code. */
+  fonts: FontSet;
+  /** Le curseur a bougé ou le texte a changé (réglages du code dans le panneau). */
+  onState?(): void;
   math?: MathHooks;
   /** Conteneur positionné (la feuille de la page) dans lequel la surcouche est placée. */
   host: HTMLElement;
@@ -51,12 +61,18 @@ export interface TextEditorOptions {
   textScale?: number;
   /** Police CSS du texte courant (zone de texte en police supplémentaire, J15). */
   family?: string;
+  /** Interligne des paragraphes (multiple du corps), s'il n'est pas celui du style. */
+  lead?: number;
   /** Fond de la surcouche (cellule d'en-tête foncée, cellule colorée). */
   background?: string;
   /** Tab / Maj+Tab : valider puis passer à la cellule suivante / précédente (tableaux). */
   onTab?(back: boolean): void;
+  /** Case de tableau : Entrée valide et rend la main aux flèches, Maj+Entrée passe à la ligne (`title` : au paragraphe suivant, le sous-titre). */
+  cell?: "cell" | "title";
   /** Commande « / » ▸ Tableau : le tableau est ancré dans le texte en cours d'édition. */
   onTable?(): void;
+  /** Ctrl+Entrée (Maj : refermer) : ouvrir de l'espace dans la page, sous la ligne du curseur (`clientY`). */
+  onSpace?(dir: 1 | -1, clientY: number): void;
   /** Image collée dans le texte (Ctrl+V d'une capture d'écran). */
   onImage?(file: File): void;
   /** Tout le contenu sélectionné à l'ouverture (cellule atteinte par Tab : la frappe le remplace). */
@@ -65,6 +81,8 @@ export interface TextEditorOptions {
   onClose(content: RtDoc | null): void;
   /** Contenu à écrire sans fermer : le fichier est enregistré pendant la saisie. */
   onSave(content: RtDoc): void;
+  /** Formules composées après la fermeture (MathJax n'était pas encore chargé) ; `raw` : le contenu rendu à la fermeture. */
+  onLate?(content: RtDoc, raw: RtDoc): void;
 }
 
 export class TextEditor {
@@ -77,9 +95,23 @@ export class TextEditor {
   /** Dernier contenu écrit dans le document. */
   private written: string;
   private closed = false;
+  /** Déjà écrit pendant la saisie, sans la mise en colonnes du code. */
+  private saved = false;
+  /** Grossissement du texte : un corps enregistré × k = le corps lu sur la page. */
+  private readonly k: number;
+  /** Espace de travail qui défile ; `off` retire ses écouteurs. */
+  private readonly scroller: HTMLElement | null;
+  private readonly off: () => void;
 
   constructor(o: TextEditorOptions) {
     this.opts = o;
+    this.k = o.textScale ?? 1;
+    this.scroller = o.host.closest<HTMLElement>("#ws");
+    const follow = () => this.placeBar(), seen = new ResizeObserver(follow);
+    const panel = document.querySelector("#props");
+    if (panel) seen.observe(panel);
+    if (this.scroller) { seen.observe(this.scroller); this.scroller.addEventListener("scroll", follow, { passive: true }); }
+    this.off = () => { seen.disconnect(); this.scroller?.removeEventListener("scroll", follow); };
     // Tout est placé relativement au pivot, lui-même tourné : la surcouche épouse un objet tourné.
     const pv = o.pivot ?? { x: o.x, y: o.y };
     this.frame = document.createElement("div");
@@ -88,29 +120,32 @@ export class TextEditor {
     this.root = document.createElement("div");
     this.root.className = `spec-edit${o.align ? " label" : ""}${o.align === "center" ? " align-center" : o.align === "right" ? " align-right" : ""}`;
     const z = (o.scale / PX_PER_MM) * (o.textScale ?? 1);
-    this.root.style.cssText = `left:${(o.x - pv.x) * o.scale}px;top:${(o.y - pv.y) * o.scale}px;width:${o.w}mm;transform:scale(${z});--z:${z};--tk:${o.textScale ?? 1}${o.color ? `;--label-color:${o.color}` : ""}${o.background ? `;background:${o.background}` : ""}${o.family ? `;--spec-sans:"${o.family}"` : ""}`;
+    this.root.style.cssText = `left:${(o.x - pv.x) * o.scale}px;top:${(o.y - pv.y) * o.scale}px;width:${o.w}mm;transform:scale(${z});--z:${z};--tk:${o.textScale ?? 1}${o.color ? `;--label-color:${o.color}` : ""}${o.background ? `;background:${o.background}` : ""}${o.family ? `;--spec-sans:"${o.family}"` : ""}${leadCss(o.lead)}`;
     this.bar = toolbar();
     // La barre de format reste horizontale : elle est placée hors du cadre tourné, au-dessus de la surcouche.
     this.frame.append(this.root);
     o.host.append(this.frame, this.bar);
 
-    const doc = docFromJSON(o.content);
-    this.written = JSON.stringify(doc.toJSON());
+    const doc = withSpare(docFromJSON(o.content));
+    this.written = JSON.stringify(withoutSpare(doc).toJSON());
     this.view = new EditorView(this.root, {
-      state: EditorState.create({ doc, plugins: [history(), mathPair(o.math), markdownRules(o.math), pasteImages(o.onImage), slashMenu(slashItems(o)), keymap(editorKeys(() => this.close(true), o.onTab ? back => { this.close(true); o.onTab!(back); } : undefined)), keymap(baseKeymap)] }),
-      attributes: { class: "spec-rt", spellcheck: "true" }, // correcteur du navigateur : langues de son profil
+      state: EditorState.create({ doc, plugins: [history(), codeBlocks(o.w, o.fonts), calloutSpare(), mathPair(o.math), markdownRules(o.math), pasteImages(o.onImage), slashMenu(slashItems(o)), keymap(editorKeys(() => this.close(true), this.k, o.onTab ? back => { this.close(true); o.onTab!(back); } : undefined, o.cell, o.onSpace && (dir => { o.onSpace!(dir, this.view.coordsAtPos(this.view.state.selection.head).bottom); return true; }))), keymap(baseKeymap)] }),
+      attributes: { class: `spec-rt${o.lead ? " lead" : ""}`, spellcheck: "true" }, // correcteur du navigateur : langues de son profil
       dispatchTransaction: (tr: Transaction) => {
         this.view.updateState(this.view.state.apply(tr));
+        if (tr.docChanged) togglePop(this.bar);
         this.refreshBar();
         this.place();
+        o.onState?.();
       }
     });
     if (o.color) this.view.dom.classList.add("label-color");
     this.place();
     this.bar.addEventListener("mousedown", e => {
-      const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-cmd]");
+      const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-cmd],[data-pop]");
       e.preventDefault(); // garde le focus et la sélection dans l'éditeur
-      if (btn) this.run(btn.dataset.cmd!);
+      togglePop(this.bar, btn?.dataset.pop);
+      if (btn?.dataset.cmd) this.run(btn.dataset.cmd);
     });
     this.view.focus();
     const d0 = this.view.state.doc;
@@ -150,15 +185,23 @@ export class TextEditor {
   /** Barre de format au coin supérieur gauche de l'encombrement (à l'écran) de la surcouche, tournée ou non. */
   private placeBar(): void {
     const h = this.opts.host.getBoundingClientRect(), r = this.root.getBoundingClientRect();
-    this.bar.style.left = `${r.left - h.left}px`;
-    this.bar.style.top = `${r.top - h.top}px`;
+    // La barre reste dans l'espace de travail : sur deux lignes s'il est étroit, sous son bord haut quand le texte défile.
+    const view = this.scroller?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight), gap = 8;
+    // Fenêtre étroite : le panneau des propriétés flotte au-dessus de la page.
+    const panel = document.querySelector("#props")?.getBoundingClientRect(), end = view.left + (this.scroller?.clientWidth ?? view.width);
+    const limit = panel?.width && panel.left > view.left + 200 ? Math.min(end, panel.left) : end;
+    this.bar.style.maxWidth = `${Math.max(200, limit - view.left - 2 * gap)}px`;
+    const right = limit - gap - this.bar.offsetWidth;
+    this.bar.style.left = `${Math.max(view.left + gap, Math.min(r.left, right)) - h.left}px`;
+    this.bar.style.top = `${Math.min(Math.max(r.top, view.top + this.bar.offsetHeight + 2 * gap), Math.max(r.top, r.bottom)) - h.top}px`;
   }
 
   /** Écrit la saisie en cours dans le document, sans fermer. */
   save(): void {
-    const json = this.view.state.doc.toJSON() as RtDoc, s = JSON.stringify(json);
+    const json = withoutSpare(this.view.state.doc).toJSON() as RtDoc, s = JSON.stringify(json);
     if (s === this.written) return;
     this.written = s;
+    this.saved = true;
     this.opts.onSave(json);
   }
 
@@ -166,24 +209,58 @@ export class TextEditor {
   close(commit = true): boolean {
     if (this.closed) return true;
     this.closed = true;
+    this.off();
     finishMathPair(this.view, this.opts.math);
-    const json = this.view.state.doc.toJSON() as RtDoc;
-    const changed = JSON.stringify(json) !== this.written;
+    const { math } = this.opts, ts = math?.ready(), composed = ts && composeMath(this.view.state, ts);
+    if (composed) this.view.dispatch(composed);
+    const last = this.view.state;
+    const raw = withoutSpare(this.view.state.doc).toJSON() as RtDoc, changed = JSON.stringify(raw) !== this.written || this.saved;
+    const json = changed ? formatCode(raw, this.opts.content) : raw;
     this.view.destroy();
     this.frame.remove();
     this.bar.remove();
     this.opts.onClose(commit && changed ? json : null);
+    if (commit && math && !ts && this.opts.onLate && last.doc.textContent.includes("$")) void math.load().then(() => {
+      const t = math.ready(), tr = t && composeMath(last, t);
+      if (tr) this.opts.onLate!(formatCode(withoutSpare(tr.doc).toJSON() as RtDoc, this.opts.content), json);
+    }).catch(() => { /* chargement impossible : le code reste du texte */ });
     return true;
   }
 
   private run(cmd: string): void {
-    const c = COMMANDS[cmd];
+    const [name, value = ""] = cmd.split(":");
+    const c = name === "smaller" || name === "bigger" ? stepSize(name === "bigger" ? 1 : -1, this.k) : name === "ink" ? setColor(value || null) : name === "mark" ? setHighlight(value === "none" ? null : value === HIGHLIGHT_COLOR ? "" : value) : COMMANDS[cmd];
     if (c) c(this.view.state, this.view.dispatch, this.view);
     this.view.focus();
   }
 
+  /** Réglages du panneau (couleur, corps) sur les mots choisis ; faux s'il n'y en a pas : ils valent alors pour toute la zone. */
+  formatWords(patch: { color?: string | null; size?: number }): boolean {
+    if (this.view.state.selection.empty || !runs(this.view.state).length) return false;
+    if (patch.color !== undefined) setColor(patch.color)(this.view.state, this.view.dispatch);
+    if (patch.size !== undefined) setSize(patch.size / this.k)(this.view.state, this.view.dispatch);
+    return true;
+  }
+
+  /** Bloc de code du curseur, son corps lu sur la page ; null ailleurs. */
+  code(): CodeProps | null {
+    const p = codeAt(this.view.state);
+    return p && { ...p, size: Math.round((p.size ?? BLOCK_STYLES.code.size) * this.k * 10) / 10 };
+  }
+
+  setCode(patch: CodePatch): boolean {
+    rememberCode(patch);
+    return setCode({ ...patch, ...(patch.size ? { size: patch.size / this.k } : {}) })(this.view.state, this.view.dispatch);
+  }
+
+  /** Frappe reçue à l'ouverture (case choisie, puis une touche) : elle remplace le contenu. */
+  typeOver(text: string): void {
+    this.view.dispatch(this.view.state.tr.insertText(text).scrollIntoView());
+  }
+
   private refreshBar(): void {
-    const { state } = this.view;
+    const { state } = this.view, size = wordSize(state);
+    this.bar.querySelector(".fmt-size")!.textContent = size ? String(Math.round(size * this.k * 10) / 10).replace(".", ",") : "–";
     this.bar.querySelectorAll<HTMLElement>("[data-cmd]").forEach(b => {
       const cmd = b.dataset.cmd!;
       // Alignement : un paragraphe sans alignement explicite suit celui du contexte (étiquette : centré).
@@ -241,6 +318,31 @@ const setAlign = (align: Align): Command => (state, dispatch) => {
 const toggleBlock = (type: NodeType, attrs: Record<string, unknown> = {}): Command => (state, dispatch) =>
   blockActive(type, attrs)(state) ? setBlockType(N.paragraph!)(state, dispatch) : setBlockType(type, attrs)(state, dispatch);
 
+/** Titre : les mots choisis en prennent l'aspect ; sans sélection, ou la ligne entière choisie, c'est un vrai titre (plan, sommaire). */
+const titleOf = (level: number): Command => (state, dispatch) =>
+  partial(state) ? setLook(look(state) === level ? 0 : level)(state, dispatch) : toggleBlock(N.heading!, { level })(state, dispatch && (t => dispatch(plainWords(t))));
+
+/** Paragraphe : les mots choisis prennent l'aspect du texte courant, même dans un titre ; sinon la ligne redevient un paragraphe. */
+const toParagraph: Command = (state, dispatch) => {
+  if (partial(state)) return setLook(0)(state, dispatch);
+  const tr = state.tr.setBlockType(state.selection.from, state.selection.to, N.paragraph!);
+  dispatch?.(plainWords(tr).scrollIntoView());
+  return true;
+};
+
+/** Code : les mots choisis, en ligne ; sinon la ligne devient un bloc de code. */
+const toCode: Command = (state, dispatch) => (partial(state) ? toggleMark(M.code!) : toggleCode)(state, dispatch);
+
+/** Une ligne qui change d'aspect le donne à tous ses mots. */
+function plainWords(tr: Transaction): Transaction {
+  const spans: [number, number][] = [];
+  tr.doc.nodesBetween(tr.selection.from, tr.selection.to, (n, pos) => { if (n.type === N.heading || n.type === N.paragraph) spans.push([pos, pos + n.nodeSize]); });
+  for (const [a, b] of spans) tr.removeMark(a, b, M.title!).removeMark(a, b, M.size!);
+  return tr;
+}
+
+const lookActive = (level: number) => (s: EditorState) => (partial(s) ? look(s) === level : level ? blockActive(N.heading!, { level })(s) : blockActive(N.paragraph!)(s));
+
 /** Blocs de texte touchés par la sélection (hors code) : position de leur premier caractère, du dernier au premier. */
 function textStarts(state: EditorState): number[] {
   const at: number[] = [];
@@ -268,13 +370,6 @@ const untabText: Command = (state, dispatch) => {
   const tr = state.tr;
   for (const p of at) tr.delete(p, p + 1);
   if (dispatch) dispatch(tr);
-  return true;
-};
-
-const insertTab: Command = (state, dispatch) => {
-  if (state.selection.$from.parent.type !== N.code_block) return false;
-  const { $from } = state.selection, line = $from.parent.textContent.slice(0, $from.parentOffset).split("\n").pop()!;
-  if (dispatch) dispatch(state.tr.insertText(toNextStop(expandTabs(line, TAB.length).length, TAB.length)));
   return true;
 };
 
@@ -346,6 +441,27 @@ function typesetInline(view: EditorView, start: number, end: number, tex: string
   return true;
 }
 
+/** `$…$` : ni espace contre les `$`, ni chiffre après le fermant (« 5 $ et 6 $ », « $5/$6 » ne sont pas des formules). */
+const MATH_SOURCE = /(?<!\\)\$([^$\s\0](?:[^$\0]*[^$\s\0])?)\$(?!\d)/g;
+
+/** Compose les `$…$` restés en code (collés, ou écrits avant l'arrivée de MathJax), hors code ; null s'il n'y en a pas. */
+export function composeMath(state: EditorState, ts: (tex: string) => RtMathRender): Transaction | null {
+  const tr = state.tr;
+  state.doc.descendants((n, pos) => {
+    if (!n.isTextblock) return true;
+    if (n.type === N.code_block) return false;
+    for (const m of n.textBetween(0, n.content.size, undefined, "\0").matchAll(MATH_SOURCE)) {
+      const from = pos + 1 + m.index, to = from + m[0].length;
+      if (state.doc.rangeHasMark(from, to, M.code!)) continue;
+      let render: RtMathRender;
+      try { render = ts(m[1]!); } catch { continue; } // TeX invalide : le texte reste tel quel
+      tr.replaceWith(tr.mapping.map(from), tr.mapping.map(to), N.math!.create({ tex: m[1]!, render }, undefined, state.doc.resolve(from + 1).marks()));
+    }
+    return false;
+  });
+  return tr.docChanged ? tr : null;
+}
+
 /**
  * « / » ▸ Formule : la paire `$…$` est ouverte ET fermée, le curseur au milieu. En sortir (Entrée, Tab, →, `$`, un clic
  * ailleurs, la fin de l'édition) compose la formule ; une paire restée vide disparaît. Une formule composée se rouvre
@@ -404,7 +520,27 @@ export function mathPair(math?: MathHooks): Plugin<Pair | null> {
     props: {
       handleTextInput(view, _from, _to, text) {
         const p = pairKey.getState(view.state);
-        return !!p && text === "$" && leave(view, p);
+        if (!p || text !== "$") return false;
+        return p.close === p.open + 1 || leave(view, p); // `$` retapé dans la paire encore vide : déjà là
+      },
+      handlePaste(view, event) {
+        const text = event.clipboardData?.getData("text/plain") ?? "";
+        if (!text.includes("$") || !math) return false;
+        if (pairKey.getState(view.state)) {
+          // Dans la paire : la formule collée perd ses propres `$`.
+          const m = /^\s*(\$\$?)([^$]+)\1\s*$/.exec(text);
+          if (!m) return false;
+          view.dispatch(view.state.tr.insertText(m[2]!.trim().replace(/\s+/g, " ")).scrollIntoView());
+          return true;
+        }
+        // Ailleurs : le collage se fait normalement, puis ses formules sont composées.
+        void math.load().then(() => {
+          const ts = math.ready();
+          if (!ts || view.isDestroyed || pairKey.getState(view.state)) return;
+          const tr = composeMath(view.state, ts);
+          if (tr) view.dispatch(tr);
+        }).catch(() => { /* chargement impossible : le code reste du texte */ });
+        return false;
       },
       handleClickOn(view, _pos, node, nodePos) {
         return node.type === N.math && !pairKey.getState(view.state) && reopenMath(view, nodePos, true, math);
@@ -570,12 +706,13 @@ const COMMANDS: Record<string, Command> = {
   sub: toggleMark(M.sub!),
   em: toggleMark(M.em!),
   code: toggleMark(M.code!),
-  p: setBlockType(N.paragraph!),
-  h1: toggleBlock(N.heading!, { level: 1 }),
-  h2: toggleBlock(N.heading!, { level: 2 }),
-  h3: toggleBlock(N.heading!, { level: 3 }),
-  h4: toggleBlock(N.heading!, { level: 4 }),
-  pre: toggleBlock(N.code_block!),
+  p: toParagraph,
+  h1: titleOf(1),
+  h2: titleOf(2),
+  h3: titleOf(3),
+  h4: titleOf(4),
+  pre: toCode,
+  clear: clearFormat,
   ul: toggleList(N.bullet_list!),
   ol: toggleList(N.ordered_list!),
   left: setAlign("left"),
@@ -595,11 +732,11 @@ const ACTIVE: Record<string, (s: EditorState) => boolean> = {
   sub: markActive(M.sub!),
   em: markActive(M.em!),
   code: markActive(M.code!),
-  p: blockActive(N.paragraph!),
-  h1: blockActive(N.heading!, { level: 1 }),
-  h2: blockActive(N.heading!, { level: 2 }),
-  h3: blockActive(N.heading!, { level: 3 }),
-  h4: blockActive(N.heading!, { level: 4 }),
+  p: lookActive(0),
+  h1: lookActive(1),
+  h2: lookActive(2),
+  h3: lookActive(3),
+  h4: lookActive(4),
   pre: blockActive(N.code_block!),
   ul: inList(N.bullet_list!),
   ol: inList(N.ordered_list!),
@@ -609,11 +746,22 @@ const ACTIVE: Record<string, (s: EditorState) => boolean> = {
   justify: alignActive("justify")
 };
 
-function editorKeys(close: () => void, tab?: (back: boolean) => void): Record<string, Command> {
+/** Entrée ordinaire : élément de liste, ligne de code ou paragraphe suivant. */
+const newBlock: Command = (state, dispatch, view) => splitItem(state, dispatch, view) || baseKeymap.Enter!(state, dispatch, view);
+
+/** Maj+Entrée dans une case : la ligne suivante, ou l'élément suivant d'une liste. */
+export const cellNewline = (kind: "cell" | "title"): Command => (state, dispatch, view) => {
+  const { $from } = state.selection;
+  const nested = $from.parent.type === N.code_block || ($from.depth > 1 && $from.node($from.depth - 1).type === N.list_item);
+  return (kind === "title" || nested ? newBlock : hardBreak)(state, dispatch, view);
+};
+
+function editorKeys(close: () => void, k: number, tab?: (back: boolean) => void, cell?: "cell" | "title", space?: (dir: 1 | -1) => boolean): Record<string, Command> {
   return {
     "Mod-z": undo,
     "Mod-y": redo,
     "Shift-Mod-z": redo,
+    "Mod-l": selectLine,
     "Mod-b": COMMANDS.strong!,
     "Mod-i": COMMANDS.em!,
     "Mod-`": COMMANDS.code!,
@@ -622,6 +770,11 @@ function editorKeys(close: () => void, tab?: (back: boolean) => void): Record<st
     "Shift-Mod-h": COMMANDS.highlight!,
     "Mod-.": COMMANDS.sup!,
     "Mod-,": COMMANDS.sub!,
+    "Shift-Mod-.": stepSize(1, k),
+    "Shift-Mod->": stepSize(1, k),
+    "Shift-Mod-,": stepSize(-1, k),
+    "Shift-Mod-<": stepSize(-1, k),
+    "Mod-\\": clearFormat,
     "Mod-Alt-0": COMMANDS.p!,
     "Mod-Alt-1": COMMANDS.h1!,
     "Mod-Alt-2": COMMANDS.h2!,
@@ -629,33 +782,15 @@ function editorKeys(close: () => void, tab?: (back: boolean) => void): Record<st
     "Mod-Alt-c": COMMANDS.pre!,
     "Shift-Mod-8": COMMANDS.ul!,
     "Shift-Mod-7": COMMANDS.ol!,
-    "Shift-Enter": hardBreak,
-    Enter: splitItem,
+    "Shift-Enter": cell ? cellNewline(cell) : hardBreak,
+    "Mod-Enter": chainCommands(leaveCallout, exitCode, () => space?.(1) ?? false),
+    "Shift-Mod-Enter": () => space?.(-1) ?? false,
+    Enter: cell ? () => { close(); return true; } : chainCommands(codeEnter, splitItem),
     // Dans une liste, Tab indente ; dans une cellule de tableau (hors liste), il passe à la cellule suivante.
-    Tab: chainCommands(arrowTab, sinkListItem(N.list_item!), tab ? () => { tab(false); return true; } : chainCommands(insertTab, tabText), () => true),
-    "Shift-Tab": chainCommands(liftListItem(N.list_item!), tab ? () => { tab(true); return true; } : untabText, () => true),
+    Tab: chainCommands(...(tab ? [] : [codeTab(false)]), arrowTab, sinkListItem(N.list_item!), tab ? () => { tab(false); return true; } : tabText, () => true),
+    "Shift-Tab": chainCommands(...(tab ? [] : [codeTab(true)]), liftListItem(N.list_item!), tab ? () => { tab(true); return true; } : untabText, () => true),
     Escape: () => { close(); return true; }
   };
-}
-
-function toolbar(): HTMLElement {
-  const bar = document.createElement("div");
-  bar.className = "spec-fmt";
-  const b = (cmd: string, label: string, title: string, cls = "") => `<button data-cmd="${cmd}" title="${title}" class="${cls}">${label}</button>`;
-  bar.innerHTML = [
-    b("strong", "B", "Gras (Ctrl+B)", "b"), b("em", "I", "Italique (Ctrl+I)", "i"), b("code", "&lt;/&gt;", "Code en ligne (Ctrl+`)"),
-    b("underline", "U", "Souligné (Ctrl+U)", "u"), b("strike", "S", "Barré (Ctrl+Maj+X)", "s"), b("highlight", "▮", "Surligné (Ctrl+Maj+H)"),
-    b("sup", "x²", "Exposant (Ctrl+.)"), b("sub", "x₂", "Indice (Ctrl+,)"),
-    `<span class="sep"></span>`,
-    b("p", "¶", "Paragraphe (Ctrl+Alt+0)"), b("h1", "H1", "Titre 1 (Ctrl+Alt+1)"), b("h2", "H2", "Titre 2 (Ctrl+Alt+2)"), b("h3", "H3", "Titre 3 (Ctrl+Alt+3)"),
-    b("pre", "{ }", "Bloc de code (Ctrl+Alt+C)"),
-    `<span class="sep"></span>`,
-    b("ul", "•", "Liste à puces (Ctrl+Maj+8)"), b("ol", "1.", "Liste numérotée (Ctrl+Maj+7)"),
-    `<span class="sep"></span>`,
-    b("left", "⇤", "Aligner à gauche"), b("center", "↔", "Centrer"), b("right", "⇥", "Aligner à droite"), b("justify", "☰", "Justifier"),
-    `<span class="sep"></span><span class="hint">Échap : terminer</span>`
-  ].join("");
-  return bar;
 }
 
 /** JSON enregistré → document ProseMirror ; un contenu non conforme au schéma est remplacé par son texte brut. */

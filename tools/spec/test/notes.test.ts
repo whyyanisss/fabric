@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createDocument, newId, validateDocument, type SpecDocument, type SpecObject } from "../src/core/model/index.ts";
 import { contentPages, relayoutDocument } from "../src/core/docs/docfields.ts";
-import { documentMarkdown, fromMarkdown, revisionSheet, searchDocument } from "../src/core/docs/notes.ts";
+import { findInDocument } from "../src/core/docs/findText.ts";
+import { documentMarkdown, fromMarkdown, revisionSheet } from "../src/core/docs/notes.ts";
 import { blankTable, createTable } from "../src/core/tables/tables.ts";
 import { validateRichText } from "../src/core/text/index.ts";
 import { FONTS } from "./fonts.ts";
@@ -73,12 +74,12 @@ test("la recherche trouve sans tenir compte des accents ni de la casse, avec la 
   const long = Array.from({ length: 80 }, (_, i) => `Paragraphe ${i} sur le pipeline et ses étages successifs, long texte pour remplir la page. `.repeat(3)).join("\n\n") + "\n\nMOT-RARE-ici";
   const { d } = doc(long, true);
   assert.ok(contentPages(d).length > 2);
-  const hits = searchDocument(d, "mot-rare", FONTS);
+  const hits = findInDocument(d, "mot-rare");
   assert.equal(hits.length, 1);
   assert.equal(hits[0]!.page, contentPages(d).length - 1, "dernière page");
-  assert.ok(searchDocument(d, "ETAGES", FONTS).length > 10);
-  assert.deepEqual(searchDocument(d, "   ", FONTS), []);
-  assert.equal(searchDocument(d, "etages", FONTS, 5).length, 5);
+  assert.ok(findInDocument(d, "ETAGES").length > 10);
+  assert.deepEqual(findInDocument(d, "   "), []);
+  assert.equal(findInDocument(d, "etages", {}, 5).length, 5);
 });
 
 test("la recherche couvre aussi les cellules de tableau", () => {
@@ -86,6 +87,6 @@ test("la recherche couvre aussi les cellules de tableau", () => {
   const tbl = createTable(d.pages[0]!.id, 15, 150, blankTable(1, 1, 40), FONTS);
   tbl.props = { ...tbl.props, cells: [[{ text: fromMarkdown("Registre PC") }]] };
   d.objects[tbl.id] = tbl; d.pages[0]!.order.push(tbl.id);
-  assert.equal(searchDocument(d, "registre", FONTS)[0]?.obj, tbl.id);
+  assert.equal(findInDocument(d, "registre")[0]?.obj, tbl.id);
   assert.deepEqual(validateDocument(d), []);
 });

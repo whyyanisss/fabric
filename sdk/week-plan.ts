@@ -3,6 +3,8 @@
  * commence vide ; la semaine type est un modèle qu'on peut y reprendre. Ce module ne touche ni au disque ni à la page.
  */
 
+import { fold, splitTag, tagKey } from "./text.ts";
+
 export interface Block {
   id: string;
   /** 0 = lundi … 6 = dimanche. */
@@ -143,15 +145,21 @@ export function lanes(list: Block[]): Map<string, { col: number; cols: number }>
   return out;
 }
 
-/** Heures par libellé (« Cours » : 12 h 30), du plus au moins chargé : la répartition de la semaine. */
+/** Heures par tag (« ARCHI » : 12 h 30), ou par nom pour un bloc sans tag, du plus au moins chargé : la répartition de la semaine. */
 export function totals(list: Block[]): { text: string; minutes: number }[] {
-  const by = new Map<string, { text: string; minutes: number }>(); // « Cours » et « cours » : un seul libellé
+  const by = new Map<string, { text: string; minutes: number }>();
   for (const b of list) {
-    const k = labelKey(b.text), t = by.get(k) ?? { text: b.text.trim() || "(sans nom)", minutes: 0 };
+    const k = tagKey(b.text), t = by.get(k) ?? { text: splitTag(b.text).tag || b.text.trim() || "(sans nom)", minutes: 0 };
     t.minutes += b.end - b.start;
     by.set(k, t);
   }
   return [...by.values()].sort((a, b) => b.minutes - a.minutes || a.text.localeCompare(b.text));
+}
+
+/** Bloc où une tâche est placée : celui qui porte son nom, sinon un bloc nommé de son seul tag. */
+export function placeOf(list: Block[], text: string): Block | undefined {
+  const name = (s: string) => { const { tag, rest } = splitTag(s); return fold(`${tag} ${rest}`.trim()); };
+  return list.find(b => name(b.text) === name(text)) ?? list.find(b => name(b.text) === tagKey(text));
 }
 
 export const duration = (min: number): string => (min % 60 ? `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")}` : `${min / 60} h`);
@@ -160,16 +168,14 @@ export const when = (b: Block): string => `${DAYS[b.day]!.toLowerCase()} ${clock
 export const clock = (min: number): string => `${Math.floor(min / 60)}h${min % 60 ? String(min % 60).padStart(2, "0") : ""}`;
 
 /**
- * Teinte de chaque libellé (« Cours » et « cours » ensemble) : dans l'ordre où ils apparaissent, douze teintes
- * espacées, pour que deux libellés différents ne se confondent pas.
+ * Teinte de chaque tag, blocs et tâches confondus : dans l'ordre où ils apparaissent, douze teintes espacées, pour
+ * que deux tags différents ne se confondent pas.
  */
-export function palette(list: Block[]): Map<string, number> {
+export function palette(list: { text: string }[]): Map<string, number> {
   const out = new Map<string, number>();
-  for (const b of list) {
-    const k = labelKey(b.text);
-    if (!out.has(k)) out.set(k, ((out.size * 5) % 12) * 30 + 200);
+  for (const { text } of list) {
+    const k = tagKey(text);
+    if (!out.has(k)) out.set(k, (((out.size * 5) % 12) * 30 + 200) % 360);
   }
-  for (const [k, v] of out) out.set(k, v % 360);
   return out;
 }
-export const labelKey = (text: string): string => text.trim().toLowerCase();

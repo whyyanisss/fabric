@@ -3,15 +3,19 @@
  * Le cœur ne dépend pas de ProseMirror : il lit et valide ce JSON lui-même.
  *
  * Blocs : paragraph, heading (1–3), bullet_list, ordered_list, list_item, code_block.
- * En ligne : text, hard_break, math (formule TeX en ligne, composée et enregistrée). Marques : strong, em, code, color, underline, strike, highlight, sup, sub.
+ * En ligne : text, hard_break, math (formule TeX en ligne, composée et enregistrée). Marques : strong, em, code, color, underline, strike, highlight, sup, sub, link, title, size.
  */
 
 export type Align = "left" | "center" | "right" | "justify";
-export type MarkType = "strong" | "em" | "code" | "color" | "underline" | "strike" | "highlight" | "sup" | "sub" | "link";
+export type MarkType = "strong" | "em" | "code" | "color" | "underline" | "strike" | "highlight" | "sup" | "sub" | "link" | "title" | "size";
 
 export interface RtMark {
   type: MarkType;
-  attrs?: { color?: string; href?: string };
+  /**
+   * `level` : marque `title`, aspect d'un titre (1 à 4) ou du texte courant (0, dans un titre) donné à quelques mots, sans
+   * changer le plan. `size` : marque `size`, corps en points. `color` : couleur du texte, ou du surlignage (jaune sans elle).
+   */
+  attrs?: { color?: string; href?: string; level?: 0 | 1 | 2 | 3 | 4; size?: number };
 }
 
 export interface RtText {
@@ -53,7 +57,8 @@ export interface RtHeading {
 
 export interface RtCodeBlock {
   type: "code_block";
-  attrs?: { language?: string };
+  /** Mêmes réglages que l'objet « code » (core/code/code.ts). */
+  attrs?: { language?: string; lineNumbers?: boolean | null; autoFormat?: boolean | null; size?: number | null };
   content?: RtText[];
 }
 
@@ -107,7 +112,7 @@ export interface RtDoc {
 }
 
 export const ALIGNS: Align[] = ["left", "center", "right", "justify"];
-export const MARKS: string[] = ["strong", "em", "code", "color", "underline", "strike", "highlight", "sup", "sub", "link"];
+export const MARKS: string[] = ["strong", "em", "code", "color", "underline", "strike", "highlight", "sup", "sub", "link", "title", "size"];
 
 /** Document d'un paragraphe (vide si `text` est vide). */
 export function plainDoc(text = ""): RtDoc {
@@ -173,6 +178,9 @@ export function validateRichText(x: unknown, path = "content"): string[] {
       const r = `${q}.marks[${j}]`;
       if (!isObj(m) || !MARKS.includes(m.type as string)) return err(r, "marque inconnue");
       if (m.type === "color" && !(isObj(m.attrs) && COLOR.test(String(m.attrs.color)))) err(r, "couleur #rrggbb attendue");
+      if (m.type === "title" && !(isObj(m.attrs) && [0, 1, 2, 3, 4].includes(m.attrs.level as number))) err(r, "niveau de 0 à 4 attendu");
+      if (m.type === "size" && !(isObj(m.attrs) && typeof m.attrs.size === "number" && m.attrs.size >= 4 && m.attrs.size <= 96)) err(r, "corps de 4 à 96 pt attendu");
+      if (m.type === "highlight" && isObj(m.attrs) && m.attrs.color !== undefined && m.attrs.color !== null && !COLOR.test(String(m.attrs.color))) err(r, "couleur #rrggbb attendue");
       if (m.type === "link" && !(isObj(m.attrs) && typeof m.attrs.href === "string" && m.attrs.href)) err(r, "adresse du lien attendue");
     });
   };
@@ -197,8 +205,12 @@ export function validateRichText(x: unknown, path = "content"): string[] {
       }
       case "rule":
         return;
-      case "code_block":
+      case "code_block": {
+        const a = isObj(b.attrs) ? b.attrs : {};
+        for (const k of ["lineNumbers", "autoFormat"]) if (a[k] != null && typeof a[k] !== "boolean") err(`${p}.attrs.${k}`, "booléen attendu");
+        if (a.size != null && (typeof a.size !== "number" || !(a.size > 0 && a.size <= 200))) err(`${p}.attrs.size`, "corps en points attendu");
         return inlines(b.content, `${p}.content`, true);
+      }
       case "callout": {
         const a = isObj(b.attrs) ? b.attrs : {};
         if (!top) err(p, "bloc de cours permis seulement au premier niveau");

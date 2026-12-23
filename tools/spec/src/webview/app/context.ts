@@ -14,10 +14,11 @@ import {
 } from "../../core/model/index.ts";
 import { TEXT_SIZE, layoutTextObject } from "../../core/scene/scene.ts";
 import { type FontSet } from "../../core/text/index.ts";
-import { blockNaturalSize, fitBlock, hasVariant } from "../../core/blocks/blocks.ts";
+import { blockNaturalSize, blockTightSize, fitBlock, hasVariant } from "../../core/blocks/blocks.ts";
 import { relayoutConnectors } from "../../core/connectors/connectors.ts";
 import { fitState, stateMinD } from "../../core/fsm/fsm.ts";
 import { fitTable } from "../../core/tables/tables.ts";
+import { refreshPlots } from "../../core/plot/fromTable.ts";
 import { fitCode } from "../../core/code/code.ts";
 import { relayoutDocument, setMaster as setMasterOp } from "../../core/docs/docfields.ts";
 import { loadMath } from "../services/mathLoader.ts";
@@ -39,7 +40,7 @@ import { deleteSelection, duplicateSelection, editSelection, groupSelection, lin
 import { copyRef, duplicate, insertPageAt, newMaster, removePage, setupCtx } from "../features/pages.ts";
 import { openCoverPicker } from "../features/cover.ts";
 import { runTableOp, tableEdit } from "../features/tables.ts";
-import { closeEditor, editingId, editor, openEditor, richEdit } from "../features/text.ts";
+import { closeEditor, editingId, editor, formatWords, openEditor, richEdit, shownCodes } from "../features/text.ts";
 import { busState, timingEdit } from "../features/timing.ts";
 import { bitSel, bitfieldEdit, editBitfieldInline } from "../features/bitfield.ts";
 import { defaultAction, hasDefault, withDefaults } from "../features/defaults.ts";
@@ -74,6 +75,7 @@ export const sync = new DocSync(m => vscode.postMessage(m), () => render());
 // Les tableaux d'abord (leur hauteur suit leur contenu), puis les fils qui peuvent s'y accrocher.
 sync.setAfterEdit(d => {
   if (fonts) for (const o of Object.values(d.objects)) { if (o.type === "table") fitTable(o, fonts); else if (o.type === "code") fitCode(o, fonts); else if (o.type === "timing") fitTiming(o, fonts); else if (o.type === "asmpipe") fitAsmPipe(o, fonts); else if (o.type === "filetree") fitFileTree(o, fonts); else if (o.type === "bitfield") fitBitfield(o, fonts); }
+  refreshPlots(d); // les graphiques tirés d'un tableau suivent ses valeurs
   // Numéros des légendes, sommaires, pages modèles en fin de document (J11).
   if (fonts) relayoutDocument(d, fonts);
   relayoutConnectors(d);
@@ -128,7 +130,7 @@ export const panel = new PagePanel($("#panel"), {
   remove: id => removePage(id),
   move: (id, to) => edit(d => movePage(d, id, to)),
   setMaster: (ids, m) => { edit(d => setMasterOp(d, ids, m)); flash(m ? "Page modèle appliquée." : "Page modèle retirée."); },
-  newMaster: likeId => newMaster(likeId),
+  newMaster: (likeId, kind) => newMaster(likeId, kind),
   cover: () => openCoverPicker(),
   rename: (id, name) => edit(d => renamePage(d, id, name)),
   setup: id => { workspace.scrollToPage(id, false); requestAnimationFrame(() => openPageSetup($("#pagefmt"), id, setupCtx)); }
@@ -166,7 +168,8 @@ export const props = new PropsPanel($("#props"), {
   ungroup: () => { edit(d => ungroupObjects(d, sel.ids)); flash("Groupe dissous."); },
   zorder: move => edit(d => reorder(d, sel.ids, move)),
   editText: () => editSelection(),
-  setStyle: patch => edit(d => {
+  // Mots choisis dans le texte ouvert : la couleur et le corps du panneau sont pour eux.
+  setStyle: patch => void (formatWords(patch) || edit(d => {
     setStyle(d, sel.ids, patch);
     // Zone de texte : le grossissement commun de la sélection devient son corps en points.
     if ("textScale" in patch) for (const id of sel.ids) {
@@ -179,13 +182,13 @@ export const props = new PropsPanel($("#props"), {
     if (typeof patch.textScale === "number" && patch.textScale > 1) for (const id of sel.ids) {
       const o = d.objects[id];
       if (o?.type !== "block") continue;
-      const n = blockNaturalSize(o, fonts!), n1 = blockNaturalSize({ props: o.props }, fonts!);
+      const n = blockTightSize(o, fonts!), n1 = blockTightSize({ props: o.props }, fonts!);
       if (n.w > n1.w) o.w = Math.max(o.w, n.w);
       if (n.h > n1.h) o.h = Math.max(o.h, n.h);
     }
     if ("textScale" in patch) for (const id of sel.ids) { const o = d.objects[id]; if (o?.type === "state") fitState(o, fonts!); } // la bulle contient son nom
     for (const id of sel.ids) { const o = d.objects[id]; if (o?.type === "text") o.h = layoutTextObject(o, fonts!).height; } // corps ou police changés
-  }),
+  })),
   fontNames: () => {
     if (!fontList) vscode.postMessage({ type: "listFonts" });
     return (fontList ?? []).map(f => f.name);
@@ -216,6 +219,7 @@ export const props = new PropsPanel($("#props"), {
   verilogSync: () => syncVerilog(sel.ids),
   verilogUnlink: () => edit(d => { for (const id of sel.ids) { const o = d.objects[id]; if (o && sourceOf(o)) { const { source: _s, ...rest } = o.props; o.props = rest; } } }),
   richEdit: (kind, patch, step) => richEdit(kind, patch, step),
+  codes: () => shownCodes(),
   copyRef: () => copyRef(),
   cell: () => (sel.cell && sel.ids.length === 1 && sel.ids[0] === sel.cell.id ? sel.cell : null),
   tableEdit: fn => tableEdit(fn),
@@ -238,7 +242,7 @@ export const props = new PropsPanel($("#props"), {
     const roomy = new Set(sel.ids.filter(id => {
       const o = d.objects[id];
       if (o?.type !== "block") return false;
-      const n = blockNaturalSize(o, fonts!);
+      const n = blockTightSize(o, fonts!);
       return o.w >= n.w - 1e-6 && o.h >= n.h - 1e-6;
     }));
     setProps(d, sel.ids, patch);
@@ -250,7 +254,7 @@ export const props = new PropsPanel($("#props"), {
       if (o.type === "block") {
         fitBlock(o, fonts!);
         if ("gate" in patch) Object.assign(o, blockNaturalSize(o, fonts!)); // porte choisie ou retirée : proportions du symbole
-        else if (roomy.has(id)) { const n = blockNaturalSize(o, fonts!); o.w = Math.max(o.w, n.w); o.h = Math.max(o.h, n.h); }
+        else if (roomy.has(id)) { const n = blockTightSize(o, fonts!); o.w = Math.max(o.w, n.w); o.h = Math.max(o.h, n.h); }
       } else fitState(o, fonts!);
     }
   }),

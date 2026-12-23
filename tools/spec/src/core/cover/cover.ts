@@ -3,7 +3,7 @@ import { newId } from "../model/ids.ts";
 import { insertPage, setupOf } from "../model/pageOps.ts";
 import { createImage } from "../images/image.ts";
 import { layoutTextObject } from "../scene/scene.ts";
-import { PT_MM } from "../text/styles.ts";
+import { BLOCK_STYLES, PT_MM } from "../text/styles.ts";
 import { canvas, H, paletteOf, tools, variant, W } from "./paint.ts";
 import { SCHOOL, type CoverInfo, type CoverModel, type Design, type Line } from "./types.ts";
 import { GRADIENT_MODELS } from "./gradients.ts";
@@ -65,29 +65,6 @@ const PAINTED_MODELS: CoverModel[] = [
         lines: [
           { x: 178, y: 284, mm: 13, text: title, bold: true, up: true, max: 236, rows: 2 },
           { x: 198, y: 16, mm: 3, text: `${author}\n${date}`, align: "right" }
-        ]
-      };
-    }
-  },
-  {
-    id: "pipeline", label: "Pipeline", palette: "origine",
-    design({ title, author, date, seed }, p) {
-      const { noise } = tools(seed, p), c = canvas();
-      const { n: draw, rnd } = variant(seed);
-      /* Après le premier tirage : des suspensions décalent certaines instructions d'un étage. */
-      let stall = 0;
-      const shifts = Array.from({ length: 7 }, (_, row) => (stall += draw && rnd(row + 1) < .3 && stall < 2 ? 1 : 0));
-      const colors = [p.base, p.light, p.accent, p.warm, p.accent2];
-      for (let row = 0; row < 7; row++) colors.forEach((color, s) => {
-        const x0 = 14 + (row + shifts[row]! + s) * 16.5, y0 = 78 + row * 25;
-        c.cells(1.5, (x, y) => (x < W - 6 && noise(x / 2.5, y / 2.5, 31 + row) < 1.02 - row * .085 ? color : null), x0, y0, x0 + 15, y0 + 21);
-      });
-      return {
-        art: c.svg(p.dark),
-        lines: [
-          { x: 14, y: 34, mm: 14, text: title, bold: true, color: p.paper, max: 182, rows: 2 },
-          ...["IFC", "DEC", "EXE", "MEM", "WBK"].map((text, s) => ({ x: 14 + s * 16.5, y: 74, mm: 3.4, text, color: p.paper })),
-          { x: 14, y: 281, mm: 3.4, text: `${author} · ${SCHOOL} · ${date}`, color: "#8d8b86" }
         ]
       };
     }
@@ -172,16 +149,20 @@ export function coverPreview(id: string, info: CoverInfo): string {
       rows = l.text.split(" ").reduce<string[]>((r, w) => (r.length && `${r[r.length - 1]} ${w}`.length <= room ? [...r.slice(0, -1), `${r[r.length - 1]} ${w}`] : [...r, w]), []);
       if (rows.length <= l.rows! || mm <= 5) break;
     }
-    const y = l.bottom ? l.y - (rows.length - 1) * mm * 1.45 : l.y;
+    const lead = LEAD, y = l.bottom ? l.y - (rows.length - 1) * mm * lead : l.y;
     const anchor = l.align === "center" ? "middle" : l.align === "right" ? "end" : "start";
-    return `<text font-size="${mm.toFixed(2)}" fill="${l.color ?? INK}" text-anchor="${anchor}"${l.bold ? ' font-weight="700"' : ""} transform="translate(${l.x} ${y})${l.up ? " rotate(-90)" : ""}">${rows.map((r, i) => `<tspan x="0" y="${(i * mm * 1.45).toFixed(2)}">${esc(r)}</tspan>`).join("")}</text>`;
+    return `<text font-size="${mm.toFixed(2)}" fill="${l.color ?? INK}" text-anchor="${anchor}"${l.bold ? ' font-weight="700"' : ""} transform="translate(${l.x} ${y})${l.up ? " rotate(-90)" : ""}">${rows.map((r, i) => `<tspan x="0" y="${(i * mm * lead).toFixed(2)}">${esc(r)}</tspan>`).join("")}</text>`;
   }).join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" font-family="Google Sans, sans-serif">${d.art}${texts}</svg>`;
 }
 
+/** Interligne, en corps : celui du paragraphe. */
+const LEAD = BLOCK_STYLES.paragraph.lineHeight;
+
 /** Zone de texte dont la première ligne de base tombe au point demandé. */
 function textObject(page: Id, l: Line, kx: number, ky: number, fonts: FontSet): SpecObject {
   const k = Math.min(kx, ky);
+  const lead = LEAD, marks = l.bold ? [{ type: "strong" as const }] : [];
   let mm = l.mm * k;
   const align = l.align ?? "left";
   const X = l.x * kx, Y = l.y * ky;
@@ -190,7 +171,7 @@ function textObject(page: Id, l: Line, kx: number, ky: number, fonts: FontSet): 
   /* La zone ne déborde jamais de la page. */
   const room = align === "center" ? 2 * Math.min(X, W * kx - X) : align === "right" ? X : W * kx - X;
   const w = l.max ? l.max * (l.up ? ky : kx) : Math.min(room, Math.max(...rows.map(r => r.length)) * mm * .75 + 6);
-  const content = rows.flatMap((text, i) => [...(i ? [{ type: "hard_break" as const }] : []), ...(text ? [{ type: "text" as const, text, ...(l.bold ? { marks: [{ type: "strong" as const }] } : {}) }] : [])]);
+  const content = rows.flatMap((text, i) => [...(i ? [{ type: "hard_break" as const }] : []), ...(text ? [{ type: "text" as const, text, ...(marks.length ? { marks } : {}) }] : [])]);
   const o: SpecObject = {
     id: newId("o"), page, type: "text", x: 0, y: 0, w, h: 0, rot: l.up ? -90 : 0, locked: false, hidden: false, group: null,
     props: { content: { type: "doc", content: [{ type: "paragraph", attrs: { align }, content }] } },
@@ -202,8 +183,8 @@ function textObject(page: Id, l: Line, kx: number, ky: number, fonts: FontSet): 
     o.h = layoutTextObject(o, fonts).height;
   };
   measure();
-  if (l.max) while (o.h > l.rows! * mm * 1.45 + .5 && mm > 5 * k) { mm *= .93; measure(); }
-  const base = 1.07 * mm + (l.bottom ? Math.max(0, Math.round((o.h - mm * 1.45) / (mm * 1.45))) * mm * 1.45 : 0);
+  if (l.max) while (o.h > l.rows! * mm * lead + .5 && mm > 5 * k) { mm *= .93; measure(); }
+  const base = (.345 + lead / 2) * mm + (l.bottom ? Math.max(0, Math.round((o.h - mm * lead) / (mm * lead))) * mm * lead : 0);
   if (l.up) {
     o.x = X + o.h / 2 - base - w / 2;
     o.y = Y - w / 2 - o.h / 2;

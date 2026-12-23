@@ -467,7 +467,7 @@
         "compact": true,
         "ports": [
           {
-            "id": "pt_y1cp2lev45",
+            "id": "pt_b217jmvvu7",
             "name": "y",
             "dir": "out",
             "width": 8,
@@ -486,7 +486,7 @@
       "x": 125,
       "y": 30,
       "w": 10,
-      "h": 10,
+      "h": 15,
       "rot": 0,
       "locked": false,
       "hidden": false,
@@ -498,18 +498,20 @@
         "compact": true,
         "ports": [
           {
-            "id": "pt_rx85cu1ge0",
+            "id": "pt_r9lu57cqq0",
             "name": "d",
             "dir": "in",
             "width": 8,
-            "side": "left"
+            "side": "left",
+            "t": 0.3333333333333333
           },
           {
-            "id": "pt_46n1xeykku",
+            "id": "pt_om9oskkher",
             "name": "q",
             "dir": "out",
             "width": 8,
-            "side": "right"
+            "side": "right",
+            "t": 0.3333333333333333
           }
         ],
         "preset": "reg",
@@ -537,21 +539,21 @@
         "glyph": "+",
         "ports": [
           {
-            "id": "pt_liuqb7fgvq",
+            "id": "pt_betxsx0fty",
             "name": "a",
             "dir": "in",
             "width": 8,
             "side": "left"
           },
           {
-            "id": "pt_y89e8so7tx",
+            "id": "pt_5gppp83uja",
             "name": "b",
             "dir": "in",
             "width": 8,
             "side": "left"
           },
           {
-            "id": "pt_2r45v81fyi",
+            "id": "pt_9d3wvpdzm3",
             "name": "y",
             "dir": "out",
             "width": 8,
@@ -580,11 +582,11 @@
       "props": {
         "from": {
           "obj": "o_ref004",
-          "port": "pt_y1cp2lev45"
+          "port": "pt_b217jmvvu7"
         },
         "to": {
           "obj": "o_ref005",
-          "port": "pt_rx85cu1ge0"
+          "port": "pt_r9lu57cqq0"
         },
         "route": "orthogonal",
         "heads": {
@@ -628,11 +630,11 @@
       "props": {
         "from": {
           "obj": "o_ref005",
-          "port": "pt_46n1xeykku"
+          "port": "pt_om9oskkher"
         },
         "to": {
           "obj": "o_ref006",
-          "port": "pt_liuqb7fgvq"
+          "port": "pt_betxsx0fty"
         },
         "route": "orthogonal",
         "heads": {
@@ -803,7 +805,7 @@
       "x": 15,
       "y": 100,
       "w": 160,
-      "h": 27.21,
+      "h": 23.61,
       "rot": 0,
       "locked": false,
       "hidden": false,
@@ -817,9 +819,8 @@
           72
         ],
         "headerRows": 1,
-        "borders": "all",
+        "borders": "booktabs",
         "template": "regmap",
-        "zebra": true,
         "cells": [
           [
             {
@@ -831,12 +832,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "Adresse",
-                        "marks": [
-                          {
-                            "type": "strong"
-                          }
-                        ]
+                        "text": "Adresse"
                       }
                     ]
                   }
@@ -852,12 +848,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "Nom",
-                        "marks": [
-                          {
-                            "type": "strong"
-                          }
-                        ]
+                        "text": "Nom"
                       }
                     ]
                   }
@@ -873,12 +864,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "Accès",
-                        "marks": [
-                          {
-                            "type": "strong"
-                          }
-                        ]
+                        "text": "Accès"
                       }
                     ]
                   }
@@ -894,12 +880,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "Reset",
-                        "marks": [
-                          {
-                            "type": "strong"
-                          }
-                        ]
+                        "text": "Reset"
                       }
                     ]
                   }
@@ -915,12 +896,7 @@
                     "content": [
                       {
                         "type": "text",
-                        "text": "Description",
-                        "marks": [
-                          {
-                            "type": "strong"
-                          }
-                        ]
+                        "text": "Description"
                       }
                     ]
                   }

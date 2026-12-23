@@ -11,6 +11,7 @@ export default async function build({ toolDir, outDir, common }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tracfin</title>
 <link rel="stylesheet" href="../../theme.css">
+<link rel="stylesheet" href="../../console.css">
 <link rel="stylesheet" href="tracfin.css">
 </head>
 <body>

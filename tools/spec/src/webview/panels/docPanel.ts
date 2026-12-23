@@ -1,6 +1,6 @@
 import { brokenRefItems } from "../features/warnings.ts";
 import type { SpecDocument, SpecObject } from "../../core/model/types.ts";
-import { CAPTION_LABEL, TOC_LABEL, captionProps, tocProps, type CaptionKind, type TocKind } from "../../core/docs/docfields.ts";
+import { CAPTION_LABEL, MASTER_LABEL, TOC_LABEL, captionProps, tocProps, type CaptionKind, type MasterKind, type TocKind } from "../../core/docs/docfields.ts";
 import type { MenuItem } from "../dialogs/menu.ts";
 import { icon } from "../app/icons.ts";
 
@@ -23,6 +23,10 @@ export interface DocMenuContext {
   insertField(field: string): void;
   tables(): void;
   image(): void;
+  /** Absent dans VS Code. */
+  pdf?(): void;
+  /** Absent quand Fabric ne sait pas recevoir de photos. */
+  phone?(): void;
   flowText(): void;
   tableInText(): void;
   anchor(): void;
@@ -51,6 +55,8 @@ export function insertMenuItems(c: DocMenuContext): (MenuItem | "-")[] {
   return [
     { label: "Tableau…", icon: icon("table"), hint: "G", keywords: "lignes colonnes grille", checked: c.tool.startsWith("table:"), run: () => c.tables() },
     { label: "Image…", icon: icon("image"), keywords: "photo figure png jpeg jpg svg", run: () => c.image() },
+    ...(c.pdf ? [{ label: "Pages d'un PDF…", icon: icon("image"), keywords: "td sujet importer reprendre modifier", run: () => c.pdf!() }] : []),
+    ...(c.phone ? [{ label: "Photo du téléphone", icon: icon("image"), keywords: "iphone image qr", run: () => c.phone!() }] : []),
     tool("math", "Formule", "math", "equation maths tex latex", "M"),
     tool("code", "Bloc de code", "code", "verilog vhdl python programme source", "K"),
     tool("plot", "Graphique", "plot", "courbe courbes fonction axes plot"),
@@ -77,13 +83,24 @@ export interface DocumentMenuContext {
   pageSetup(): void;
   fonts(): void;
   grid(): void;
-  newMaster(): void;
+  newMaster(kind: MasterKind): void;
   cover(): void;
   viewJson(): void;
   find(): void;
+  replace(): void;
+  check(): void;
+  /** Absent dans VS Code. */
+  present?(): void;
+  /** Absent : aucun schéma à ranger sur la page. */
+  arrange?(): void;
   pasteMarkdown(): void;
   revision(): void;
 }
+
+/** Modèles d'en-tête et de pied de page. */
+export const masterMenuItem = (disabled: boolean, run: (kind: MasterKind) => void): MenuItem => ({
+  label: "En-tête et pied de page", disabled, run: () => {}, items: (Object.keys(MASTER_LABEL) as MasterKind[]).map(k => ({ label: MASTER_LABEL[k], disabled, run: () => run(k) }))
+});
 
 /** Menu « Document » : réglages du document entier (mise en page, polices, grille, pages modèles, source JSON). */
 export function documentMenuItems(c: DocumentMenuContext): (MenuItem | "-")[] {
@@ -94,9 +111,14 @@ export function documentMenuItems(c: DocumentMenuContext): (MenuItem | "-")[] {
     { label: "Mise en page de la page…", disabled: !c.editable, run: () => c.pageSetup() },
     { label: "Grille et magnétisme…", run: () => c.grid() },
     { label: "Page de garde…", disabled: !c.editable, run: () => c.cover() },
-    { label: "Nouvelle page modèle (en-tête, pied numéroté)", disabled: !c.editable, run: () => c.newMaster() },
+    masterMenuItem(!c.editable, kind => c.newMaster(kind)),
     "-",
     { label: "Rechercher dans le document…", hint: "Ctrl+F", run: () => c.find() },
+    { label: "Remplacer…", hint: "Ctrl+H", disabled: !c.editable, run: () => c.replace() },
+    { label: "Vérifier le document", hint: "renvois, fils, objets hors page", run: () => c.check() },
+    { label: "Ranger le schéma de la page", disabled: !c.arrange, run: () => c.arrange?.() },
+    ...(c.present ? [{ label: "Présenter en plein écran", hint: "F5", run: () => c.present?.() }] : []),
+    "-",
     { label: "Fiche de révision (À retenir, définitions…)", disabled: !c.editable, run: () => c.revision() },
     { label: "Coller du Markdown comme texte", disabled: !c.editable, run: () => c.pasteMarkdown() },
     "-",

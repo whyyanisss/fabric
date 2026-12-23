@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { validateComponent, withComponent, type ComponentDef, type Library, type LibraryEntry } from "../../../tools/spec/src/core/library/library.ts";
+import { validateComponent, withComponent, withoutComponent, type ComponentDef, type Library, type LibraryEntry } from "../../../tools/spec/src/core/library/library.ts";
 
 /**
  * Bibliothèques de composants, côté hôte (fichiers `*.speclib.json`) :
@@ -66,6 +66,22 @@ export class LibraryService {
     await vscode.workspace.fs.writeFile(uri, Buffer.from(JSON.stringify(lib, null, 2) + "\n", "utf8"));
     this.invalidate(true);
     return uri;
+  }
+
+  /** Retire un composant des fichiers de sa bibliothèque ; renvoie ce qui a été retiré, pour pouvoir annuler. */
+  async remove(scope: "personal" | "workspace", id: string): Promise<ComponentDef[]> {
+    const list = scope === "personal" ? [this.personalUri]
+      : (await Promise.all((vscode.workspace.workspaceFolders ?? []).map(f => this.list(vscode.Uri.joinPath(f.uri, ".spec", "library"))))).flat();
+    const out: ComponentDef[] = [];
+    for (const uri of list) {
+      if (!(await this.read(uri))) continue; // illisible : laissé intact
+      const { lib, removed } = withoutComponent(JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8")) as Library, id);
+      if (!removed.length) continue;
+      await vscode.workspace.fs.writeFile(uri, Buffer.from(JSON.stringify(lib, null, 2) + "\n", "utf8"));
+      out.push(...removed);
+    }
+    if (out.length) this.invalidate(true);
+    return out;
   }
 
   /** Relit les bibliothèques (regroupé) et prévient les éditeurs. */

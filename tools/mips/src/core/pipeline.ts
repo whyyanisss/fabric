@@ -76,7 +76,10 @@ interface Placed { enter: number[]; x: number }
 
 export interface PipelineStats {
   instructions: number;
+  /** Du chargement (IFC) de la première instruction à celui de l'instruction qui suit la dernière. */
   cycles: number;
+  /** Dernier cycle du chronogramme : WBK de la dernière instruction. */
+  span: number;
   stalls: number;
   /** Cycles perdus aux branchements. */
   flushes: number;
@@ -107,8 +110,8 @@ export class Pipeline {
   }
 
   get stats(): PipelineStats {
-    const cycles = this.last ? this.last.x + SPLIT[this.depth] + 1 : 0;
-    return { instructions: this.count, cycles, stalls: this.stallCycles, flushes: this.lostCycles };
+    const span = this.last ? this.last.x + SPLIT[this.depth] + 1 : 0;
+    return { instructions: this.count, cycles: this.count + this.stallCycles + this.lostCycles, span, stalls: this.stallCycles, flushes: this.lostCycles };
   }
 
   /** Premier cycle de chargement possible derrière les instructions `ahead`. */
@@ -193,6 +196,15 @@ export class Pipeline {
     if (input.info.write !== null) this.writers.set(input.info.write, { n, x, load: input.info.load });
     if (input.taken) this.taken = { resolved: x, wrong, after: this.delaySlot ? 1 : 0 };
     return slot;
+  }
+
+  /** Fin du code sur un branchement pris : montre les instructions qu'il annule. */
+  finish(): void {
+    if (this.taken?.after === 0) {
+      const first = this.cancel(this.taken.resolved, this.taken.wrong);
+      this.lostCycles += this.flow(first, this.recent)[SPLIT[this.depth]]! - this.last!.x;
+    }
+    this.taken = null;
   }
 
   private add(slot: Slot): void {

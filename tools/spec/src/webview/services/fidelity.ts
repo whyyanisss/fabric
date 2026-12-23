@@ -1,6 +1,9 @@
+import { codeGrid, textCode } from "../../core/code/code.ts";
 import type { SpecDocument } from "../../core/model/types.ts";
 import { TEXT_SIZE, layoutTextObject, textBoxStyle, textContent } from "../../core/scene/scene.ts";
 import { CSS_FAMILY, type FontSet } from "../../core/text/fonts.ts";
+import { leadCss } from "../../core/text/styles.ts";
+import { textLead } from "../../core/text/textobject.ts";
 import { renderStatic } from "../editor/textEditor.ts";
 import { PX_PER_MM } from "../canvas/workspace.ts";
 
@@ -16,6 +19,18 @@ export interface FidelityDeps {
   closeLive(): void;
 }
 
+/** Rendu statique : le code y est coupé par la grille du moteur, comme le font les décorations de l'éditeur (codeBlock.ts). */
+function wrapCode(root: HTMLElement, fonts: FontSet): void {
+  for (const pre of root.querySelectorAll<HTMLElement>("pre")) {
+    const code = pre.firstElementChild as HTMLElement, g = codeGrid(textCode(JSON.parse(pre.dataset.code ?? "{}"), code.textContent ?? ""), pre.getBoundingClientRect().width / PX_PER_MM, fonts);
+    const text = g.rows.map(r => (r.no === null ? "  " : "") + r.runs.map(c => c.text).join("")).join("\n");
+    code.textContent = /(^|\n)$/.test(text) ? text + "\n" : text; // dernière ligne vide : visible, comme sous ProseMirror
+  }
+}
+
+/** Une ligne telle qu'on la compare : une tabulation du navigateur vaut les espaces du moteur. */
+const norm = (s: string) => s.replace(/\s+/g, " ").trimEnd();
+
 /**
  * Compare, pour chaque zone de texte, les lignes du moteur SPEC à celles que le navigateur produit avec le CSS
  * de l'éditeur (rendu statique, ou la surcouche ProseMirror réelle avec `live`). Retourne les écarts.
@@ -28,7 +43,7 @@ export function compareBreaks(d: FidelityDeps, live = false) {
   for (const o of Object.values(doc.objects)) {
     if (o.type !== "text") continue;
     objects++;
-    const engine = layoutTextObject(o, fonts).lines.map(l => l.text.trimEnd()).filter(Boolean);
+    const engine = layoutTextObject(o, fonts).lines.map(l => norm(l.text)).filter(Boolean);
     let el: HTMLElement | null, cleanup: () => void;
     if (live) {
       el = d.openLive(o.id);
@@ -37,14 +52,16 @@ export function compareBreaks(d: FidelityDeps, live = false) {
       // Zone de texte en corps ou police propres (J15) : mise en page à la largeur / k, police de la zone.
       const st = textBoxStyle(o), k = (st.textSize ?? TEXT_SIZE) / TEXT_SIZE;
       const box = document.createElement("div");
-      box.style.cssText = `position:absolute;left:-20000px;top:0;width:${o.w / k}mm${st.font ? `;--spec-sans:"${CSS_FAMILY[st.font]}"` : ""}`;
+      box.style.cssText = `position:absolute;left:-20000px;top:0;width:${o.w / k}mm${st.font ? `;--spec-sans:"${CSS_FAMILY[st.font]}"` : ""}${leadCss(textLead(o))}`;
       el = renderStatic(textContent(o));
+      if (textLead(o)) el.classList.add("lead");
       box.append(el);
       document.body.append(box);
+      wrapCode(el, fonts);
       cleanup = () => box.remove();
     }
     if (!el) continue;
-    const dom = domLines(el).map(s => s.trimEnd()).filter(Boolean);
+    const dom = domLines(el).map(norm).filter(Boolean);
     cleanup();
     lines += engine.length;
     const n = Math.max(engine.length, dom.length);
@@ -63,11 +80,15 @@ export function compareBaselines(d: FidelityDeps) {
   let maxBaseline = 0, maxHeight = 0, blocks = 0;
   for (const o of Object.values(doc.objects)) {
     if (o.type !== "text") continue;
+    // Même échelle et même police que la zone, comme dans `compareBreaks`.
+    const st = textBoxStyle(o), k = (st.textSize ?? TEXT_SIZE) / TEXT_SIZE;
     const box = document.createElement("div");
-    box.style.cssText = `position:absolute;left:-20000px;top:0;width:${o.w}mm`;
+    box.style.cssText = `position:absolute;left:-20000px;top:0;width:${o.w / k}mm${st.font ? `;--spec-sans:"${CSS_FAMILY[st.font]}"` : ""}${leadCss(textLead(o))}`;
     const el = renderStatic(textContent(o));
+    if (textLead(o)) el.classList.add("lead");
     box.append(el);
     document.body.append(box);
+    wrapCode(el, fonts);
     const top0 = el.getBoundingClientRect().top;
     const lay = layoutTextObject(o, fonts);
     for (const b of el.querySelectorAll<HTMLElement>("p,h1,h2,h3,pre")) {
@@ -75,14 +96,14 @@ export function compareBaselines(d: FidelityDeps) {
       const m = document.createElement("span");
       m.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
       host.insertBefore(m, host.firstChild);
-      const y = (m.getBoundingClientRect().bottom - top0) / PX_PER_MM;
+      const y = (m.getBoundingClientRect().bottom - top0) / PX_PER_MM * k;
       m.remove();
       let best = Infinity;
       for (const l of lay.lines) if (Math.abs(y - l.baseline) < Math.abs(best)) best = y - l.baseline;
       maxBaseline = Math.max(maxBaseline, Math.abs(best));
       blocks++;
     }
-    maxHeight = Math.max(maxHeight, Math.abs(el.getBoundingClientRect().height / PX_PER_MM - lay.height));
+    maxHeight = Math.max(maxHeight, Math.abs(el.getBoundingClientRect().height / PX_PER_MM * k - lay.height));
     box.remove();
   }
   return { blocks, maxBaselineMm: +maxBaseline.toFixed(4), maxHeightMm: +maxHeight.toFixed(4) };

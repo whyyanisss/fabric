@@ -28,6 +28,24 @@ export interface Executed {
   access: { addr: number; size: 1 | 2 | 4; write: boolean } | null;
 }
 
+/** Ce qu'il faut pour défaire une instruction. */
+interface Undo {
+  pc: number; hi: number; lo: number; steps: number; delayTarget: number | null;
+  regs: [number, number][];
+  bytes: [number, number][];
+  /** L'instruction est allée jusqu'au bout (elle a été signalée à `onExecute`). */
+  retired: boolean;
+  /** Caractères affichés. */
+  printed: number;
+  /** Une saisie a été lue. */
+  asked: boolean;
+}
+/** Ce que l'instruction défaite avait produit. */
+export interface Undone { retired: boolean; printed: number; asked: boolean }
+
+/** On peut revenir en arrière tant que le programme n'a pas exécuté plus d'instructions que cela. */
+export const MAX_BACK = 20_000;
+
 const PAGE = 4096;
 
 /** Taille et sens de l'accès des instructions mémoire (code opération). */
@@ -63,6 +81,8 @@ export class Simulator {
   onExecute: ((e: Executed) => void) | null = null;
   private pages = new Map<number, Uint8Array>();
   private out: string[] = [];
+  private journal: Undo[] = [];
+  private undo: Undo | null = null;
   private current: Executed = { pc: 0, word: 0, taken: false, v0: 0, access: null };
 
   constructor(program: Program, options: { delaySlot?: boolean } = {}) {
@@ -77,6 +97,8 @@ export class Simulator {
     this.reg[28] = GP_INIT;
     this.hi = this.lo = 0;
     this.pages.clear();
+    this.undo = null;
+    this.journal = [];
     this.program.words.forEach((w, i) => this.write(TEXT_BASE + 4 * i, 4, w));
     this.program.data.forEach((b, i) => this.poke(DATA_BASE + i, b));
     this.pc = this.program.entry >>> 0;
@@ -99,6 +121,7 @@ export class Simulator {
     const a = addr >>> 0, n = Math.floor(a / PAGE);
     let page = this.pages.get(n);
     if (!page) this.pages.set(n, page = new Uint8Array(PAGE));
+    this.undo?.bytes.push([a, page[a % PAGE]!]);
     page[a % PAGE] = byte;
   }
 
@@ -145,6 +168,10 @@ export class Simulator {
   step(): boolean {
     if (this.halted || this.pending) return false;
     const pc = this.pc;
+    if (this.steps < MAX_BACK) {
+      this.undo = { pc, hi: this.hi, lo: this.lo, steps: this.steps, delayTarget: this.delayTarget, regs: [], bytes: [], retired: false, printed: 0, asked: false };
+      this.journal.push(this.undo);
+    } else if (this.undo) { this.undo = null; this.journal = []; }
     return this.guard(pc, () => {
       if (pc === this.program.textEnd && this.delayTarget === null) {
         this.halted = true;
@@ -159,11 +186,40 @@ export class Simulator {
     });
   }
 
+  /** Peut-on défaire la dernière instruction ? */
+  get canBack(): boolean { return this.journal.length > 0; }
+
+  /** Défait la dernière instruction exécutée (ou en attente d'une saisie, ou en erreur) ; null s'il n'y en a pas. */
+  back(): Undone | null {
+    const u = this.journal.pop();
+    if (!u) return null;
+    this.undo = null;
+    // À rebours : la même case a pu être écrite deux fois.
+    for (const [i, v] of u.regs.reverse()) this.reg[i] = v;
+    for (const [a, b] of u.bytes.reverse()) this.poke(a, b);
+    this.pc = u.pc;
+    this.hi = u.hi;
+    this.lo = u.lo;
+    this.steps = u.steps;
+    this.delayTarget = u.delayTarget;
+    this.halted = false;
+    this.error = this.errorPc = this.reason = this.exitCode = null;
+    this.pending = null;
+    this.out = [];
+    return { retired: u.retired, printed: u.printed, asked: u.asked };
+  }
+
+  private print(text: string): void {
+    this.out.push(text);
+    if (this.undo) this.undo.printed += text.length;
+  }
+
   /** Réponse à la saisie attendue ; null : annulée. */
   answer(text: string | null): void {
     const kind = this.pending;
     if (!kind) return;
     this.pending = null;
+    if (this.undo) this.undo.asked = text !== null;
     this.guard(this.pc, () => {
       if (text === null) throw new SimError("Entrée annulée par l'utilisateur");
       if (kind === "entier") {
@@ -200,6 +256,7 @@ export class Simulator {
   /** Compte l'instruction terminée et calcule le PC suivant (avec ou sans delay slot). */
   private retire(jump: number | null): void {
     this.steps++;
+    if (this.undo) this.undo.retired = true;
     this.current.taken = jump !== null;
     this.onExecute?.(this.current);
     if (this.halted) return;
@@ -215,7 +272,9 @@ export class Simulator {
   }
 
   private set(i: number, v: number): void {
-    if (i) this.reg[i] = v;
+    if (!i) return;
+    this.undo?.regs.push([i, this.reg[i]!]);
+    this.reg[i] = v;
   }
 
   /** Effet d'une instruction ; renvoie la cible si elle saute. */
@@ -321,8 +380,8 @@ export class Simulator {
   private syscall(): void {
     const v0 = this.reg[2]!, a0 = this.reg[4]!;
     switch (v0) {
-      case 1: this.out.push(String(a0 | 0)); break;
-      case 4: this.out.push(this.cstring(a0)); break;
+      case 1: this.print(String(a0 | 0)); break;
+      case 4: this.print(this.cstring(a0)); break;
       case 5: this.pending = "entier"; break;
       case 8: this.pending = "chaîne"; break;
       case 10:
@@ -330,16 +389,16 @@ export class Simulator {
         this.exitCode = 0;
         this.reason = "Programme terminé (exit)";
         break;
-      case 11: this.out.push(String.fromCharCode(a0 & 0xff)); break;
+      case 11: this.print(String.fromCharCode(a0 & 0xff)); break;
       case 12: this.pending = "caractère"; break;
       case 17:
         this.halted = true;
         this.exitCode = a0 | 0;
         this.reason = `Programme terminé (exit2, code ${this.exitCode})`;
         break;
-      case 34: this.out.push(`0x${hex8(a0)}`); break;
-      case 35: this.out.push(a0.toString(2).padStart(32, "0")); break;
-      case 36: this.out.push(String(a0)); break;
+      case 34: this.print(`0x${hex8(a0)}`); break;
+      case 35: this.print(a0.toString(2).padStart(32, "0")); break;
+      case 36: this.print(String(a0)); break;
       default: throw new SimError(`Syscall non supporté : $v0 = ${v0}`);
     }
   }

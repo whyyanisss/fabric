@@ -150,6 +150,11 @@ export class SpecEditorProvider implements vscode.CustomTextEditorProvider {
           for (const p of SpecEditorProvider.panels) if (p !== panel) void p.webview.postMessage({ type: "defaults", defaults: cur } satisfies HostMessage);
           break;
         }
+        case "removeComponent": {
+          const { scope } = msg, removed = await this.library.remove(scope, msg.id);
+          if (removed.length) void vscode.window.showInformationMessage(`SPEC : composant « ${removed[0]!.name} » supprimé.`, "Annuler").then(async a => { if (a) for (const def of removed) await this.library.save(scope, def); });
+          break;
+        }
         case "saveComponent": {
           const uri = await this.library.save(msg.scope, msg.def);
           if (uri) void vscode.window.showInformationMessage(`SPEC : composant « ${msg.def.name} » (v${msg.def.version}) enregistré dans la bibliothèque ${msg.scope === "personal" ? "personnelle" : "de l'espace de travail"}.`);
@@ -209,7 +214,7 @@ export class SpecEditorProvider implements vscode.CustomTextEditorProvider {
           await this.exportJson(document);
           break;
         case "export":
-          await this.exportPdf(document);
+          await this.exportPdf(document, msg.pages);
           break;
       }
     };
@@ -392,7 +397,7 @@ export class SpecEditorProvider implements vscode.CustomTextEditorProvider {
   }
 
   /** Export PDF du document tel qu'il est dans VS Code (y compris les modifications non enregistrées). */
-  private async exportPdf(document: vscode.TextDocument): Promise<void> {
+  private async exportPdf(document: vscode.TextDocument, pages?: number[]): Promise<void> {
     const r = parseDocument(document.getText());
     if (r.status !== "ok") {
       void vscode.window.showErrorMessage("SPEC : export impossible, le document n'est pas lisible.");
@@ -412,6 +417,7 @@ export class SpecEditorProvider implements vscode.CustomTextEditorProvider {
           const docDir = path.dirname(document.uri.fsPath);
           await this.x.initPng(fs.readFileSync(path.join(this.context.extensionPath, "dist", "resvg.wasm")));
           return this.x.exportPdf(r.doc, this.layout(r.doc, document).bytes, {
+            ...(pages ? { pages } : {}),
             asset: id => { const a = r.doc.assets[id]; try { return a ? { bytes: new Uint8Array(fs.readFileSync(path.resolve(docDir, a.path))), mime: a.mime } : null; } catch { return null; } },
             rasterizeSvg: (svg, w) => this.x.rasterizeSvgImage(svg, w)
           });

@@ -8,8 +8,8 @@ import { createBlock } from "../src/core/blocks/catalog.ts";
 import { connectorProps, createConnector, relayoutConnectors } from "../src/core/connectors/connectors.ts";
 import { plainDoc } from "../src/core/text/index.ts";
 import {
-  bind, componentFromSelection, instantiate, keyOf, newerVersions, paramValues, pruneComponents, reresolve, upgradeInstances,
-  validateComponent, withComponent, type ComponentDef, type Library
+  bind, componentFromSelection, forgetComponent, instantiate, keyOf, newerVersions, paramValues, pruneComponents, reresolve, upgradeInstances,
+  validateComponent, withComponent, withoutComponent, type ComponentDef, type Library
 } from "../src/core/library/library.ts";
 import { objectItem } from "../src/core/scene/scene.ts";
 import { FONTS } from "./fonts.ts";
@@ -157,4 +157,21 @@ test("modèles de documents : chaque modèle donne un document valide, structur�
     assert.ok(types.has("text") && (types.has("table") || ["cours", "td", "fiche"].includes(t.id)), `${t.id} : ${[...types]}`);
     assert.ok(Object.values(d.objects).filter(o => o.type === "connector").every(o => connectorProps(o).points.length >= 2), "fils routés");
   }
+});
+
+test("supprimer un composant : retiré du fichier, le reste intact ; copie du document gardée tant qu'elle sert", () => {
+  const a: ComponentDef = { id: "user:x", version: 1, name: "X", category: "custom", params: [], template: "composite", composite: { w: 1, h: 1, objects: [] } };
+  const odd = { note: "illisible mais gardé" } as unknown as ComponentDef;
+  const lib: Library = { format: "spec-library", version: 1, name: "Perso", components: [a, { ...a, id: "user:y" }, odd, { ...a, version: 2 }] };
+  const r = withoutComponent(lib, "user:x");
+  assert.deepEqual(r.lib.components.map(c => c.id), ["user:y", undefined]);
+  assert.deepEqual(r.removed.map(c => c.version), [1, 2]);
+  assert.equal(lib.components.length, 4, "l'original n'est pas modifié");
+
+  const { d, page, put } = newDoc(), o = put(instantiate(d, def("builtin:titleblock"), page, 10, 10, FONTS)), key = Object.keys(d.components)[0]!;
+  assert.equal(forgetComponent(d, "builtin:titleblock"), false);
+  assert.ok(d.components[key]);
+  delete d.objects[o.id]; d.pages[0]!.order = [];
+  assert.equal(forgetComponent(d, "builtin:titleblock"), true);
+  assert.deepEqual(d.components, {});
 });

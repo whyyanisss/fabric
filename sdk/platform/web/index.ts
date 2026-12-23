@@ -43,10 +43,15 @@ export const web: Platform = {
   shell: {
     actions: p => (p.startsWith("download:") ? [] : [{ label: "Ouvrir", run: () => void openFile(p) }]),
     open: openFile,
-    vscode: async () => { throw new Error("VS Code : application de bureau seulement."); },
-    installExtension: async () => { throw new Error("VS Code : application de bureau seulement."); }
+    vscode: async () => { throw new Error("VS Code : application de bureau seulement."); }
   },
   fonts: webFonts,
+  phone: {
+    available: async () => false,
+    start: async () => { throw new Error("Photos du téléphone : application de bureau seulement."); },
+    next: async () => ({ open: false, photos: [] }),
+    stop: async () => {}
+  },
   bus: {
     async emit(name) { bus().postMessage(name); deliver(name); },
     async listen(name, fn) {

@@ -8,12 +8,25 @@ Sur le bureau, choisir un outil montre ses fichiers dans la même liste : les ou
 ranger dans des dossiers (clic droit ou glisser), les supprimer (`data/.corbeille/`, Ctrl+Z pour annuler). Un document
 SPEC emmène ses images et garde ses liens vers les sources Verilog.
 
+- **Chercher** : la liste filtre sur les noms ; à partir de trois lettres, elle cherche aussi dans le texte des documents.
+- **Ctrl+K**, dans un outil : aller à un autre document (nom ou mots du contenu ; ceux du même dossier d'abord), à un outil ou aux versions, sans repasser
+  par le lanceur. À droite, l'aperçu : la page (SPEC), le schéma (CMOS) ou le code (MIPS), à l'endroit des mots cherchés. Maj+Entrée ouvre dans une nouvelle fenêtre.
+- **Épingler** : clic droit sur un fichier ; il reste en tête de l'accueil.
+- **Bin** (la corbeille) : la ligne « bin » apparaît quand il contient quelque chose ; Entrée remet un fichier à sa place.
+  « flush bin » supprime tout pour de bon, après confirmation. Les fichiers sont dans `data/.corbeille/`.
+- **Versions** : à l'ouverture, puis au plus toutes les dix minutes pendant le travail, Fabric garde une copie du document
+  dans `data/.versions/` (40 au plus par fichier). Clic droit ▸ Versions…, ou Ctrl+K puis « versions » : comparer,
+  restaurer, ouvrir une copie.
+- MIPS32 et Cellules CMOS s'enregistrent seuls, comme SPEC, dès que le document a un fichier.
+
 ```
 fabric/
   src-tauri/        coque native (Rust, minimale) : fichiers, polices de la machine, ouverture dans le système
   sdk/              API commune aux outils : native (fichiers, polices), path, ui (toasts, modales), tools, window
                     theme.css : style commun (celui de SPEC) des outils
-  hub/              lanceur : outils et leurs fichiers (data/<outil>/), extensions VS Code, récents
+                    studio.css : coque « comme le lanceur » de SPEC, CMOS et MIPS ; console.css : celle de Tracfin et Elastic
+                    motion.css, motion.ts : animations communes à toutes les pages (coupées si Windows les désactive)
+  hub/              lanceur : outils et leurs fichiers (data/<outil>/), fichiers épinglés
   tools/
     spec/           SPEC : éditeur de documentation technique (migré de l'extension VS Code)
     cmos-cells/     générateur de cellules CMOS + éditeur de layout (cahier des charges dans docs/)
@@ -26,11 +39,24 @@ fabric/
     dev-browser.mjs lance Fabric sans Tauri (npm start) ou sert de banc d'essai (commandes natives par Node)
 ```
 
+## Flèches
+
+Dans le lanceur comme dans les outils, **Ctrl+flèches** passe d'une zone à l'autre (barre, panneaux, plan de travail) et les
+**flèches** vont d'une commande à sa voisine. Entrée active, Échap revient au travail. Ce que les flèches font déjà passe avant :
+listes, objets choisis, cases des tableaux. Au bout d'une liste ou au bord du tableau MIPS, elles continuent vers les boutons ; tout en haut, « fabric » ramène au lanceur.
+Dans SPEC, **Ctrl+↑** depuis la page termine d'abord ce qui est en cours (saisie, sélection), puis pose le curseur dans la barre.
+
 ## Tâches
 
 **Ctrl+Espace**, dans le lanceur comme dans les outils, ouvre la liste de tâches (dans le lanceur, aussi par la ligne
-« tâches » ou le bas de la fenêtre) : Entrée ajoute, ↑↓ choisit, Entrée coche,
-F2 modifie, Suppr retire (Ctrl+Z reprend), Échap ferme. Elle est gardée dans `data/.taches.json`.
+« tâches » ou le bas de la fenêtre) : Entrée ajoute, ↑↓ va des tâches au champ puis à la barre du haut, Entrée coche,
+F2 modifie, Suppr retire (Ctrl+Z reprend). Échap ou « ← », en haut, ramène au document ou au dossier d'où l'on vient. Elle est gardée dans `data/.taches.json`.
+
+Une échéance s'écrit dans la tâche : « pour vendredi », « avant le 12/01 », « @demain ». Les tâches datées passent devant, et
+la ligne « tâches » du lanceur résume la journée : retards, échéances du jour, prochain bloc de la semaine.
+
+Un premier mot en majuscules est le tag de la tâche (« ARCHI | Exam et TD ») : même couleur que les blocs du planning qui commencent par ce
+mot, dont les heures sont comptées ensemble. Un bloc nommé « ARCHI » place toutes les tâches de ce tag.
 
 L'onglet **Semaine** planifie semaine par semaine (← →). Chaque semaine commence vide : « partir de la semaine type » la
 remplit avec le modèle, « copier sur la suivante » la reporte, « vider » ôte ses blocs, Ctrl+Z annule. Tout est dans `data/.semaine.json`.
@@ -45,13 +71,15 @@ Avec `npm start` seulement (la banque passe par le serveur local).
 - **Banque** : crée une application sur [enablebanking.com](https://enablebanking.com), relie-y tes comptes (mode
   « restricted production »), puis choisis dans l'outil le fichier `.pem` téléchargé. Lecture seule. La clé reste où
   elle est ; les réglages sont dans `%APPDATA%\com.fabric.launcher\tracfin-bank.json`.
-- **Salaire** : importe une fiche de paie (taux, majorations, retenues) puis les « Bilans » PDF de Kelio. Les heures d'un mois
-  civil sont payées avec la fiche du mois suivant. Le montant reste une estimation.
-- **Vue d'ensemble** : les prélèvements, les virements vers un livret et la paie encore attendus ce mois-ci, et ce qu'il
-  resterait. Une paie aux heures incomplètes est affichée mais pas comptée. Un clic sur une
-  catégorie montre ses opérations.
-- **Opérations** : changer la catégorie d'une ligne vaut pour toutes celles du même commerçant, passées et à venir. Les
+- **Clavier** : taper cherche dans toutes les opérations ; ↑↓ choisit une ligne, dont le détail est à droite ; ←→ change de
+  mois ; Alt+1 à 4 change de vue.
+- **Mois** : « tout » montre la dépense cumulée jour par jour. Le trait rouge est la moyenne des mois précédents, l'ambre ce
+  qui la dépasse ; sur une catégorie, un dépassement net (plus de 25 % et de 20 €). « Fin du mois » : le solde, moins les
+  prélèvements et virements vers un livret attendus, plus la paie estimée, sauf si ses heures sont incomplètes.
+- **Catégories** : changer celle d'une opération vaut pour toutes celles du même commerçant, passées et à venir. Les
   règles automatiques sont dans `src/core/budget.ts`.
+- **Salaire** : « + bilan kelio ou fiche de paie » reconnaît seul le PDF. Les heures d'un mois civil sont payées avec la
+  fiche du mois suivant. Le montant reste une estimation : primes exceptionnelles, retards et jours fériés ne sont pas comptés.
 - Les données sont dans `data/tracfin/`, hors du dépôt.
 
 ## Ajouter un outil
@@ -138,6 +166,9 @@ analysées par la coque Rust (`ttf-parser`).
 
 1. **Schéma** en transistors (NMOS, PMOS, VDD, GND, entrées, sorties, noms de nœuds, fils), ou un modèle INV, NAND,
    NOR, TGATE ; contrôle électrique (ERC) ; netlist SPICE tirée du schéma.
+   L'onglet **Logique** simule la cellule au niveau des interrupteurs : expression, table de vérité, et niveaux colorés
+   sur le schéma, où un clic sur une entrée change sa valeur. Z, conflits, niveaux dégradés et mémoire d'une bascule sont
+   signalés ; W, L et délais ne comptent pas (`core/logic.ts`).
 2. **Placement** : les transistors sont posés (diffusions partagées quand c'est possible), avec les rails et les plots.
 3. **Routage à la main** (fils, contacts, vias, métal 1 et 2), guidé par les liaisons manquantes — ou **Auto layout**,
    qui place et route tout seul (`core/autoroute.ts` ; au-delà d'une vingtaine de transistors, il peut laisser des
@@ -160,11 +191,14 @@ Un fichier `*.cell.json` contient les paramètres, les règles utilisées et le 
 
 - **Saisie** en colonnes Label / Opcode / Paramètres / Commentaires (`;` ouvre un commentaire), avec référence des
   instructions, aperçu du fichier et annulation.
-- **Exécution** continue ou pas à pas, points d'arrêt, delay slot au choix ; registres r0..r31, mémoire, code
+- **Exemples** à la création : somme, factorielle récursive, longueur d'une chaîne, tri, aléas du pipeline.
+- **Exécution** continue ou pas à pas (F7), retour en arrière (Maj+F7, dans les 20 000 premières instructions), points d'arrêt, delay slot au choix ; registres r0..r31, mémoire, code
   machine, console avec saisies ; export `.hex` du code et des données (`$readmemh`).
 - **Pipeline** à 5 étages (IFC, DEC, EXE, MEM, WBK) ou 7 (IFC1, IFC2, DEC, EXE, MEM1, MEM2, WBK) : chronogramme des
   instructions exécutées, suspensions, bypass, annulations, nombre de cycles avec et sans bypass et d'un pipeline à
-  l'autre. Hypothèses du modèle (branchements décidés dans DEC, un seul delay slot, mémoire et multiplication sans
+  l'autre. « Branchements non pris » ou « pris » dessine le code tel qu'il est écrit, sans l'exécuter, comme le bloc
+  « Pipeline assembleur » de SPEC. Les cycles se comptent de l'IFC de la première instruction à celui de la suivante
+  (la cible, pour une boucle) ; en superscalaire, le buffer d'instructions est montré à chaque cycle. Hypothèses du modèle (branchements décidés dans DEC, un seul delay slot, mémoire et multiplication sans
   attente) : en tête de `src/core/pipeline.ts`.
 
 Différences avec l'outil d'origine : un `;` entre guillemets reste dans la chaîne, et un label seul sur sa ligne suit
@@ -182,9 +216,9 @@ l'alignement du `.word` ou `.half` qui vient après.
 npm run ext
 ```
 
-Les paquets sortent dans `extensions/<id>/releases/`. Dans le lanceur (`npm start`), le groupe « vs code » ouvre VS Code
-sur `data\<id>` ou installe le paquet ; Ctrl+Entrée ouvre un fichier récent dans VS Code. La coque Tauri ne
-fournit pas encore ces deux commandes. L'empaquetage utilise `vsce` (celui de `../SPEC/node_modules`, ou `VSCE=<chemin>`).
+Les paquets sortent dans `extensions/<id>/releases/` ; dans VS Code, « Installer à partir d'un VSIX… » les installe. Dans le
+lanceur (`npm start`), Ctrl+Entrée ouvre un fichier dans VS Code ; la coque Tauri ne fournit pas encore cette commande.
+L'empaquetage utilise `vsce` (celui de `../SPEC/node_modules`, ou `VSCE=<chemin>`).
 
 Venturi : Ctrl+Alt+D dans un fichier `.v` ouvre un tableau pour déclarer d'un coup les input, output, wire et reg.
 

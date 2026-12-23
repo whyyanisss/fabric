@@ -1,3 +1,7 @@
+import { cropping } from "../features/crop.ts";
+import { pdfDoubleClick } from "../features/pdf.ts";
+import { openSpace } from "../features/space.ts";
+import { selectPlainLine } from "../editor/line.ts";
 import { blockProps } from "../../core/blocks/blocks.ts";
 import { editTree, treeDoubleClick, treeEditing, treePointerDown } from "../features/treeEdit.ts";
 import { selectionImageItems } from "../features/export.ts";
@@ -18,6 +22,9 @@ import { layoutTable, mergeAt, tableProps } from "../../core/tables/tables.ts";
 import { componentKeyOf } from "../../core/library/library.ts";
 import { openCreateComponent } from "../panels/components.ts";
 import { closePopover, openPageSetup } from "../dialogs/pageSetup.ts";
+import { evenCols } from "../../core/tables/grid.ts";
+import { arrangeDiagram, canArrange, selectSimilar } from "../features/arrange.ts";
+import { closeDock } from "../features/dock.ts";
 import { closeMenu, showMenu, type MenuItem } from "../dialogs/menu.ts";
 import { $, edit, flash, fonts, props, sel, sync, workspace, ws, pointer } from "./context.ts";
 import { armCutFallback, armPasteFallback, copySelection, hasClip, pasteFrom } from "../features/clipboard.ts";
@@ -26,12 +33,13 @@ import { openBlockMenu, openQuickAdd, toggleShapeTool } from "../features/menus.
 import { flipSelection, turnSelection, orientSelection } from "../features/analog.ts";
 import { cycle, deleteSelection, duplicateSelection, editSelection, editableText, groupSelection, nudge, redo, selectAll, toggleLock, undo } from "../features/objects.ts";
 import { goRelative, setupCtx } from "../features/pages.ts";
-import { openTables, runTableOp } from "../features/tables.ts";
+import { allBooktabs, copyForSpreadsheet, fitColumns, gridTables, groupUnderTitle, openTables, outsideRow, runTableOp, tableEdit } from "../features/tables.ts";
 import { closeEditor, editor, openCellEditor, openEditor } from "../features/text.ts";
 import { editMath, mathDoubleClick, mathEditing, mathPointerDown } from "../features/mathEdit.ts";
 import { flowPartAt } from "../../core/docs/docfields.ts";
 import { timingKey } from "../features/timing.ts";
 import { commitPending } from "../features/pending.ts";
+import { leaveTask } from "../features/leave.ts";
 
 /** Webview de VS Code (et non banc d'essai) : les raccourcis Annuler / Rétablir passent par l'hôte. */
 const IN_VSCODE = location.protocol === "vscode-webview:";
@@ -55,13 +63,16 @@ export let pan: { x: number; y: number; l: number; t: number } | null = null;
 
 /* ---------- Clavier global (hors édition de texte et hors champs de saisie) ---------- */
 
+let lastEdge = { id: "", t: 0 };
+
 /** Branchements sur le DOM (appelé une fois au démarrage). */
 export function install(): void {
   ws.addEventListener("dblclick", e => {
     if (inField(e.target)) return; // double-clic dans le code : choisir un mot, pas rouvrir l'éditeur
-    if (mathDoubleClick() || treeDoubleClick()) return;
+    if (cropping() || mathDoubleClick() || treeDoubleClick()) return;
     // La capture du pointeur (geste de sélection) fait viser #ws : on retrouve l'objet sous le curseur.
     const under = document.elementFromPoint(e.clientX, e.clientY) ?? (e.target as Element);
+    if (pdfDoubleClick(under, e.clientX, e.clientY)) return;
     // Champs de bits : double-clic sur une frontière = fusion des deux cases ; sur une case = la renommer sur place.
     const bfe = under.closest?.("[data-handle^='bfe:']")?.getAttribute("data-handle");
     if (bfe && sel.ids.length === 1 && sync.editable) { mergeBitfieldEdge(sel.ids[0]!, Number(bfe.slice(4))); return; }
@@ -93,7 +104,7 @@ export function install(): void {
       edit(d => { const o = d.objects[id]; if (!o) return; const w = [...(connectorProps(o).waypoints ?? [])]; w.splice(i, 1); setProps(d, [id], w.length ? { waypoints: w } : { waypoints: undefined, points: [] }); });
       return;
     }
-    const g = under.closest?.("svg.page g.obj.text, svg.page g.obj.shape, svg.page g.obj.block, svg.page g.obj.connector, svg.page g.obj.state, svg.page g.obj.table, svg.page g.obj.code, svg.page g.obj.math, svg.page g.obj.caption, svg.page g.obj.timing, svg.page g.obj.bitfield, svg.page g.obj.asmpipe, svg.page g.obj.filetree, svg.page g.obj.plot");
+    const g = under.closest?.("svg.page g.obj.text, svg.page g.obj.shape, svg.page g.obj.block, svg.page g.obj.connector, svg.page g.obj.state, svg.page g.obj.table, svg.page g.obj.code, svg.page g.obj.math, svg.page g.obj.caption, svg.page g.obj.timing, svg.page g.obj.bitfield, svg.page g.obj.asmpipe, svg.page g.obj.filetree, svg.page g.obj.plot, svg.page g.obj.image");
     const id = g?.getAttribute("data-id");
     if (!id && sync.editable && fonts) {
       // Suite d'un texte de cours : on modifie le texte d'origine, calé sur la page où l'on a cliqué.
@@ -103,7 +114,7 @@ export function install(): void {
     }
     if (!id || !sync.editable) return;
     if (g!.classList.contains("math")) { sel.select([id]); editMath(id, { x: e.clientX, y: e.clientY }); return; }
-    if (g!.classList.contains("code") || g!.classList.contains("caption") || g!.classList.contains("timing") || g!.classList.contains("bitfield") || g!.classList.contains("asmpipe") || g!.classList.contains("filetree") || g!.classList.contains("plot")) { sel.select([id]); editSelection(); return; }
+    if (g!.classList.contains("code") || g!.classList.contains("caption") || g!.classList.contains("timing") || g!.classList.contains("bitfield") || g!.classList.contains("asmpipe") || g!.classList.contains("filetree") || g!.classList.contains("plot") || g!.classList.contains("image")) { sel.select([id]); editSelection(); return; }
     if (g!.classList.contains("table")) {
       // Double-clic : édition de la cellule visée.
       const t = sync.doc!.objects[id]!, pt = workspace.toPage(t.page, e.clientX, e.clientY);
@@ -150,6 +161,7 @@ export function install(): void {
         { label: "Insérer un champ", run: () => {}, items: fieldMenuItems(hit) },
         { label: "Insérer un sommaire", disabled: !sync.editable, run: () => insertToc(hit) },
         { label: "Tout sélectionner", hint: "Ctrl+A", run: () => { const p = doc.pages.find(x => x.id === hit.pageId); if (p) sel.select([...p.order], p.id); } },
+        ...(canArrange() ? [{ label: "Ranger le schéma de la page", hint: "de gauche à droite", run: arrangeDiagram }] : []),
         "-",
         { label: "Mise en page…", disabled: !sync.editable, run: () => openPageSetup($("#pagefmt"), hit.pageId, setupCtx) }
       ]);
@@ -172,6 +184,7 @@ export function install(): void {
     if (one?.type === "text") items.push({ label: "Insérer un champ", run: () => {}, items: fieldMenuItems() });
     if (blocks.length) items.push({ label: blocks.length > 1 ? `Créer les tableaux des signaux (${blocks.length} blocs)` : "Créer le tableau des signaux", disabled: ro, run: signalTable });
     if (blocks.length) items.push({ label: "Redresser les fils", hint: "ports", disabled: ro, run: straightenByPorts });
+    if (canArrange()) items.push({ label: objs.filter(o => o.type !== "connector").length > 1 ? "Ranger ces objets" : "Ranger le schéma", hint: "de gauche à droite", run: arrangeDiagram });
     if (wires.length) items.push({ label: wires.length > 1 ? "Redresser ces fils" : "Redresser ce fil", disabled: ro, run: straightenWires });
     if (items.length) items.push("-");
     // 2. Presse-papiers.
@@ -180,6 +193,7 @@ export function install(): void {
       { label: "Copier", hint: "Ctrl+C", run: () => copySelection(false, null) },
       { label: "Coller ici", hint: "Ctrl+V", disabled: ro || !hasClip(), run: () => pasteFrom(null) },
       { label: "Dupliquer", hint: "Ctrl+D", disabled: ro, run: duplicateSelection },
+      ...(one ? [{ label: "Sélectionner le même genre", hint: "Ctrl+Maj+A", run: selectSimilar }] : []),
       "-"
     );
     if (objs.length && blocks.length === objs.length) items.push(
@@ -201,8 +215,20 @@ export function install(): void {
         { label: "Colonne à gauche", disabled: dis, run: () => runTableOp("colLeft") },
         { label: "Colonne à droite", disabled: dis, run: () => runTableOp("colRight") },
         "-",
+        { label: "Grouper les colonnes sous un titre", disabled: dis, run: groupUnderTitle },
+        { label: tableProps(tbl).titleRows ? "Ôter le titre" : "Titre au-dessus", disabled: ro, run: () => outsideRow("title") },
+        { label: tableProps(tbl).noteRows ? "Ôter la note" : "Note ou source en dessous", disabled: ro, run: () => outsideRow("note") },
+        "-",
         { label: "Fusionner les cellules", disabled: dis || !range, run: () => runTableOp("merge") },
         { label: "Scinder la cellule", disabled: dis || !merged, run: () => runTableOp("split") },
+        "-",
+        { label: "Trier par cette colonne, croissant", hint: "A → Z", disabled: dis, run: () => runTableOp("sortUp") },
+        { label: "Trier par cette colonne, décroissant", hint: "Z → A", disabled: dis, run: () => runTableOp("sortDown") },
+        { label: "Colonnes à la mesure du contenu", hint: "double-clic sur un bord", disabled: ro, run: () => fitColumns() },
+        { label: "Colonnes de même largeur", disabled: ro, run: () => tableEdit(p => evenCols(p)) },
+        { label: "Créer un graphique", hint: range ? "cases choisies" : "", disabled: ro, run: () => runTableOp("plot") },
+        { label: "Copier pour un tableur", run: copyForSpreadsheet },
+        { label: "Tous les tableaux à filets", hint: "tout le document", disabled: ro || !gridTables().length, run: allBooktabs },
         "-",
         { label: "Supprimer la ligne", disabled: dis, danger: true, run: () => runTableOp("delRow") },
         { label: "Supprimer la colonne", disabled: dis, danger: true, run: () => runTableOp("delCol") }
@@ -238,7 +264,8 @@ export function install(): void {
       "-",
       { label: "Grouper", hint: "Ctrl+G", disabled: ro || objs.length < 2, run: groupSelection },
       { label: "Dégrouper", hint: "Ctrl+Maj+G", disabled: ro || !grouped, run: () => edit(d => ungroupObjects(d, sel.ids)) },
-      { label: locked ? "Déverrouiller" : "Verrouiller", hint: "Ctrl+L", disabled: ro, run: toggleLock }
+      { label: locked ? "Déverrouiller" : "Verrouiller", hint: "Ctrl+L", disabled: ro, run: toggleLock },
+      { label: "Masquer", hint: "liste des objets pour le revoir", disabled: ro, run: () => { const ids = [...sel.ids]; sel.clear(); edit(d => { for (const i of ids) d.objects[i]!.hidden = true; }); flash("Masqué : l'onglet « Objets », à gauche, le remontre."); } }
     ] });
     items.push({ label: "Composant", run: () => {}, items: [
       { label: "Créer un composant…", disabled: ro, run: () => openCreateComponent(anchorEl, doc, objs.length, createComponent) },
@@ -254,6 +281,11 @@ export function install(): void {
     if (mathPointerDown(e) || treePointerDown(e)) return;
     if (editor && !editor.contains(e.target)) closeEditor(true);
     if (editor) return;
+    // Second clic sur un bord de colonne : à la mesure de son contenu. (Pas de « dblclick » : le premier clic redessine la poignée.)
+    const edge = (e.target as Element).closest?.("[data-handle^='col:']")?.getAttribute("data-handle") ?? "";
+    const again = edge !== "" && edge === lastEdge.id && e.timeStamp - lastEdge.t < 400;
+    lastEdge = { id: again ? "" : edge, t: e.timeStamp };
+    if (again && e.button === 0) { fitColumns(Number(edge.slice(4)) - 1); return; }
     if (space || e.button === 1) {
       pan = { x: e.clientX, y: e.clientY, l: ws.scrollLeft, t: ws.scrollTop };
       ws.setPointerCapture(e.pointerId);
@@ -272,7 +304,7 @@ export function install(): void {
       ws.scrollTop = pan.t - (e.clientY - pan.y);
       return;
     }
-    if (!mathEditing() && !treeEditing()) sel.move(e); // en saisie dans une formule ou une arborescence : pas d'accroches de fils sous le pointeur
+    if (!mathEditing() && !treeEditing() && !cropping()) sel.move(e); // en saisie dans une formule ou une arborescence : pas d'accroches de fils sous le pointeur
   });
   ws.addEventListener("pointerup", e => {
     if (pan) { pan = null; return; }
@@ -287,10 +319,14 @@ export function install(): void {
     const hasSel = sel.ids.length > 0, ed = sync.editable;
     let handled = true;
     if (e.key === " ") { space = true; ws.classList.add("pan"); }
+    else if (sel.cell && ed && !mod && !e.altKey && e.key.length === 1) { // comme dans un tableur : la frappe remplace la case
+      const c = sel.cell;
+      openCellEditor(c.id, c.r1, c.c1, true, e.key);
+    }
     else if (sel.tcell && ed && !mod && timingKey(e)) { /* touche du chronogramme */ }
     else if (bitSel() && ed && !mod && bitfieldKey(e)) { /* touche des champs de bits */ }
     else if (e.key === "?" && !mod) toggleHelp();
-    else if (e.key === "Escape") handled = closeHelp() || closeMenu() || closePopover() || sel.cancel()
+    else if (e.key === "Escape") handled = closeHelp() || closeMenu() || closePopover() || closeDock() || sel.cancel()
       || (sel.cell ? (sel.cell = null, sel.draw(), props.render(), true) : false) // quitter les cellules avant de désélectionner
       || (sel.tcell ? (sel.tcell = null, sel.draw(), props.render(true), true) : false)
       || (sel.bsel ? (sel.bsel = null, sel.draw(), props.render(true), true) : false)
@@ -302,6 +338,7 @@ export function install(): void {
     else if (mod && e.altKey && k === "v" && ed) pasteStyleToSelection();
     else if (mod && k === "z" && !e.shiftKey) { if (!IN_VSCODE) undo(); }
     else if (mod && (k === "y" || (k === "z" && e.shiftKey))) { if (!IN_VSCODE) redo(); }
+    else if (mod && k === "a" && e.shiftKey && hasSel) selectSimilar();
     else if (mod && k === "a") selectAll();
     else if (mod && k === "d" && hasSel && ed) duplicateSelection();
     else if (mod && k === "g" && !e.shiftKey && ed) groupSelection();
@@ -319,11 +356,12 @@ export function install(): void {
     else if (mod && e.key === "-") stepZoom(-1);
     else if ((e.key === "Delete" || e.key === "Backspace") && sel.cell && ed) { runTableOp("clear"); flash("Cellules vidées"); }
     else if ((e.key === "Delete" || e.key === "Backspace") && hasSel && ed) deleteSelection();
+    else if (mod && e.key === "Enter" && ed) openSpace(e.shiftKey ? -1 : 1, e.repeat);
     else if (e.key === "Enter" && hasSel) editSelection();
     else if (e.key === "Tab" && sel.cell) sel.moveCell(0, e.shiftKey ? -1 : 1, false);
     else if (e.key === "Tab") cycle(e.shiftKey ? -1 : 1);
     else if (e.key.startsWith("Arrow") && sel.cell && !mod) sel.moveCell(e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0, e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0, e.shiftKey);
-    else if (e.key.startsWith("Arrow") && hasSel && ed) nudge(e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0, e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0, e);
+    else if (e.key.startsWith("Arrow") && hasSel && ed && !mod) nudge(e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0, e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0, e);
     else if (e.key === "PageDown") goRelative(1);
     else if (e.key === "PageUp") goRelative(-1);
     else if (mod && e.key === "Home") { const p = sync.doc?.pages[0]; if (p) workspace.scrollToPage(p.id); }
@@ -345,7 +383,14 @@ export function install(): void {
     else handled = false;
     if (handled) e.preventDefault();
   });
+  addEventListener("fabric:leave", e => { leaveTask(); e.preventDefault(); }); // Ctrl+↑ (sdk/arrows.ts)
   // VS Code enregistre lui-même : ce qui est en cours de saisie part avant. (Fabric : desktop/boot.ts.)
+  addEventListener("keydown", e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "l" || !(e.target instanceof HTMLTextAreaElement)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    selectPlainLine(e.target);
+  }, true);
   addEventListener("keydown", e => { if (IN_VSCODE && (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") commitPending(); }, true);
   addEventListener("keyup", e => { if (e.key === " ") { space = false; ws.classList.remove("pan"); } if (e.key === "Alt") document.body.classList.remove("alt-held"); });
   // Alt maintenu : curseurs dédiés (ciseaux sur une barre de bits, déplacement sur un port).

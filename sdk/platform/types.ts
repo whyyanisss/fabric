@@ -46,6 +46,9 @@ export interface FaceFile {
   variable: boolean;
 }
 
+/** Envoi de photos depuis le téléphone, par une page que Fabric sert sur le réseau local. */
+export interface PhoneSession { id: string; url: string; qr: { size: number; d: string } }
+
 export interface ShellAction { label: string; run: () => void }
 
 export interface Platform {
@@ -76,6 +79,8 @@ export interface Platform {
     appDir(): Promise<string>;
     /** Dossier des documents de l'utilisateur dans Fabric (`data/`, dans les sources de Fabric). */
     dataDir(): Promise<string>;
+    /** Supprime définitivement le contenu du bin de `dataDir` (bureau seulement). */
+    emptyBin(): Promise<void>;
     /** Où se trouve un fichier, en clair (liste des récents). */
     location(path: string): string;
     /** Les fichiers voisins de `path` (images, sources) sont-ils hors de portée sans autorisation ? */
@@ -93,12 +98,18 @@ export interface Platform {
     open(path: string): Promise<void>;
     /** VS Code sur un fichier ou un dossier (bureau seulement). */
     vscode(path: string): Promise<void>;
-    /** Installe dans VS Code le dernier paquet de `extensions/<id>/releases/` ; renvoie son nom. */
-    installExtension(id: string): Promise<string>;
   };
   fonts: {
     systemDirs(): Promise<string[]>;
     scan(dirs: string[]): Promise<FaceFile[]>;
+  };
+  phone: {
+    /** Vrai avec `npm start` seulement : ni la coque Tauri ni le navigateur seul n'ont ce serveur. */
+    available(): Promise<boolean>;
+    start(): Promise<PhoneSession>;
+    /** Photos arrivées depuis l'appel précédent ; attend un moment s'il n'y en a pas. */
+    next(id: string): Promise<{ open: boolean; photos: { mime: string; data: string }[] }>;
+    stop(id: string): Promise<void>;
   };
   /** Signaux entre fenêtres (la fenêtre émettrice le reçoit aussi). */
   bus: {

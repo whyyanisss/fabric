@@ -24,31 +24,34 @@ mkdirSync(dist, { recursive: true });
 /* ---------- Hub ---------- */
 // Thème commun aux outils (chargé par ../../theme.css) ; le lanceur a son propre style (hub.css).
 copyFileSync(join(rootDir, "sdk/theme.css"), join(dist, "theme.css"));
+// Coque du lanceur, à la taille d'un outil (Tracfin, Elastic Search).
+copyFileSync(join(rootDir, "sdk/console.css"), join(dist, "console.css"));
+// Coque des outils à grand plan de travail (SPEC, CMOS, MIPS).
+copyFileSync(join(rootDir, "sdk/studio.css"), join(dist, "studio.css"));
 copyFileSync(join(rootDir, "hub/hub.css"), join(dist, "hub.css"));
+// Mouvement commun (animations), ajouté à chaque page par addIcon.
+copyFileSync(join(rootDir, "sdk/motion.css"), join(dist, "motion.css"));
 writeFileSync(join(dist, "index.html"), readFileSync(join(rootDir, "hub/index.html"), "utf8").replace("__VERSION__", pkg.version));
 const builds = [
   { ...common, entryPoints: [join(rootDir, "hub/hub.ts")], outfile: join(dist, "hub.js"), format: "esm", platform: "browser" },
   // Apparence (thème et bassin) : script classique, exécuté en tête de page avant le premier affichage.
   { ...common, entryPoints: [join(rootDir, "sdk/look.ts")], outfile: join(dist, "look.js"), format: "iife", platform: "browser" },
   // Liste de tâches (Ctrl+Espace) : en tête de page aussi, pour recevoir les touches avant les outils.
-  { ...common, entryPoints: [join(rootDir, "sdk/tasks.ts")], outfile: join(dist, "tasks.js"), format: "iife", platform: "browser" }
+  { ...common, entryPoints: [join(rootDir, "sdk/tasks.ts")], outfile: join(dist, "tasks.js"), format: "iife", platform: "browser" },
+  // Passage rapide d'un document à l'autre (Ctrl+K dans un outil) : même raison.
+  { ...common, entryPoints: [join(rootDir, "sdk/palette.ts")], outfile: join(dist, "palette.js"), format: "iife", platform: "browser" },
+  // Flèches d'une commande à l'autre : après les deux panneaux, qui gardent les leurs.
+  { ...common, entryPoints: [join(rootDir, "sdk/arrows.ts")], outfile: join(dist, "arrows.js"), format: "iife", platform: "browser" }
 ];
 
-/* Icône de la fenêtre. */
-copyFileSync(join(rootDir, "src-tauri/icons/128x128@2x.png"), join(dist, "icon.png"));
+/* Icône de la fenêtre, claire et sombre (scripts/icon.mjs) : look.ts choisit selon le thème. */
+copyFileSync(join(rootDir, "hub/window.png"), join(dist, "icon.png"));
+copyFileSync(join(rootDir, "hub/window-dark.png"), join(dist, "icon-dark.png"));
 // Edge garde les icônes en cache par adresse : elle change avec l'image.
-const iconVersion = createHash("sha1").update(readFileSync(join(dist, "icon.png"))).digest("hex").slice(0, 8);
+const iconVersion = createHash("sha1").update(readFileSync(join(dist, "icon.png"))).update(readFileSync(join(dist, "icon-dark.png"))).digest("hex").slice(0, 8);
 /** Icône et apparence commune, ajoutées en tête de chaque page. */
-const addIcon = (file, up) => writeFileSync(file, readFileSync(file, "utf8").replace("<head>", `<head>\n<link rel="icon" type="image/png" href="${up}icon.png?v=${iconVersion}">\n<script src="${up}look.js"></script>\n<script src="${up}tasks.js"></script>`));
+const addIcon = (file, up) => writeFileSync(file, readFileSync(file, "utf8").replace("<head>", `<head>\n<link rel="icon" type="image/png" href="${up}icon.png?v=${iconVersion}" data-dark="${up}icon-dark.png?v=${iconVersion}">\n<link rel="stylesheet" href="${up}motion.css">\n<script src="${up}look.js"></script>\n<script src="${up}tasks.js"></script>\n<script src="${up}palette.js"></script>\n<script src="${up}arrows.js"></script>`));
 addIcon(join(dist, "index.html"), "");
-
-/* ---------- Extensions VS Code ---------- */
-const extDir = join(rootDir, "extensions");
-const extensions = readdirSync(extDir).sort().map(id => {
-  const p = JSON.parse(readFileSync(join(extDir, id, "package.json"), "utf8"));
-  return { id, version: p.version, name: p.displayName.split(" — ")[0] };
-});
-writeFileSync(join(dist, "extensions.json"), JSON.stringify(extensions, null, 2));
 
 /* ---------- Outils ---------- */
 const manifests = [];

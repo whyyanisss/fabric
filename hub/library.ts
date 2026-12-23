@@ -2,8 +2,8 @@ import * as path from "../sdk/path.ts";
 
 /**
  * Opérations de l'explorateur sur `data/` : renommer, déplacer, dupliquer, mettre à la corbeille. Rien n'est jamais
- * écrasé ni effacé. Un document SPEC emmène ses images (`<nom>.assets/`) et garde ses liens vers les sources Verilog.
- * L'accès au disque est passé en paramètre : testé sous Node.
+ * écrasé ni effacé ici (seul « flush bin » supprime, voir folder.ts). Un document SPEC emmène ses images
+ * (`<nom>.assets/`) et garde ses liens vers les sources Verilog. L'accès au disque est passé en paramètre : testé sous Node.
  */
 
 export interface Disk {
