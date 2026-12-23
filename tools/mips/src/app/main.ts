@@ -21,10 +21,9 @@ const prefs = {
 function buildShell(): void {
   $("#app").innerHTML = `
     <header id="top">
-      <span class="logo"><i></i>MIPS32</span>
+      <span class="isle name"><span class="logo" role="link" tabindex="0" aria-label="Retour au lanceur"><i></i>MIPS32</span><span class="doc" id="doc"></span></span>
+      <div class="isle">
       <button class="icon" data-view="left" title="Afficher ou masquer les instructions (Ctrl+B)">◧</button>
-      <span class="doc" id="doc"></span>
-      <span class="sep"></span>
       <div class="menu"><button data-menu="file">Fichier ▾</button>
         <div class="ctxmenu" hidden>
           <button data-a="new">Nouveau<kbd>Ctrl+N</kbd></button>
@@ -40,16 +39,20 @@ function buildShell(): void {
       </div>
       <button class="icon" data-a="undo" title="Annuler (Ctrl+Z)">↶</button>
       <button class="icon" data-a="redo" title="Rétablir (Ctrl+Y)">↷</button>
-      <span class="sep"></span>
+      </div>
+      <div class="isle">
       <button class="p" data-a="run" title="Exécuter (F5)">▶ Exécuter</button>
       <button class="icon" data-a="back" title="Reculer d'une instruction (Maj+F7)">◂</button>
       <button data-a="step" title="Une instruction (F7)">Pas à pas</button>
       <button data-a="stop" title="Arrêter (Échap)">Stop</button>
       <button data-a="reset" title="Réassembler et revenir au début (F6)">Reset</button>
       <label class="check" title="L'instruction qui suit un branchement est toujours exécutée"><input type="checkbox" id="delay"> Delay slot</label>
+      </div>
       <span class="grow"></span>
+      <div class="isle">
       <button data-view="focus" title="Le chronogramme du pipeline en plein écran (F8)">⤢ Pipeline</button>
       <button class="icon" data-view="right" title="Afficher ou masquer les registres et la console (Ctrl+Alt+B)">◨</button>
+      </div>
     </header>
     <aside id="panel"></aside>
     <main id="ws">

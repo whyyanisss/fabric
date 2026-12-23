@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { INSTR_DOC } from "../src/core/doc.ts";
 import { assemble } from "../src/core/assembler.ts";
-import { emptyLine, parseLine, parseSource, writeSource } from "../src/core/source.ts";
+import { emptyLine, parseLine, parseSource, segments, writeSource } from "../src/core/source.ts";
 
 const line = (label: string, op: string, params: string, comment = "") => ({ label, op, params, comment });
 
@@ -46,4 +46,12 @@ test("chaque instruction documentée est connue de l'assembleur", () => {
       .replace(/off\(rs\)/, "0(r8)").replace(/\b(rd|rs|rt)\b/g, "r8").replace(/\b(imm|sa)\b/g, "1").replace(/\blabel\b/g, "main");
     assert.doesNotThrow(() => assemble([{ label: "main", op: d.mnemonic, params }]), `${d.syntax} → ${params}`);
   }
+});
+
+test("aperçu : une ligne se colore sans changer un espace", () => {
+  const kinds = (s: string) => segments(s).map(p => [p.kind, p.text]);
+  assert.deepEqual(kinds("_For:  Lw    r9, -4 (r5) ; src"), [["label", "_For:"], ["op", "  Lw"], ["params", "    r9, -4 (r5) "], ["comment", "; src"]]);
+  assert.deepEqual(kinds("         Nop"), [["op", "         Nop"]]);
+  assert.deepEqual(kinds("; seul"), [["comment", "; seul"]]);
+  for (const s of ["", "  ", 'm: .asciiz "a:b ; c" ; d', "\tJ _Endif"]) assert.equal(segments(s).map(p => p.text).join(""), s);
 });

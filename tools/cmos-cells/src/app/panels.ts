@@ -46,7 +46,7 @@ export class LeftPanel {
         <label>Nom du sous-circuit<input name="name" type="text" spellcheck="false"></label>
         <div class="row2"><label>Bulk NMOS<input name="bulkN" type="text" spellcheck="false"></label>
         <label>Bulk PMOS<input name="bulkP" type="text" spellcheck="false"></label></div></section>
-      <section data-s="parts" data-mode="schematic"><h3>Composants</h3><div class="parts">${SCH_TOOLS.map(([t, label, key]) => `<button data-sch="${t}"><span>${label}</span><kbd>${key}</kbd></button>`).join("")}</div></section>
+      <section data-s="parts" data-mode="schematic"><h3>Composants</h3><div class="parts">${SCH_TOOLS.map(([t, label, key]) => `<button class="pick" data-sch="${t}"><span>${label}</span><kbd>${key}</kbd></button>`).join("")}</div></section>
       <section data-s="template" data-mode="schematic"></section>
       <section data-s="place" data-mode="layout"></section>
       <section data-s="layers" data-mode="layout"></section>
@@ -121,9 +121,9 @@ export class LeftPanel {
     for (const b of this.el.querySelectorAll<HTMLElement>("[data-sch]")) b.setAttribute("aria-pressed", String(b.dataset.sch === this.sch.tool));
     this.template();
     if (mode !== "layout") return;
-    const place = cell.layout.shapes.length ? "Replacer depuis le schéma" : "Placer depuis le schéma";
+    const place = cell.layout.shapes.length ? "Replacer" : "Placer";
     fill($("[data-s=place]", this.el), `<h3>Layout</h3>
-      <button class="p wide" data-a="place">${place}</button>
+      <button class="p wide" data-a="place" title="Pose les transistors du schéma">${place}</button>
       <button class="wide" data-a="auto" title="Place les transistors et trace toutes les liaisons (métal 1, métal 2, vias)">Auto layout</button>
       ${cell.template ? `<button class="wide" data-a="routed">Layout routé du modèle</button>` : ""}
       <label class="check"><input type="checkbox" name="guides"${this.store.guides ? " checked" : ""}> Fils guides (liaisons manquantes)</label>`);
@@ -153,7 +153,7 @@ export class LeftPanel {
       ${num("l", "L (λ)", rules.transistor.minL)}
       <label class="check"><input name="seriesCompensation" type="checkbox"${t.seriesCompensation ? " checked" : ""}> Compensation série (W × N dans les piles)</label>
       <div class="errors" hidden></div>
-      <p class="hint">Cellule ${esc(cellName(t))} : modifier le schéma à la main la détache du modèle.</p>`;
+      <p class="hint" title="Modifier le schéma à la main détache la cellule du modèle">${esc(cellName(t))}</p>`;
   }
 }
 
@@ -233,17 +233,17 @@ export class SidePanel {
     if (force) delete body.dataset.html;
     if (tab === "props") fill(body, mode === "layout" ? this.shapeProps() : this.itemProps());
     else if (tab === "logic") fill(body, this.logic());
-    else if (tab === "erc") fill(body, erc ? this.list(a.circuit.erc.map(e => ({ title: e.level === "error" ? "Erreur" : "Attention", text: e.message, attr: `data-items="${e.items.join(" ")}"` })), "Clic : sélectionne les éléments en cause.") : this.ok("Aucune erreur électrique", "Bornes reliées, noms cohérents."));
-    else if (tab === "drc") fill(body, a.drc.length ? this.list(a.drc.map(e => ({ title: e.rule === "width" ? "Largeur" : "Espacement", text: e.message, attr: `data-shapes="${e.shapes.join(" ")}"` })), "Clic : sélectionne les formes en cause.") : this.ok("Aucune erreur DRC", "Largeur et espacement minimaux vérifiés sur toutes les couches."));
-    else if (tab === "lvs") fill(body, a.lvs.match ? this.ok("Le layout correspond au schéma", "Mêmes transistors, mêmes dimensions, mêmes liaisons. Les prises de substrat ne sont pas vérifiées.") : this.list(a.lvs.issues.map(i => ({ title: LVS_TITLE[i.kind], text: i.message, attr: `data-shapes="${i.shapes.join(" ")}"` })), "Clic : montre les formes concernées."));
+    else if (tab === "erc") fill(body, erc ? this.list(a.circuit.erc.map(e => ({ title: e.level === "error" ? "Erreur" : "Attention", text: e.message, attr: `data-items="${e.items.join(" ")}"` }))) : this.ok("Aucune erreur électrique", "Bornes reliées, noms cohérents."));
+    else if (tab === "drc") fill(body, a.drc.length ? this.list(a.drc.map(e => ({ title: e.rule === "width" ? "Largeur" : "Espacement", text: e.message, attr: `data-shapes="${e.shapes.join(" ")}"` }))) : this.ok("Aucune erreur DRC", "Largeur et espacement minimaux vérifiés sur toutes les couches."));
+    else if (tab === "lvs") fill(body, a.lvs.match ? this.ok("Le layout correspond au schéma", "Mêmes transistors, mêmes dimensions, mêmes liaisons. Les prises de substrat ne sont pas vérifiées.") : this.list(a.lvs.issues.map(i => ({ title: LVS_TITLE[i.kind], text: i.message, attr: `data-shapes="${i.shapes.join(" ")}"` }))));
     else fill(body, `<div class="out-head"><button data-p="copy">Copier</button></div><pre>${esc(tab === "netlist" ? a.netlist : a.report.text)}</pre>`);
   }
 
   /** Simulation logique : valeurs des entrées, expression et table de vérité. */
   private logic(): string {
     const { circuit: c } = this.store.analysis, { table, state } = this.store.simulation;
-    if (!c.transistors.length || !state) return `<p class="hint">Dessine une cellule (ou pars d'un modèle) : sa fonction logique et sa table de vérité apparaissent ici.</p>`;
-    if (!c.inputs.length || !c.outputs.length) return `<p class="hint">Il faut au moins une entrée (I) et une sortie (O) pour en tirer une table.</p>`;
+    if (!c.transistors.length || !state) return `<p class="hint">pas encore de transistor</p>`;
+    if (!c.inputs.length || !c.outputs.length) return `<p class="hint">il manque une entrée (I) ou une sortie (O)</p>`;
     const now = this.store.inputs;
     const level = (n: Net | undefined) => (n ? `<b class="lv" style="--lv:${LEVEL_COLOR[n.level]}"${n.weak ? ` title="Niveau dégradé : ${n.level ? "un 1 passé par un NMOS (VDD − Vt)" : "un 0 passé par un PMOS (Vt)"}"` : ""}>${n.level}${n.weak ? "~" : ""}</b>` : "—");
     const formulas = table ? c.outputs.flatMap((name, k) => {
@@ -261,24 +261,24 @@ export class SidePanel {
     return `<div class="bits">${c.inputs.map(n => `<button data-in="${esc(n)}" aria-pressed="${!!now[n]}" title="Changer la valeur"><span>${esc(n)}</span>${level(state.nets.get(n))}</button>`).join("")}</div>
       <div class="bits out">${c.outputs.map(n => `<span><span>${esc(n)}</span>${level(state.nets.get(n))}</span>`).join("")}</div>
       ${formulas}${notes}
-      ${table ? `<table class="truth"><thead><tr>${[...table.inputs, ...table.outputs].map((n, i) => `<th${i === table.inputs.length ? ' class="first"' : ""}>${esc(n)}</th>`).join("")}</tr></thead><tbody>${table.rows.map((r, i) => `<tr data-row="${i}"${i === current ? ' class="cur"' : ""}>${r.inputs.map((b: Bit) => `<td>${b}</td>`).join("")}${r.outputs.map((o, k) => `<td${k ? "" : ' class="first"'}>${level(o)}</td>`).join("")}</tr>`).join("")}</tbody></table>
+      ${table ? `<table class="truth" title="Clic : essayer ces valeurs (1 en rouge, 0 en bleu sur le schéma)"><thead><tr>${[...table.inputs, ...table.outputs].map((n, i) => `<th${i === table.inputs.length ? ' class="first"' : ""}>${esc(n)}</th>`).join("")}</tr></thead><tbody>${table.rows.map((r, i) => `<tr data-row="${i}"${i === current ? ' class="cur"' : ""}>${r.inputs.map((b: Bit) => `<td>${b}</td>`).join("")}${r.outputs.map((o, k) => `<td${k ? "" : ' class="first"'}>${level(o)}</td>`).join("")}</tr>`).join("")}</tbody></table>
       <button data-p="table">Copier la table</button>` : `<p class="hint">Table non affichée au-delà de ${MAX_INPUTS} entrées.</p>`}
-      <p class="hint">Clic sur une ligne, un bouton ou une entrée du schéma : changer les valeurs. Sur le schéma, 1 en rouge, 0 en bleu. W, L et délais ne comptent pas.</p>`;
+`;
   }
 
   private ok(title: string, detail: string): string { return `<p class="ok-big">✓ ${title}</p><p class="hint">${detail}</p>`; }
 
-  private list(rows: { title: string; text: string; attr: string }[], hint: string): string {
-    return `<p class="hint">${hint}</p><ul class="issues">${rows.map(r => `<li ${r.attr}><b>${r.title}</b> ${esc(r.text)}</li>`).join("")}</ul>`;
+  private list(rows: { title: string; text: string; attr: string }[]): string {
+    return `<ul class="issues">${rows.map(r => `<li ${r.attr} title="Clic : montrer ce qui est en cause"><b>${r.title}</b> ${esc(r.text)}</li>`).join("")}</ul>`;
   }
 
   private keys(list: [string, string][]): string {
-    return `<p class="hint">Rien de sélectionné.</p><dl class="keys">${list.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
+    return `<dl class="keys">${list.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
   }
 
   private itemProps(): string {
     const s = this.store.cell.schematic, ids = [...this.store.picked];
-    if (!ids.length) return this.keys([["N P", "transistor NMOS / PMOS"], ["D G", "VDD / GND"], ["I O T", "entrée, sortie, nom de nœud"], ["Borne", "clic sur une borne puis une autre : le fil se trace seul"], ["W", "fil depuis n'importe où"], ["Retour", "retirer le dernier point du fil"], ["R X", "tourner, miroir"], ["Flèches", "déplacer d'un pas"], ["Suppr", "supprimer"], ["Ctrl+D", "dupliquer"], ["Ctrl+Z / Y", "annuler / rétablir"], ["F", "cadrer"]]);
+    if (!ids.length) return this.keys([["Clic", "d'une borne à une autre : un fil"], ["W", "fil libre"], ["Retour", "retirer un point du fil"], ["R X", "tourner, miroir"], ["Flèches", "déplacer d'un pas"], ["Suppr", "supprimer"], ["Ctrl+D", "dupliquer"], ["Ctrl+Z / Y", "annuler / rétablir"], ["F", "cadrer"]]);
     const actions = (turn: boolean) => `<div class="row2">${turn ? `<button data-p="rotate">Tourner (R)</button><button data-p="mirror">Miroir (X)</button>` : ""}</div><button data-p="delete">Supprimer</button>`;
     if (ids.length > 1) return `<p><b>${ids.length} éléments</b> sélectionnés.</p>${actions(s.devices.some(d => ids.includes(d.id)))}`;
     const d = s.devices.find(x => x.id === ids[0]), p = s.pins.find(x => x.id === ids[0]);

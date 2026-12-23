@@ -37,7 +37,7 @@ export class Runner {
   previous: Uint32Array | null = null;
   running = false;
   delaySlot = false;
-  status = { text: "Prêt : F5 exécuter, F7 pas à pas", error: false };
+  status = { text: "prêt", error: false };
   /** Instructions exécutées, pour refaire le chronogramme après un retour en arrière. */
   private past: Executed[] = [];
   private stamp = "";

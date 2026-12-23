@@ -16,7 +16,7 @@ export class Reference {
   private filter: HTMLInputElement;
 
   constructor(host: HTMLElement, insert: (mnemonic: string) => void) {
-    host.innerHTML = `<div class="ref-head"><h3>Instructions</h3><input type="search" placeholder="Filtrer…" aria-label="Filtrer les instructions" spellcheck="false"><p class="hint">Double-clic : insère dans la colonne Opcode de la ligne courante.</p></div><div class="ref-list"></div>`;
+    host.innerHTML = `<div class="ref-head"><h3>Instructions</h3><input type="search" placeholder="Filtrer…" aria-label="Filtrer les instructions" spellcheck="false"></div><div class="ref-list" title="Double-clic : insérer dans la ligne courante"></div>`;
     this.list = host.querySelector(".ref-list")!;
     this.filter = host.querySelector("input")!;
     this.filter.addEventListener("input", () => this.render());
@@ -101,7 +101,7 @@ export class Inspector {
     host.querySelector<HTMLElement>(".codebar")!.hidden = this.tab !== "code";
     if (!this.runner.sim) {
       this.codeFor = null;
-      this.body.innerHTML = `<p class="hint">Aucun programme assemblé.<br><br><b>F5</b> : exécuter · <b>F7</b> : pas à pas</p>`;
+      this.body.innerHTML = `<p class="hint">pas encore exécuté</p>`;
     } else if (this.tab === "regs") this.registers();
     else if (this.tab === "mem") this.memory();
     else this.code();

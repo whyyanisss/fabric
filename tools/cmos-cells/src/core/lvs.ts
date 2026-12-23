@@ -36,7 +36,7 @@ export function lvs(c: Circuit, x: Extraction, layout: Layout): Lvs {
   const done = () => ({ match: !issues.length, issues, flylines });
   if (!c.transistors.length) { issues.push({ kind: "structure", message: "Le schéma ne contient aucun transistor.", shapes: [] }); return done(); }
   if (c.erc.some(e => e.level === "error")) issues.push({ kind: "structure", message: "Le schéma a des erreurs (onglet ERC) : corrige-les d'abord.", shapes: [] });
-  if (!x.transistors.length) { issues.push({ kind: "device", message: "Aucun transistor dans le layout : utilise « Placer depuis le schéma ».", shapes: [] }); return done(); }
+  if (!x.transistors.length) { issues.push({ kind: "device", message: "Aucun transistor dans le layout : utilise « Placer ».", shapes: [] }); return done(); }
   for (const f of x.faults) issues.push({ kind: "fault", message: f.message, shapes: f.shapes });
 
   const shapesOfNet = (net: number) => [...new Set(x.conductors.filter(k => k.net === net).map(k => k.shape))];

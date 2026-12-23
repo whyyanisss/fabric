@@ -2,7 +2,9 @@
 :root{--lw:246px;--rw:424px;--logo-a:#1D4ED8;--logo-b:#B45309;
   --c-label:var(--c-mem);--c-op:var(--ok);--c-params:var(--c-blue);--c-comment:var(--mut)}
 
-#top .doc{max-width:200px}
+#top .check{padding:0 6px}
+/* Des cartes partout : il ne resterait des carpes que des éclats dans les gouttières. */
+#pond{display:none}
 #top .check,.drawer .check{display:flex;align-items:center;gap:5px;white-space:nowrap;font-size:11px}
 .menu{position:relative}
 .menu .ctxmenu{position:absolute;left:0;top:calc(100% + 4px);min-width:250px}
@@ -17,12 +19,11 @@
 
 /* Référence des instructions */
 #panel{display:flex;flex-direction:column;overflow:hidden}
-.ref-head{padding:10px 12px 0;border-bottom:1px solid var(--line)}
-.ref-head h3{margin:0 0 8px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+.ref-head{padding:12px 16px 10px;border-bottom:1px solid var(--line)}
 .ref-head input{width:100%}
 .ref-list{overflow:auto;flex:1;min-height:0;padding:0 6px 10px}
-.ref-list h4{margin:12px 6px 4px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
-.ins{padding:3px 6px;border-radius:3px}
+.ref-list h4{margin:12px 10px 2px;font-size:11px;font-weight:400;text-transform:lowercase;color:var(--dim)}
+.ins{padding:3px 10px;border-radius:9px}
 .ins[data-mn]{cursor:pointer}
 .ins[data-mn]:hover,.ins[data-mn]:focus-visible{background:var(--hover);outline:none}
 .ins code{display:block;font:11px/1.5 var(--mono);color:var(--c-params)}
@@ -30,21 +31,26 @@
 .ins small{display:block;color:var(--mut);font-size:10.5px;line-height:1.35}
 
 /* Plan de travail : barre de lignes, tableau, tiroir */
-#ws{display:flex;flex-direction:column;overflow:hidden;padding:8px 10px 10px}
-.rowbar{display:flex;gap:4px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
-.rowbar button{font-size:11px;padding-inline:8px}
+/* Les deux feuilles sont des cartes ; la barre de lignes est le haut de la première. */
+#ws{display:flex;flex-direction:column;overflow:visible}
+#ws .sheet{background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--drop);overflow:hidden}
+.rowbar{display:flex;gap:2px;align-items:center;padding:7px 10px;border:1px solid var(--line);border-bottom:0;border-radius:var(--r-card) var(--r-card) 0 0;background:var(--card);flex-wrap:wrap}
+#ws .rowbar+.sheet{border-radius:0 0 var(--r-card) var(--r-card)}
+.rowbar button{border:0;background:none;font-size:11px;padding-inline:8px;color:var(--mut)}
+.rowbar button:not(:disabled):hover{color:var(--sel);background:none}
 .rowbar .sep{margin:2px 3px}
 .table{flex:1;min-height:0;display:flex;flex-direction:column}
 .thead,.trow{display:grid;grid-template-columns:46px 22px minmax(0,13ch) minmax(0,10ch) minmax(0,1.1fr) minmax(0,1.3fr);column-gap:3px;align-items:center}
-.thead{padding:5px 6px;border-bottom:1px solid var(--line);font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;scrollbar-gutter:stable;overflow:hidden}
+.thead{padding:5px 6px;border-bottom:1px solid var(--line);font-size:11px;font-weight:600;text-transform:lowercase;scrollbar-gutter:stable;overflow:hidden}
 .thead span:not(.num){padding-left:6px}
 .thead .num{text-align:right;color:var(--mut)}
 .tbody{flex:1;min-height:0;overflow:auto;padding:3px 6px 40px;scrollbar-gutter:stable}
 .trow{padding:1px 0}
-.trow .num{text-align:right;padding:2px 4px;border-radius:2px;color:var(--mut);font-size:11px;cursor:pointer;user-select:none;white-space:nowrap}
+.trow .num{text-align:right;padding:2px 6px;border-radius:7px;color:var(--mut);font-size:11px;cursor:pointer;user-select:none;white-space:nowrap}
 .trow .plus{padding:0;height:20px;border-color:transparent;background:transparent;color:var(--mut)}
 .trow:hover .plus,.trow.cur .plus{border-color:var(--line2);background:var(--surface)}
-.trow input{font:inherit;min-width:0;width:100%;height:22px;padding:1px 5px;border:1px solid var(--line);border-radius:2px;background:var(--surface)}
+.trow input{font:inherit;min-width:0;width:100%;height:22px;padding:1px 5px;border:1px solid transparent;border-radius:7px;background:none}
+.trow:hover input,.trow.cur input{border-color:var(--line);background:var(--surface)}
 .trow input:focus{outline:none;border-color:var(--sel);box-shadow:0 0 0 1px var(--sel)}
 .trow .num{cursor:grab;touch-action:none;outline:none}
 .trow.sel{background:color-mix(in srgb,var(--c-blue) 18%,var(--surface))}
@@ -53,7 +59,8 @@
 .tbody.dragging,.tbody.dragging .num{cursor:grabbing;user-select:none}
 .trow.drop-before{box-shadow:0 -2px 0 var(--sel)}
 .trow.drop-end{box-shadow:0 2px 0 var(--sel)}
-.trow.cur .num{background:var(--hover);color:var(--fg)}
+.trow.cur .num{color:var(--sel);font-weight:600}
+.trow.cur .num::before{content:"❯ "}
 .trow.sel.cur .num{background:#1D4ED8;color:#fff}
 .trow.bp .num{background:#B91C1C;color:#fff}
 .trow.exec .num{background:#15803D;color:#fff}
@@ -63,15 +70,13 @@
 .splitter::after{content:"";position:absolute;left:calc(50% - 20px);top:3px;width:40px;height:3px;border-radius:2px;background:var(--line2)}
 .drawer{flex:none;display:flex;flex-direction:column;min-height:0}
 
-.tabs{display:flex;align-items:center;border-bottom:1px solid var(--line);padding:5px 6px 0;gap:1px;flex:none}
-.tabs button{border:0;border-radius:3px 3px 0 0;background:transparent;padding:4px 8px;font-size:11px}
-.tabs button.on{font-weight:600;box-shadow:inset 0 -2px 0 var(--sel)}
+.tabs{display:flex;align-items:center;flex:none}
 
 .preview{flex:1;min-height:0;overflow:auto;margin:0;padding:6px 0;font:11.5px/1.55 var(--mono);white-space:pre}
 .preview div{padding:0 10px;min-width:max-content}
 .preview div.cur{background:color-mix(in srgb,var(--sel) 16%,var(--surface))}
 
-.pipe-tools{display:flex;align-items:center;gap:10px;margin-left:auto;padding-bottom:3px}
+.pipe-tools{display:flex;align-items:center;gap:10px;margin-left:auto}
 .pipe-tools select{font-size:11px;padding:1px 4px}
 .pipeline{flex:1;min-height:0;display:flex;flex-direction:column}
 .pipeline .stats{flex:none;padding:4px 10px;border-bottom:1px solid var(--line);color:var(--mut);font-size:11px}
@@ -103,9 +108,9 @@
 /* Inspecteur et console */
 #props{display:flex;flex-direction:column;overflow:hidden}
 .inspector{flex:1;min-height:0;display:flex;flex-direction:column}
-.membar,.codebar{display:flex;align-items:center;gap:4px;padding:6px 10px;border-bottom:1px solid var(--line)}
+.membar,.codebar{display:flex;align-items:center;gap:4px;padding:6px 16px;border-bottom:1px solid var(--line)}
 .membar input{width:11ch}
-.inspector .body{flex:1;min-height:0;overflow:auto;padding:6px 10px 10px}
+.inspector .body{flex:1;min-height:0;overflow:auto;padding:8px 16px 10px}
 .state{display:grid;grid-template-columns:auto auto auto auto;justify-content:start;gap:2px 12px;margin:2px 0 8px}
 .state dt{color:var(--mut)}
 .state dd{margin:0;font-weight:600}
@@ -124,9 +129,8 @@
 .inspector table.code th,.inspector table.code td{padding:1px 3px}
 .code tr.cur th,.code tr.cur td{background:#15803D;color:#fff}
 
-.console{flex:none;height:min(240px,32vh);display:flex;flex-direction:column;border-top:1px solid var(--line2);padding:8px 10px}
-.console h3{margin:0 0 6px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
-.console .log{flex:1;min-height:0;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:3px;padding:5px 8px;white-space:pre-wrap;word-break:break-all}
+.console{flex:none;height:min(240px,32vh);display:flex;flex-direction:column;border-top:1px solid var(--line);padding:12px 16px}
+.console .log{flex:1;min-height:0;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:5px 10px;white-space:pre-wrap;word-break:break-all}
 .console .log .err{color:var(--danger)}
 .console .log .inp{color:var(--c-params)}
 .console .log .info{color:var(--mut)}
@@ -140,15 +144,18 @@
   .pipeline .why{display:none}
   #top .doc{display:none}
 }
-@media (max-width:980px){
+@media (max-width:1100px){
   :root{--lw:180px;--rw:300px}
 }
 
 /* Panneaux redimensionnables ; la barre du haut passe à la ligne plutôt que de cacher ses boutons. */
-#app{position:relative;grid-template-rows:auto minmax(0,1fr) 26px}
-#top{flex-wrap:wrap;min-height:40px;padding-top:4px;padding-bottom:4px}
-.vsplit{grid-row:2;grid-column:1/-1;justify-self:start;width:7px;margin-left:calc(var(--lw) - 4px);z-index:5;cursor:col-resize;touch-action:none}
-.vsplit[data-side=right]{justify-self:end;margin:0 calc(var(--rw) - 4px) 0 0}
+#app{position:relative;grid-template-rows:auto minmax(0,1fr) var(--foot)}
+#top{flex-wrap:wrap}
+.isle{min-height:var(--bar)}
+#app.no-left #ws{margin-left:calc(-1*var(--gap))}
+#app.no-right #ws{margin-right:calc(-1*var(--gap))}
+.vsplit{grid-row:2;grid-column:1/-1;justify-self:start;width:7px;margin-left:calc(var(--lw) + var(--gap)/2 - 3.5px);z-index:5;cursor:col-resize;touch-action:none}
+.vsplit[data-side=right]{justify-self:end;margin:0 calc(var(--rw) + var(--gap)/2 - 3.5px) 0 0}
 .vsplit:hover,.vsplit:active{background:color-mix(in srgb,var(--sel) 35%,transparent)}
 #app.no-left #panel,#app.no-right #props,#app.no-left .vsplit[data-side=left],#app.no-right .vsplit[data-side=right]{display:none}
 #app.focus .rowbar,#app.focus .table,#app.focus .splitter{display:none}

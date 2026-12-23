@@ -125,7 +125,7 @@ export class Drawer {
     const all = this.runner.pipes;
     if (!all || !all[5].forwarded.slots.length) {
       this.stats.textContent = "";
-      this.grid.innerHTML = `<p class="hint">Exécute le programme (F7 : une instruction à la fois) pour remplir le chronogramme.</p>`;
+      this.grid.innerHTML = `<p class="hint">pas encore exécuté</p>`;
       return;
     }
     const kind = this.forwarding ? "forwarded" : "plain", other = this.forwarding ? "plain" : "forwarded";

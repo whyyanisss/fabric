@@ -11,6 +11,7 @@ export default async function build({ toolDir, outDir, common }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Atelier MIPS32</title>
 <link rel="stylesheet" href="../../theme.css">
+<link rel="stylesheet" href="../../studio.css">
 <link rel="stylesheet" href="mips.css">
 </head>
 <body>
@@ -19,5 +20,5 @@ export default async function build({ toolDir, outDir, common }) {
 </body>
 </html>
 `);
-  return [{ ...common, entryPoints: { mips: join(toolDir, "src/app/main.ts") }, outdir: outDir, format: "esm", platform: "browser" }];
+  return [{ ...common, entryPoints: { mips: join(toolDir, "src/app/main.ts"), thumbnail: join(toolDir, "src/core/source.ts") }, outdir: outDir, format: "esm", platform: "browser" }];
 }

@@ -6,6 +6,7 @@
   "summary": "Assembleur, simulateur pas à pas et pipeline.",
   "color": "#1D4ED8",
   "icon": "icon.svg",
+  "thumbnail": true,
   "fileTypes": [
     {
       "suffix": ".asm",
