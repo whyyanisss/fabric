@@ -258,18 +258,39 @@ const server = createServer(async (req, res) => {
   }
 });
 
+/**
+ * Correcteur orthographique du profil Edge de Fabric : français et anglais. Edge réécrit ses préférences en
+ * quittant : on ne les touche que s'il ne tourne pas sur ce profil (pas de fichier « lockfile »).
+ */
+function spellFrEn(profile) {
+  const prefs = join(profile, "Default", "Preferences");
+  if (existsSync(join(profile, "lockfile")) || !existsSync(prefs)) return;
+  try {
+    const p = JSON.parse(readFileSync(prefs, "utf8"));
+    const dicts = p.spellcheck?.dictionaries ?? [];
+    if (dicts.includes("fr") && dicts.includes("en-US") && p.browser?.enable_spellchecking !== false) return;
+    p.spellcheck = { ...p.spellcheck, dictionaries: [...new Set([...dicts, "fr", "en-US"])] };
+    p.browser = { ...p.browser, enable_spellchecking: true };
+    const langs = (p.intl?.selected_languages ?? p.intl?.accept_languages ?? "fr,fr-FR").split(",");
+    p.intl = { ...p.intl, selected_languages: [...new Set([...langs, "fr", "en", "en-US"])].join(",") };
+    writeFileSync(prefs, JSON.stringify(p));
+  } catch (e) { console.log(`Correcteur : préférences d'Edge non modifiées (${e.message}).`); }
+}
+
 /** Fenêtre Edge « application », dans un profil à part (rien n'est partagé avec la navigation habituelle). */
-function openWindow() {
+// `detached` : indispensable quand ce processus s'arrête aussitôt, sinon Windows ferme Edge avec lui.
+function openWindow({ detached = false } = {}) {
   const edge = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles]
     .filter(Boolean).map(d => join(d, "Microsoft", "Edge", "Application", "msedge.exe")).find(p => existsSync(p));
   if (!edge) { console.log(`Edge introuvable : ouvre ${url} dans ton navigateur.`); return null; }
   const profile = join(process.env.LOCALAPPDATA ?? homedir(), "Fabric", "edge");
+  spellFrEn(profile);
   return spawn(edge, [`--app=${url}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
-    "--disable-popup-blocking", "--disable-background-mode", "--window-size=820,660"], { stdio: "ignore" });
+    "--disable-popup-blocking", "--disable-background-mode", "--window-size=820,660"], { stdio: "ignore", detached });
 }
 
 server.on("error", e => {
-  if (app && e.code === "EADDRINUSE") { console.log("Fabric tourne déjà : ouverture d'une fenêtre."); openWindow()?.unref(); }
+  if (app && e.code === "EADDRINUSE") { console.log("Fabric tourne déjà : ouverture d'une fenêtre."); openWindow({ detached: true })?.unref(); }
   else { console.error(e.message); process.exitCode = 1; }
 });
 
