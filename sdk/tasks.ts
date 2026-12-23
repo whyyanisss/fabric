@@ -2,6 +2,8 @@
  * Liste de tâches, ouverte par Ctrl+Espace depuis le lanceur et tous les outils. Chargée sur chaque page par
  * scripts/build.mjs, après look.js. Les tâches sont gardées dans `data/.taches.json` (le point le cache des listes
  * du lanceur). Le fichier est relu avant chaque changement : plusieurs fenêtres peuvent s'en servir.
+ * Le lanceur l'ouvre aussi à la souris, par l'événement « fabric:tasks ».
+ * Onglet « Semaine » : une semaine datée ou la semaine type, en blocs sur une grille jours × heures (week-view.ts).
  */
 
 import { rewrite } from "./locked.ts";
@@ -9,6 +11,7 @@ import { platform } from "./platform/index.ts";
 import * as path from "./path.ts";
 import * as tasks from "./tasks-list.ts";
 import type { Removed, Task } from "./tasks-list.ts";
+import * as weekView from "./week-view.ts";
 
 const CSS = `
 .fx-tasks{--t-bg:#fff;--t-fg:#17171a;--t-mut:#73737a;--t-line:#e7e7e4;--t-hover:#f0f0ee;--t-sel:#b4472f;
@@ -35,7 +38,13 @@ const CSS = `
 .fx-tasks footer .t-hint{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .fx-tasks footer button{cursor:pointer;white-space:nowrap}
 .fx-tasks footer button:hover{color:var(--t-sel)}
-`;
+.fx-tasks .t-tabs{display:flex;gap:2px;align-items:center;padding:8px 12px 0;border-bottom:1px solid var(--t-line)}
+.fx-tasks .t-tabs button{padding:5px 10px;border-radius:6px 6px 0 0;color:var(--t-mut);cursor:pointer;box-shadow:inset 0 -2px 0 transparent}
+.fx-tasks .t-tabs button[aria-selected="true"]{color:var(--t-fg);box-shadow:inset 0 -2px 0 var(--t-sel)}
+.fx-tasks .t-tabs span{flex:1;text-align:right;color:var(--t-mut);font-size:11px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.fx-tasks.week .t-tabs span{visibility:visible}
+.fx-tasks:not(.week) .t-tabs span{visibility:hidden}
+${weekView.WEEK_CSS}`;
 
 let dialog: HTMLDialogElement | null = null;
 let field: HTMLInputElement;
@@ -43,6 +52,9 @@ let listing: HTMLUListElement;
 let message: HTMLParagraphElement;
 let count: HTMLSpanElement;
 let clear: HTMLButtonElement;
+let tabs: HTMLButtonElement[] = [];
+/** Onglet affiché, gardé d'une ouverture à l'autre. */
+let view: "list" | "week" = localStorage.getItem("fx.tasks.view") === "week" ? "week" : "list";
 
 let list: Task[] = [];
 let selected: string | null = null;
@@ -182,7 +194,17 @@ function build(): HTMLDialogElement {
   clear = el("button", { type: "button" }, "effacer les terminées");
   clear.onclick = () => { field.focus(); drop(list.filter(t => t.done).map(t => t.id)); };
   foot.append(count, el("span", { class: "t-hint" }, "↑↓ · ↵ cocher · F2 modifier · suppr · ^Z · esc"), clear);
-  box.append(field, listing, message, foot);
+  for (const e of [field, listing, message, foot]) e.classList.add("t-list");
+  const bar = el("div", { class: "t-tabs", role: "tablist" });
+  tabs = (["list", "week"] as const).map(v => {
+    const b = el("button", { type: "button", role: "tab", "data-v": v }, v === "list" ? "Tâches" : "Semaine");
+    b.onclick = () => setView(v);
+    return b;
+  });
+  bar.append(...tabs, el("span", {}, "glisser : poser · ←→ semaine · ↑↓ choisir · ⇧ flèches déplacer · alt ↑↓ étirer · F2 nom · ^C ^V · suppr · ^Z"));
+  const plan = weekView.build({ todo: () => list.filter(t => !t.done), focus: () => box.focus() });
+  box.tabIndex = -1;
+  box.append(bar, field, listing, message, foot, plan);
   // La souris et le presse-papiers restent dans le panneau : l'outil en dessous ne doit pas y réagir.
   for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "contextmenu", "wheel", "copy", "cut", "paste", "input", "dragover", "drop"])
     box.addEventListener(type, e => e.stopPropagation());
@@ -195,6 +217,14 @@ function build(): HTMLDialogElement {
   return box;
 }
 
+function setView(v: "list" | "week"): void {
+  view = v;
+  localStorage.setItem("fx.tasks.view", v);
+  dialog?.classList.toggle("week", v === "week");
+  for (const t of tabs) t.setAttribute("aria-selected", String(t.dataset.v === v));
+  if (v === "week") { weekView.show(); dialog?.focus(); } else field.focus();
+}
+
 function toggleDialog(): void {
   if (dialog?.open) { dialog.close(); return; }
   // Un outil peut avoir reconstruit la page entière : le panneau est alors recréé.
@@ -204,8 +234,8 @@ function toggleDialog(): void {
   field.value = "";
   field.disabled = false;
   dialog.showModal();
-  field.focus();
-  void update().then(() => field.focus());
+  setView(view);
+  void update().then(() => { if (view === "list") field.focus(); else weekView.show(); });
 }
 
 function keys(e: KeyboardEvent): void {
@@ -219,6 +249,13 @@ function keys(e: KeyboardEvent): void {
   const target = e.target as HTMLElement;
   const renaming = editing !== null && target.matches("li input[type=text]");
   const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key === "Tab") { e.preventDefault(); setView(view === "list" ? "week" : "list"); return; }
+  if (view === "week") {
+    if (weekView.key(e)) return;
+    if (e.key === "Escape") { e.preventDefault(); dialog!.close(); }
+    else if (mod && ["s", "o", "p"].includes(e.key.toLowerCase())) e.preventDefault();
+    return;
+  }
   if (e.key === "Escape") {
     e.preventDefault();
     if (renaming) target.dispatchEvent(new CustomEvent("fx-key", { detail: false }));
@@ -256,5 +293,6 @@ function keys(e: KeyboardEvent): void {
 }
 
 addEventListener("keydown", keys, true);
+addEventListener("fabric:tasks", () => { if (!dialog?.open) toggleDialog(); });
 addEventListener("keyup", e => { if (dialog?.open) e.stopImmediatePropagation(); }, true);
 void platform.bus.listen("tasks", () => { if (dialog?.open) void update(); });

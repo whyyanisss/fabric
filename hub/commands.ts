@@ -7,6 +7,7 @@
  *   `chercher mot`        cherche dans le texte de tous les documents SPEC
  *   `td archi 2`          idem avec le modèle « TD / exercices »
  *   `aide`, `ouvrir`, `dossier`
+ *   `taches`              filtre jusqu'à la ligne « tâches », qui ouvre le panneau (sdk/tasks.ts)
  *   tout autre texte      filtre la liste
  */
 
@@ -55,7 +56,7 @@ export function parseCommand(line: string, tools: CmdTool[], date = today()): Co
 /** Tab : complète le premier mot s'il ne désigne qu'une commande. */
 export function complete(line: string, tools: CmdTool[]): string {
   if (!line || /\s/.test(line)) return line;
-  const hits = [...tools.map(alias), "cours", "td", "chercher", "aide", "ouvrir", "dossier"].filter(w => w.startsWith(fold(line)));
+  const hits = [...tools.map(alias), "cours", "td", "chercher", "taches", "aide", "ouvrir", "dossier"].filter(w => w.startsWith(fold(line)));
   return hits.length === 1 ? `${hits[0]} ` : line;
 }
 

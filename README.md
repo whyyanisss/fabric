@@ -13,7 +13,7 @@ fabric/
   src-tauri/        coque native (Rust, minimale) : fichiers, polices de la machine, ouverture dans le système
   sdk/              API commune aux outils : native (fichiers, polices), path, ui (toasts, modales), tools, window
                     theme.css : style commun (celui de SPEC) des outils
-  hub/              lanceur en terminal : outils et leurs fichiers (data/<outil>/), récents
+  hub/              lanceur : outils et leurs fichiers (data/<outil>/), extensions VS Code, récents
   tools/
     spec/           SPEC : éditeur de documentation technique (migré de l'extension VS Code)
     cmos-cells/     générateur de cellules CMOS + éditeur de layout (cahier des charges dans docs/)
@@ -27,8 +27,15 @@ fabric/
 
 ## Tâches
 
-**Ctrl+Espace**, dans le lanceur comme dans les outils, ouvre la liste de tâches : Entrée ajoute, ↑↓ choisit, Entrée coche,
+**Ctrl+Espace**, dans le lanceur comme dans les outils, ouvre la liste de tâches (dans le lanceur, aussi par la ligne
+« tâches » ou le bas de la fenêtre) : Entrée ajoute, ↑↓ choisit, Entrée coche,
 F2 modifie, Suppr retire (Ctrl+Z reprend), Échap ferme. Elle est gardée dans `data/.taches.json`.
+
+L'onglet **Semaine** planifie semaine par semaine (← →). Chaque semaine commence vide : « partir de la semaine type » la
+remplit avec le modèle, « copier sur la suivante » la reporte, « vider » ôte ses blocs, Ctrl+Z annule. Tout est dans `data/.semaine.json`.
+
+Une tâche se glisse sur la grille ; une fois posée, elle passe dans « déjà placées » avec son horaire. Au clavier : ↑↓ choisit
+un bloc, Maj + flèches le déplace, Alt + ↑↓ change sa fin, F2 le renomme, Suppr l'ôte.
 
 ## Ajouter un outil
 
