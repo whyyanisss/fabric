@@ -1,5 +1,6 @@
 import type { Group, Id, SpecDocument, SpecObject } from "./types.ts";
 import { newId } from "./ids.ts";
+import { relinkPlot } from "../plot/fromTable.ts";
 import { aabb, align, distribute, type AlignMode, type Box } from "../geometry/geometry.ts";
 import { connectorProps, endObject, isFree, shiftConnector, type End } from "../connectors/connectors.ts";
 
@@ -136,6 +137,7 @@ export function pasteObjects(doc: SpecDocument, clip: Clip, pageId: Id, dx: numb
       o.props = { ...c, from: remap(c.from, 0), to: remap(c.to, pts.length - 1) } as unknown as Record<string, unknown>;
       shiftConnector(o, dx, dy);
     }
+    relinkPlot(o, ids);
     doc.objects[o.id] = o;
     page.order.push(o.id);
     out.push(o.id);

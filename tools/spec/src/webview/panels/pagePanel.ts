@@ -3,7 +3,8 @@ import type { FontSet } from "../../core/text/fonts.ts";
 import type { ObjectCache } from "../canvas/objectCache.ts";
 import { formatLabel } from "../canvas/workspace.ts";
 import { showMenu, type MenuItem } from "../dialogs/menu.ts";
-import { contentPages, headings, isMaster, masterOf, masterPages } from "../../core/docs/docfields.ts";
+import { contentPages, headings, isMaster, masterOf, masterPages, type MasterKind } from "../../core/docs/docfields.ts";
+import { masterMenuItem } from "./docPanel.ts";
 import { outlineRows } from "../../core/docs/outline.ts";
 import { icon } from "../app/icons.ts";
 
@@ -23,7 +24,7 @@ export interface PagePanelContext {
   /** Applique une page modèle (null : aucune) à des pages. */
   setMaster(pageIds: string[], masterId: string | null): void;
   /** Nouvelle page modèle standard, aux dimensions de la page donnée, appliquée aux pages qui n'en ont pas. */
-  newMaster(likeId: string): void;
+  newMaster(likeId: string, kind: MasterKind): void;
   /** Choix d'une page de garde, ajoutée en tête du document. */
   cover(): void;
   /** Plan : montre et sélectionne la zone de texte d'un titre. */
@@ -215,7 +216,7 @@ export class PagePanel {
     showMenu(x, y, [
       ...masters,
       { label: "Page de garde…", disabled: ro, run: () => this.ctx.cover() },
-      { label: "Nouvelle page modèle (en-tête, pied numéroté)", disabled: ro, run: () => this.ctx.newMaster(id) },
+      masterMenuItem(ro, kind => this.ctx.newMaster(id, kind)),
       "-",
       { label: "Aller à la page", run: () => this.ctx.goTo(id) },
       "-",

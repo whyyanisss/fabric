@@ -97,7 +97,7 @@ export const TOPICS: Topic[] = [
     ["Ctrl+B  I", "Gras, italique"],
     ["Double-clic, bord", "Colonne à la largeur du contenu"],
     ["Ctrl+C  V", "Échanger avec un tableur"],
-    ["Clic droit", "Titre, note, fusion, tri"]
+    ["Clic droit", "Titre, note, fusion, tri, graphique"]
   ] },
   { name: "Formule", types: ["math"], rows: [
     ["Double-clic", "Écrire dedans (ou Entrée)"],

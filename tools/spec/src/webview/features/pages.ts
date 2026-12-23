@@ -1,5 +1,5 @@
-import { applyPageSetup, deletePage, duplicatePage, insertPage, setDefaultSetup, setupOf, type PageSetupInput } from "../../core/model/index.ts";
-import { addMaster, captionProps, contentPages, masterPages, setMaster as setMasterOp } from "../../core/docs/docfields.ts";
+import { applyPageSetup, deletePage, duplicatePage, insertPage, setDefaultSetup, setupOf, type Page, type PageSetupInput } from "../../core/model/index.ts";
+import { addMaster, captionProps, contentPages, isCover, MASTER_LABEL, masterPages, type MasterKind, setMaster as setMasterOp } from "../../core/docs/docfields.ts";
 import { currentPage, edit, flash, sel, sync, workspace } from "../app/context.ts";
 
 /** Pages : insertion, duplication, suppression, mise en page, grille, navigation, pages modèles, renvois. */
@@ -9,7 +9,11 @@ import { currentPage, edit, flash, sel, sync, workspace } from "../app/context.t
 export function insertPageAt(index: number): void {
   let id = "";
   const cur = currentPage();
-  edit(d => { id = insertPage(d, index, cur ? setupOf(cur) : undefined).id; });
+  edit(d => {
+    const p = insertPage(d, index, cur ? setupOf(cur) : undefined);
+    if (cur?.master) p.master = cur.master; // même en-tête et même pied que la page courante
+    id = p.id;
+  });
   if (id) requestAnimationFrame(() => workspace.scrollToPage(id));
 }
 
@@ -57,19 +61,31 @@ export function goRelative(delta: number): void {
   if (p) workspace.scrollToPage(p.id);
 }
 
-export function newMaster(likeId: string): void {
+export function newMaster(likeId: string, kind: MasterKind = "article"): void {
   const doc = sync.doc, like = doc?.pages.find(p => p.id === likeId);
   if (!doc || !like) return;
   let id = "";
   edit(d => {
     const base = d.pages.find(p => p.id === likeId)!;
-    const n = masterPages(d).length + 1;
-    const m = addMaster(d, base.kind === "master" ? contentPages(d)[0] ?? base : base, n > 1 ? `Modèle ${n}` : "Modèle standard");
-    setMasterOp(d, contentPages(d).filter(p => !p.master).map(p => p.id), m.id);
-    id = m.id;
+    const pages = contentPages(d).filter(p => !isCover(d, p)), used = new Set(masterPages(d).map(p => p.name));
+    // Les pages sans modèle ; toutes en ont déjà un : celles qui partagent celui de la page choisie.
+    const bare = pages.filter(p => !p.master), was = base.kind === "master" ? base.id : base.master;
+    const targets = bare.length ? bare : pages.filter(p => p.master === was);
+    // Un modèle par format : un en-tête de portrait serait mal placé sur une page en paysage.
+    const shape = (p: Page) => JSON.stringify([p.size.w, p.size.h, p.margins]);
+    for (const key of new Set(targets.length ? targets.map(shape) : [shape(base)])) {
+      const same = targets.filter(p => shape(p) === key), like = same[0] ?? base;
+      const label = MASTER_LABEL[kind] + (like.size.w > like.size.h ? " paysage" : "");
+      let name = label;
+      for (let n = 2; used.has(name); n++) name = `${label} ${n}`;
+      used.add(name);
+      const m = addMaster(d, like, name, kind);
+      setMasterOp(d, same.map(p => p.id), m.id);
+      id ||= same[0]?.id ?? m.id;
+    }
   });
   requestAnimationFrame(() => workspace.scrollToPage(id));
-  flash("Page modèle créée en fin de document.");
+  flash("En-tête et pied ajoutés ; ils se modifient sur la page modèle, en fin de document.");
 }
 
 export function copyRef(): void {

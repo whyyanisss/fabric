@@ -5,6 +5,7 @@ import {
 import { evenCols, fitCol, fitCols, groupCols, toggleOutside, gridText, parseGrid, pasteGrid, sortRows } from "../../core/tables/grid.ts";
 import { openTablePicker } from "../dialogs/tablePicker.ts";
 import { $, edit, flash, fonts, props, sel, sync } from "../app/context.ts";
+import { plotTable } from "./tablePlot.ts";
 import { openCellEditor } from "./text.ts";
 
 /** Tableaux : choix du modèle, opérations sur les cases. */
@@ -139,6 +140,7 @@ export function fitColumns(i?: number): void {
 
 export function runTableOp(name: string): void {
   if (name === "title" || name === "note") { outsideRow(name); return; }
+  if (name === "plot") { plotTable(); return; }
   const op = tableOps[name];
   if (op) tableEdit((p, c) => (c ? op(p, c) : p));
 }

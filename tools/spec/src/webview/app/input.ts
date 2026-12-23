@@ -226,6 +226,7 @@ export function install(): void {
         { label: "Trier par cette colonne, décroissant", hint: "Z → A", disabled: dis, run: () => runTableOp("sortDown") },
         { label: "Colonnes à la mesure du contenu", hint: "double-clic sur un bord", disabled: ro, run: () => fitColumns() },
         { label: "Colonnes de même largeur", disabled: ro, run: () => tableEdit(p => evenCols(p)) },
+        { label: "Créer un graphique", hint: range ? "cases choisies" : "", disabled: ro, run: () => runTableOp("plot") },
         { label: "Copier pour un tableur", run: copyForSpreadsheet },
         { label: "Tous les tableaux à filets", hint: "tout le document", disabled: ro || !gridTables().length, run: allBooktabs },
         "-",

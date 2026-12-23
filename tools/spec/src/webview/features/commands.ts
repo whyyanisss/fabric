@@ -9,11 +9,12 @@ import { hasPhone, requestPhonePhotos } from "./images.ts";
 import { hasPdf, requestPdf } from "./pdf.ts";
 import { copyMarkdown, makeRevisionSheet, pasteMarkdown } from "./notes.ts";
 import { deleteSelection, selectAll, toggleLock } from "./objects.ts";
-import { insertPageAt } from "./pages.ts";
+import { MASTER_LABEL, type MasterKind } from "../../core/docs/docfields.ts";
+import { insertPageAt, newMaster } from "./pages.ts";
 import { openCoverPicker } from "./cover.ts";
 import { openFonts } from "./docFonts.ts";
 import { IN_VSCODE, present } from "./present.ts";
-import { allBooktabs, fitColumns, gridTables, outsideRow } from "./tables.ts";
+import { allBooktabs, fitColumns, gridTables, outsideRow, runTableOp } from "./tables.ts";
 import { fit } from "./zoom.ts";
 
 /** Commandes de SPEC dans la palette de Fabric (Ctrl+K) : elle les demande par « fabric:commands » quand on tape. */
@@ -32,6 +33,7 @@ function commands(): Command[] {
   const table = ed && sel.ids.length === 1 && sync.doc!.objects[sel.ids[0]!]?.type === "table";
   add(table, "titre du tableau", "au-dessus des filets", () => outsideRow("title"));
   add(table, "note du tableau", "source, sous les filets", () => outsideRow("note"));
+  add(table, "graphique du tableau", "ou des cases choisies", () => runTableOp("plot"));
   add(table, "colonnes à la mesure du contenu", "tableau choisi", () => fitColumns());
   add(ed && gridTables().length > 0, "tous les tableaux à filets", "style booktabs, tout le document", allBooktabs);
   add(ed, "exporter", "PDF, SVG, PNG, Markdown", exportPdf);
@@ -41,6 +43,7 @@ function commands(): Command[] {
   add(ed && hasPdf(), "reprendre un PDF", "TD, sujet : ses pages, modifiables", requestPdf);
   add(ed, "nouvelle page", "après la page courante", () => { const i = sync.doc!.pages.findIndex(p => p.id === currentPage()?.id); insertPageAt(i + 1); });
   add(ed, "page de garde", "modèles", openCoverPicker);
+  for (const k of Object.keys(MASTER_LABEL) as MasterKind[]) add(ed, "en-tête et pied de page", MASTER_LABEL[k], () => newMaster(currentPage()?.id ?? "", k));
   add(ed, "polices du document", "texte et code", openFonts);
   add(ed, "fiche de révision", "à retenir, définitions", makeRevisionSheet);
   add(true, "liste des objets de la page", "masquer, verrouiller, ordonner", () => { if (document.body.classList.contains("nopanel")) actions.togglePanel!(document.body); showTab("objs"); });

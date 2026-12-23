@@ -150,7 +150,7 @@ export function openDocumentMenu(el: HTMLElement = $("#docbtn")): void {
     pageSetup: () => { const p = currentPage(); if (p) openPageSetup($("#pagefmt"), p.id, setupCtx); },
     grid: () => openGrid($("#gridbtn"), gridCtx),
     cover: () => openCoverPicker(),
-    newMaster: () => newMaster(currentPage()?.id ?? sync.doc?.pages[0]?.id ?? ""),
+    newMaster: kind => newMaster(currentPage()?.id ?? sync.doc?.pages[0]?.id ?? "", kind),
     viewJson: () => actions.viewJson!(el),
     find: () => openFind(), replace: () => openFind(true), check: openCheck, ...(IN_VSCODE ? {} : { present }), ...(canArrange() ? { arrange: arrangeDiagram } : {}), pasteMarkdown: () => void pasteMarkdown(), revision: makeRevisionSheet
   }));

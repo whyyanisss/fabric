@@ -1,6 +1,6 @@
 import { brokenRefItems } from "../features/warnings.ts";
 import type { SpecDocument, SpecObject } from "../../core/model/types.ts";
-import { CAPTION_LABEL, TOC_LABEL, captionProps, tocProps, type CaptionKind, type TocKind } from "../../core/docs/docfields.ts";
+import { CAPTION_LABEL, MASTER_LABEL, TOC_LABEL, captionProps, tocProps, type CaptionKind, type MasterKind, type TocKind } from "../../core/docs/docfields.ts";
 import type { MenuItem } from "../dialogs/menu.ts";
 import { icon } from "../app/icons.ts";
 
@@ -83,7 +83,7 @@ export interface DocumentMenuContext {
   pageSetup(): void;
   fonts(): void;
   grid(): void;
-  newMaster(): void;
+  newMaster(kind: MasterKind): void;
   cover(): void;
   viewJson(): void;
   find(): void;
@@ -97,6 +97,11 @@ export interface DocumentMenuContext {
   revision(): void;
 }
 
+/** Modèles d'en-tête et de pied de page. */
+export const masterMenuItem = (disabled: boolean, run: (kind: MasterKind) => void): MenuItem => ({
+  label: "En-tête et pied de page", disabled, run: () => {}, items: (Object.keys(MASTER_LABEL) as MasterKind[]).map(k => ({ label: MASTER_LABEL[k], disabled, run: () => run(k) }))
+});
+
 /** Menu « Document » : réglages du document entier (mise en page, polices, grille, pages modèles, source JSON). */
 export function documentMenuItems(c: DocumentMenuContext): (MenuItem | "-")[] {
   const broken = brokenRefItems();
@@ -106,7 +111,7 @@ export function documentMenuItems(c: DocumentMenuContext): (MenuItem | "-")[] {
     { label: "Mise en page de la page…", disabled: !c.editable, run: () => c.pageSetup() },
     { label: "Grille et magnétisme…", run: () => c.grid() },
     { label: "Page de garde…", disabled: !c.editable, run: () => c.cover() },
-    { label: "Nouvelle page modèle (en-tête, pied numéroté)", disabled: !c.editable, run: () => c.newMaster() },
+    masterMenuItem(!c.editable, kind => c.newMaster(kind)),
     "-",
     { label: "Rechercher dans le document…", hint: "Ctrl+F", run: () => c.find() },
     { label: "Remplacer…", hint: "Ctrl+H", disabled: !c.editable, run: () => c.replace() },

@@ -19,7 +19,7 @@ import { codeScene } from "../code/code.ts";
 import { mathScene } from "../math/math.ts";
 import { imageProps, wholeImage, type SceneImage } from "../images/image.ts";
 import { erasedPaths } from "../images/pdfPage.ts";
-import { bindFields, captionScene, fieldValues, flowObjects, hasFields, masterOf, tocScene, type Values } from "../docs/docfields.ts";
+import { bindFields, bindMaster, captionScene, fieldValues, flowObjects, hasFields, masterOf, tocScene, type Values } from "../docs/docfields.ts";
 
 /**
  * Modèle → liste d'affichage (« scène »).
@@ -182,7 +182,7 @@ export function pageScene(doc: SpecDocument, page: Page, fonts: FontSet, values?
   const master = masterOf(doc, page);
   for (const id of master?.order ?? []) {
     const o = doc.objects[id];
-    const it = o ? objectItem(hasFields(o) ? bindFields(o, v) : o, fonts) : null;
+    const it = o ? objectItem(hasFields(o) ? bindMaster(o, v, fonts) : o, fonts) : null;
     if (it) items.push(it);
   }
   // Suites des tableaux des pages précédentes (J12), sous les objets de la page.

@@ -18,6 +18,7 @@ import { blockNaturalSize, blockTightSize, fitBlock, hasVariant } from "../../co
 import { relayoutConnectors } from "../../core/connectors/connectors.ts";
 import { fitState, stateMinD } from "../../core/fsm/fsm.ts";
 import { fitTable } from "../../core/tables/tables.ts";
+import { refreshPlots } from "../../core/plot/fromTable.ts";
 import { fitCode } from "../../core/code/code.ts";
 import { relayoutDocument, setMaster as setMasterOp } from "../../core/docs/docfields.ts";
 import { loadMath } from "../services/mathLoader.ts";
@@ -74,6 +75,7 @@ export const sync = new DocSync(m => vscode.postMessage(m), () => render());
 // Les tableaux d'abord (leur hauteur suit leur contenu), puis les fils qui peuvent s'y accrocher.
 sync.setAfterEdit(d => {
   if (fonts) for (const o of Object.values(d.objects)) { if (o.type === "table") fitTable(o, fonts); else if (o.type === "code") fitCode(o, fonts); else if (o.type === "timing") fitTiming(o, fonts); else if (o.type === "asmpipe") fitAsmPipe(o, fonts); else if (o.type === "filetree") fitFileTree(o, fonts); else if (o.type === "bitfield") fitBitfield(o, fonts); }
+  refreshPlots(d); // les graphiques tirés d'un tableau suivent ses valeurs
   // Numéros des légendes, sommaires, pages modèles en fin de document (J11).
   if (fonts) relayoutDocument(d, fonts);
   relayoutConnectors(d);
@@ -128,7 +130,7 @@ export const panel = new PagePanel($("#panel"), {
   remove: id => removePage(id),
   move: (id, to) => edit(d => movePage(d, id, to)),
   setMaster: (ids, m) => { edit(d => setMasterOp(d, ids, m)); flash(m ? "Page modèle appliquée." : "Page modèle retirée."); },
-  newMaster: likeId => newMaster(likeId),
+  newMaster: (likeId, kind) => newMaster(likeId, kind),
   cover: () => openCoverPicker(),
   rename: (id, name) => edit(d => renamePage(d, id, name)),
   setup: id => { workspace.scrollToPage(id, false); requestAnimationFrame(() => openPageSetup($("#pagefmt"), id, setupCtx)); }

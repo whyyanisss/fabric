@@ -154,7 +154,7 @@ function visitObject(o: SpecObject, visit: Visit): Record<string, unknown> {
     });
     case "bitfield": return items<{ name: string }>("fields", [["name", "champ"]]);
     case "filetree": return items<{ name: string }>("nodes", [["name", ""]]);
-    case "plot": return keys(p, [["title", "titre"], ["xlabel", "axe"], ["ylabel", "axe"]]);
+    case "plot": return keys(items<{ label?: string }>("curves", [["label", "légende"]]), [["title", "titre"], ["xlabel", "axe"], ["ylabel", "axe"]]);
     default: return p;
   }
 }

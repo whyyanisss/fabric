@@ -47,15 +47,67 @@ const rule = (x: number, y: number, w: number): Omit<SpecObject, "id" | "page"> 
   props: { shape: "line", from: "tl", heads: { start: "none", end: "none" } }, style: { stroke: "#94A3B8", strokeWidth: 0.25 }
 });
 
+type Part = Omit<SpecObject, "id" | "page">;
+export type MasterKind = "article" | "titleblock" | "standard";
+export const MASTER_LABEL: Record<MasterKind, string> = { article: "Article", titleblock: "Cartouche", standard: "Standard" };
+
+const INK = "#222222", HAIR = 0.15;
+const small = (x: number, y: number, w: number, s: string, align: "left" | "right" | "center" = "left", size = 8, color = INK): Part =>
+  ({ ...text(x, y, w, s, { align }), h: size * PT_MM * 1.45, style: { textSize: size, textColor: color } });
+const hair = (x: number, y: number, w: number, h = 0): Part => ({ ...rule(x, y, w), h, style: { stroke: INK, strokeWidth: HAIR } });
+
+/** « Article » : titre courant (section en italique, titre du document) sur un filet fin ; numéro centré en bas. */
+function articleParts(m: Page): Part[] {
+  const [mt, mr, mb, ml] = m.margins, w = m.size.w - ml - mr, top = Math.max(3, mt - 8.4);
+  const section = small(ml, top, w * 0.55, "{{section}}");
+  section.props = { content: { type: "doc", content: [{ type: "paragraph", attrs: { align: null }, content: [{ type: "text", text: "{{section}}", marks: [{ type: "em" }] }] }] } };
+  return [
+    section,
+    small(ml + w * 0.57, top, w * 0.43, "{{title}}", "right"),
+    hair(ml, top + 4.6, w),
+    small(ml, Math.min(m.size.h - 7, m.size.h - mb + 4.5), w, "{{page}}", "center")
+  ];
+}
+
+/** « Cartouche » : en haut de page, une ligne de cases de dessin technique (document, section, auteur, date, page). */
+function titleBlockParts(m: Page): Part[] {
+  const [mt, mr, , ml] = m.margins, w = m.size.w - ml - mr, h = 8.5, y = Math.max(2, mt - h - 2.5);
+  const cells: [string, string, number][] = [
+    ["Document", "{{title}}", 0.34], ["Section", "{{section}}", 0.29], ["Auteur", "{{author}}", 0.17], ["Date", "{{date}}", 0.115], ["Page", "{{page}} / {{pages}}", 0.085]
+  ];
+  const out = [hair(ml, y, w), hair(ml, y + h, w)];
+  let x = ml;
+  for (const [label, value, part] of cells) {
+    const pad = x > ml ? 1.6 : 0, cw = w * part;
+    if (pad) out.push(hair(x, y, 0, h));
+    out.push(small(x + pad, y + 0.7, cw - pad, label, "left", 5.5, "#666666"), small(x + pad, y + 3.6, cw - pad - 0.8, value));
+    x += cw;
+  }
+  return out;
+}
+
+/** Une ligne, coupée par « … » : un titre long de la page modèle ne descend pas sur le texte de la page. */
+export function bindMaster(o: SpecObject, v: Values, fonts: FontSet): SpecObject {
+  const bound = bindFields(o, v), blocks = ((o.props.content as RtDoc | undefined)?.content ?? []) as RtNode[];
+  const field = blocks.length === 1 && blocks[0]!.content?.length === 1 ? /^\{\{\s*([\w.-]+)\s*\}\}$/.exec(blocks[0]!.content[0]!.text ?? "")?.[1] : undefined;
+  if (o.type !== "text" || !field || !v[field]) return bound;
+  const height = (s: string) => layoutTextObject(bindFields(o, { ...v, [field]: s }), fonts).height;
+  const full = v[field]!, line = height("x") + 0.1;
+  if (height(full) <= line) return bound;
+  let lo = 0, hi = full.length;
+  while (lo < hi - 1) { const mid = (lo + hi) >> 1; if (height(full.slice(0, mid).trimEnd() + "…") <= line) lo = mid; else hi = mid; }
+  return bindFields(o, { ...v, [field]: full.slice(0, lo).trimEnd() + "…" });
+}
+
 /**
- * Nouvelle page modèle standard, aux dimensions de `like` : titre du document et section en haut, filets, date et
+ * Nouvelle page modèle, aux dimensions de `like`. Standard : titre du document et section en haut, filets, date et
  * « page / pages » en bas. Ce ne sont que des objets ordinaires : tout se modifie avec les outils habituels.
  */
-export function addMaster(doc: SpecDocument, like: Page, name = "Modèle standard"): Page {
+export function addMaster(doc: SpecDocument, like: Page, name = "Modèle standard", kind: MasterKind = "standard"): Page {
   const m: Page = { ...structuredClone(like), id: newId("p"), name, kind: "master", order: [] };
   delete m.master;
   const [mt, mr, mb, ml] = m.margins, w = m.size.w - ml - mr, top = Math.max(4, mt - 10), bottom = m.size.h - mb + 3;
-  const objs = [
+  const objs = kind === "article" ? articleParts(m) : kind === "titleblock" ? titleBlockParts(m) : [
     text(ml, top, w / 2, "{{title}}", { bold: true }),
     text(ml + w / 2, top, w / 2, "{{section}}", { align: "right" }),
     rule(ml, mt - 3, w),
@@ -71,6 +123,12 @@ export function addMaster(doc: SpecDocument, like: Page, name = "Modèle standar
   doc.pages.push(m);
   return m;
 }
+
+/** Page de garde : une image verrouillée couvre toute la feuille ; elle ne reçoit ni en-tête ni pied. */
+export const isCover = (doc: SpecDocument, p: Page): boolean => p.order.some(id => {
+  const o = doc.objects[id];
+  return o?.type === "image" && o.locked && o.x <= 0.5 && o.y <= 0.5 && o.w >= p.size.w - 1 && o.h >= p.size.h - 1;
+});
 
 /** Applique une page modèle (ou aucune) à des pages du document. */
 export function setMaster(doc: SpecDocument, pageIds: Id[], masterId: Id | null): void {

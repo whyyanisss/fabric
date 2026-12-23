@@ -61,6 +61,7 @@ function buttons(objs: SpecObject[]): Btn[] {
     out.push({ icon: "colPlus", title: "Colonne à droite", run: op("colRight") });
     if (sel.cell?.id === one.id && sel.cell.c1 !== sel.cell.c2) out.push({ icon: "group", title: "Grouper ces colonnes sous un titre", run: groupUnderTitle });
     if (sel.cell?.id === one.id) out.push({ icon: "sortUp", title: "Trier par cette colonne", run: () => runTableOp("sortUp") });
+    out.push({ icon: "plot", title: "Créer un graphique", run: () => runTableOp("plot") });
   } else if (one && ["text", "shape", "state", "code", "math", "timing", "asmpipe", "filetree", "caption"].includes(one.type)) {
     out.push({ icon: "rename", title: "Modifier (double-clic, Entrée)", run: editSelection });
   } else if (objs.length > 1) {
