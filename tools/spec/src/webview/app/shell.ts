@@ -14,7 +14,7 @@ app.innerHTML = `
   <button data-a="redo" class="icon" title="Rétablir (Ctrl+Y)" aria-label="Rétablir">${icon("redo")}</button>
   </span>
   <span class="tgroup isle" role="toolbar" aria-label="Créer">
-    <button data-a="toolSelect" id="tool-select" class="tool" title="Sélection (V)" aria-label="Sélection" aria-pressed="true">${icon("select")}</button>
+    <button data-a="toolSelect" id="tool-select" data-home class="tool" title="Sélection (V)" aria-label="Sélection" aria-pressed="true">${icon("select")}</button>
     <button data-a="toolText" id="tool-text" class="tool" title="Texte (T)" aria-label="Texte" aria-pressed="false">${icon("text")}</button>
     <button data-a="shapes" id="tool-shape" class="tool shape" title="Formes (R, O, L, D, N)" aria-label="Formes" aria-pressed="false" aria-haspopup="menu"><i></i>${icon("chevron", 12)}</button>
     <button data-a="blocks" id="tool-block" class="tool block" title="Blocs (B)" aria-pressed="false" aria-haspopup="menu"><i></i>${icon("block")}<span>Blocs</span>${icon("chevron", 12)}</button>

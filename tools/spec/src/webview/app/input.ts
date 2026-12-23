@@ -39,6 +39,7 @@ import { editMath, mathDoubleClick, mathEditing, mathPointerDown } from "../feat
 import { flowPartAt } from "../../core/docs/docfields.ts";
 import { timingKey } from "../features/timing.ts";
 import { commitPending } from "../features/pending.ts";
+import { leaveTask } from "../features/leave.ts";
 
 /** Webview de VS Code (et non banc d'essai) : les raccourcis Annuler / Rétablir passent par l'hôte. */
 const IN_VSCODE = location.protocol === "vscode-webview:";
@@ -359,7 +360,7 @@ export function install(): void {
     else if (e.key === "Tab" && sel.cell) sel.moveCell(0, e.shiftKey ? -1 : 1, false);
     else if (e.key === "Tab") cycle(e.shiftKey ? -1 : 1);
     else if (e.key.startsWith("Arrow") && sel.cell && !mod) sel.moveCell(e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0, e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0, e.shiftKey);
-    else if (e.key.startsWith("Arrow") && hasSel && ed) nudge(e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0, e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0, e);
+    else if (e.key.startsWith("Arrow") && hasSel && ed && !mod) nudge(e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0, e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0, e);
     else if (e.key === "PageDown") goRelative(1);
     else if (e.key === "PageUp") goRelative(-1);
     else if (mod && e.key === "Home") { const p = sync.doc?.pages[0]; if (p) workspace.scrollToPage(p.id); }
@@ -381,6 +382,7 @@ export function install(): void {
     else handled = false;
     if (handled) e.preventDefault();
   });
+  addEventListener("fabric:leave", e => { leaveTask(); e.preventDefault(); }); // Ctrl+↑ (sdk/arrows.ts)
   // VS Code enregistre lui-même : ce qui est en cours de saisie part avant. (Fabric : desktop/boot.ts.)
   addEventListener("keydown", e => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "l" || !(e.target instanceof HTMLTextAreaElement)) return;

@@ -44,6 +44,7 @@ fabric/
 Dans le lanceur comme dans les outils, **Ctrl+flèches** passe d'une zone à l'autre (barre, panneaux, plan de travail) et les
 **flèches** vont d'une commande à sa voisine. Entrée active, Échap revient au travail. Ce que les flèches font déjà passe avant :
 listes, objets choisis, cases des tableaux. Au bout d'une liste ou au bord du tableau MIPS, elles continuent vers les boutons ; tout en haut, « fabric » ramène au lanceur.
+Dans SPEC, **Ctrl+↑** depuis la page termine d'abord ce qui est en cours (saisie, sélection), puis pose le curseur dans la barre.
 
 ## Tâches
 

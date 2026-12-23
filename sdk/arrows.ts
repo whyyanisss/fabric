@@ -2,6 +2,7 @@
  * Se déplacer aux flèches dans toutes les pages de Fabric. Chargé en tête de page par scripts/build.mjs.
  *   Flèches         d'une commande à sa voisine, telles qu'on les voit ; Entrée active, Échap revient au travail.
  *   Ctrl+flèches    d'une zone à l'autre (barre, panneaux, plan de travail), d'où qu'on soit.
+ *   Ctrl+↑          depuis le plan de travail d'un outil qui écoute LEAVE : quitte ce qu'on y faisait et montre le curseur.
  * Ce qu'un outil fait déjà des flèches passe avant : listes, objets choisis, cases, menus. On n'intercepte une touche
  * que si une commande a été atteinte au clavier ; sinon on attend que personne d'autre ne l'ait prise.
  */
@@ -15,7 +16,10 @@ const CONTROL = "button,a[href],input,select,textarea,summary,[tabindex]:not([ta
 const ROW = "#menu [aria-selected=true],.rows [aria-selected=true]";
 const ZONES = "#top,#head,#theme,#prompt,#panel,#menu,#list,#results,#ws,#detail,#props,#status,#keys";
 /** Ouvert par-dessus la page : on n'en sort qu'en le fermant. */
-const OVER = ".fx-modal,dialog[open],.ae,.sheet-back>.box,body>.menu,.popover,.ctxmenu:not([role=menu],[role=listbox],[hidden]),#box>#panel:not([hidden])";
+const OVER = ".fx-modal,dialog[open],.ae,.sheet-back>.box,body>.menu,.popover,.ctxmenu:not([role=menu],[role=listbox],[hidden]),#box>#panel:not([hidden]),[data-leave]";
+
+/** L'outil termine ce qui est en cours (saisie, sélection) et l'annonce par `preventDefault` ; le curseur va sur `[data-home]`. */
+export const LEAVE = "fabric:leave";
 
 interface Spot { el: HTMLElement; box: Box; zone: Element | null; row: boolean }
 
@@ -140,6 +144,14 @@ function jump(dir: Dir): boolean {
   return true;
 }
 
+/** Quitte ce qu'on faisait sur le plan de travail et montre le curseur ; faux si l'outil n'écoute pas. */
+function leave(): boolean {
+  if (dispatchEvent(new Event(LEAVE, { cancelable: true }))) return false;
+  const all = spots(document, null), to = all.find(s => s.el.matches("[data-home]")) ?? all.find(s => s.zone?.id === "top");
+  if (to) reach(to);
+  return true;
+}
+
 /** L'élément se sert lui-même de cette flèche. */
 function owns(el: HTMLElement, dir: Dir): boolean {
   if (el.matches("#cmd,#q") || el.closest(".tbody")) return true;
@@ -211,7 +223,9 @@ addEventListener("keydown", e => {
   if (e.isComposing) return;
   const el = active(), dir = DIRS[e.key], walking = !!walked && walked === el;
   if (!dir) { if (walking) other(e, el!); return; }
-  if (e.altKey || e.shiftKey || e.metaKey || el?.isContentEditable || document.querySelector("#present")) return;
+  if (e.altKey || e.shiftKey || e.metaKey || document.querySelector("#present")) return;
+  if (e.ctrlKey && dir === "up" && (el?.closest("[data-leave]") || (!over() && (idle(el) || el!.closest("#ws")))) && leave()) { take(e); return; }
+  if (el?.isContentEditable) return;
   const scope = over();
   if (el?.closest("[role=menu]:not(body>.menu),[role=listbox]:not(#menu)") && !el.closest("[data-arrows]")) return;
   if (scope && !scope.contains(el)) {
@@ -222,9 +236,13 @@ addEventListener("keydown", e => {
   }
   if (e.ctrlKey) {
     if (scope || (el && isText(el) && !upright(dir) && !atEdge(el, dir))) return;
+    // Touche tenue : une seule zone à la fois.
+    if (e.repeat) { take(e); return; }
     if (jump(dir)) take(e);
     return;
   }
+  // La commande a disparu (panneau redessiné) : on repart de sa place, sans que l'outil prenne la flèche pour l'objet choisi.
+  if (last && idle(el)) { step(dir, last.box, null, document.querySelector(last.zone)); take(e); return; }
   if (walking && !owns(el!, dir)) {
     const moved = step(dir, el!.getBoundingClientRect(), el, zoneOf(el!));
     // Rien de ce côté : la page peut défiler, mais une liste ou un nombre ne change pas de valeur.

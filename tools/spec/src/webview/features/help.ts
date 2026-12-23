@@ -1,4 +1,6 @@
-import { flash } from "../app/context.ts";
+import { flash, sel, sync, ws } from "../app/context.ts";
+import { escapeHtml } from "./dock.ts";
+import { searchTopics, TOPICS, type Topic } from "./shortcuts.ts";
 
 /**
  * Aide intégrée (V1) :
@@ -24,38 +26,65 @@ export function syncAutoButton(el: HTMLElement | null = document.getElementById(
 
 /* ---------- Aide-mémoire ---------- */
 
-const SHEET: [string, [string, string][]][] = [
-  ["Créer", [["V", "Sélection"], ["T", "Texte"], ["R O L D N", "Rectangle, ellipse, trait, flèche, note"], ["A", "Ajouter n'importe quel objet sous la souris (recherche)"], ["R sur un composant", "Le tourner de 90°"], ["X sur un composant", "Inverser ses bornes"], ["B", "Blocs"], ["C", "Connexion (fil)"], ["S", "État (Maj : final)"], ["G", "Tableau"], ["K", "Code"], ["M", "Formule"], ["W", "Chronogramme"], ["F", "Champs de bits"]]],
-  ["Sélection", [["Clic, Maj+clic", "Choisir, ajouter"], ["Glisser sur la page", "Sélection par zone"], ["Ctrl+A", "Tout sélectionner"], ["Ctrl+Maj+A", "Tous ceux du même genre"], ["Tab", "Objet suivant"], ["Flèches (Maj)", "Déplacer de 1 mm (10 mm)"], ["Alt+glisser", "Copier en déplaçant"], ["Ctrl+Entrée (Maj)", "Ouvrir (refermer) de l'espace sous la souris"]]],
-  ["Éditer sur le dessin", [["Double-clic ou Entrée", "Éditer le texte principal (texte, étiquette, cellule, code, nom de bloc, case)"], ["Double-clic sur un port", "Le renommer (Tab : port suivant)"], ["« + » sur un côté de bloc", "Ajouter un port"], ["Alt+glisser un port", "Le déplacer, ou le changer de côté"], ["Glisser depuis un port", "Tirer un fil"], ["Tab après « -> »", "Dans un texte : en faire une flèche →"], ["Ctrl+L", "Dans un texte : choisir la ligne, puis la suivante"], ["Ctrl+Entrée", "Sortir d'un théorème, d'une définition, d'une remarque"]]],
-  ["Formule", [["Double-clic ou Entrée", "Écrire dans la formule, sur la page"], ["/ ^ _", "Fraction, exposant, indice"], ["sqrt pi sin sum int <= ->", "Deviennent √ π sin ∑ ∫ ≤ →"], ["Tab, flèches", "Changer de case"], ["Entrée", "Terminer (dans un tableau : ligne suivante)"], ["Maj+Entrée", "Calcul sur plusieurs lignes, aligné"], ["\\", "N'importe quelle commande TeX"]]],
-  ["Barre de bits", [["Clic sur une case", "La choisir"], ["Alt+clic", "Couper à cet endroit"], ["Double-clic sur une frontière", "Fusionner"], ["Tab pendant la saisie", "Nommer la case suivante"], ["Suppr", "Réserver"]]],
-  ["Tableau", [["Glisser dans le tableau", "Choisir des cases"], ["Taper sur une case choisie", "Remplacer son contenu"], ["Entrée, puis flèches", "Quitter la case, se déplacer"], ["Maj+Entrée", "Aller à la ligne dans la case"], ["Double-clic sur un bord de colonne", "Largeur à la mesure du contenu"], ["Ctrl+C / V", "Échanger les cases avec un tableur"], ["Clic droit ▸ Tableau", "Titre, note, colonnes groupées, fusion, tri"]]],
-  ["Document", [["Ctrl+F / Ctrl+H", "Rechercher, remplacer partout"], ["F3 (Maj)", "Résultat suivant (précédent)"], ["F5", "Présenter en plein écran"], ["Ctrl+K", "Commandes et autres documents"], ["Ctrl+flèches, puis flèches", "Aller dans les barres et panneaux, s'y déplacer (Échap : revenir à la page)"]]],
-  ["Style et presse-papiers", [["Ctrl+C / X / V", "Copier, couper, coller sous la souris"], ["Ctrl+D", "Dupliquer"], ["Ctrl+Alt+C / V", "Copier / coller le style"], ["Ctrl+G, Ctrl+Maj+G", "Grouper, dégrouper"], ["Ctrl+L", "Verrouiller l'objet choisi"]]],
-  ["Vue et historique", [["Ctrl+Z / Ctrl+Y", "Annuler / rétablir"], ["Ctrl+molette", "Zoom"], ["Ctrl+0, Ctrl+1", "Taille réelle, ajuster"], ["Espace+glisser", "Déplacer la vue"], ["Échap", "Quitter, désélectionner"], ["?", "Cet aide-mémoire"]]]
-];
-
 let open: HTMLElement | null = null;
 
+/** Comme le lanceur : la recherche en haut, les thèmes à gauche (↑ ↓), les raccourcis à droite. */
 export function toggleHelp(): void {
   if (open) { closeHelp(); return; }
+  const type = sel.ids.length ? sync.doc?.objects[sel.ids[0]!]?.type : undefined;
+  let at = Math.max(0, TOPICS.findIndex(t => type && t.types?.includes(type)));
   const el = document.createElement("div");
   el.className = "helpsheet";
+  el.dataset.leave = "";
   el.setAttribute("role", "dialog");
   el.setAttribute("aria-label", "Aide-mémoire");
-  el.innerHTML = `<header><b>Aide-mémoire</b><span>Clic droit sur un objet : toutes ses actions</span><button class="icon" aria-label="Fermer">✕</button></header>
-    <div class="hs-cols">${SHEET.map(([t, rows]) => `<section><h6>${t}</h6><dl>${rows.map(([k, v]) => `<dt><kbd>${k}</kbd></dt><dd>${v}</dd>`).join("")}</dl></section>`).join("")}</div>`;
-  el.querySelector("button")!.addEventListener("click", closeHelp);
+  el.innerHTML = `<input type="text" placeholder="Chercher un raccourci" aria-label="Chercher un raccourci" spellcheck="false" autocomplete="off">
+    <ul role="listbox" aria-label="Thèmes">${TOPICS.map((t, i) => `<li role="option" data-i="${i}">${escapeHtml(t.name)}</li>`).join("")}</ul><div class="hs-rows" aria-live="polite"></div>`;
+  const input = el.querySelector("input")!, items = [...el.querySelectorAll("li")], rows = el.querySelector<HTMLElement>(".hs-rows")!;
+  const list = (t: Topic) => `<dl>${t.rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join("")}</dl>`;
+  const draw = () => {
+    const q = input.value.trim(), found = q ? searchTopics(q) : [];
+    el.classList.toggle("found", !!q);
+    items.forEach((li, i) => li.setAttribute("aria-selected", String(!q && i === at)));
+    if (!q) items[at]!.scrollIntoView({ block: "nearest" });
+    rows.innerHTML = !q ? list(TOPICS[at]!) : found.length ? found.map(t => `<h6>${escapeHtml(t.name)}</h6>${list(t)}`).join("") : "<p>Aucun raccourci</p>";
+    rows.scrollTop = 0;
+  };
+  input.addEventListener("input", draw);
+  el.addEventListener("pointerdown", e => {
+    const li = (e.target as Element).closest("li");
+    if (e.target !== input) e.preventDefault(); // la recherche garde le clavier
+    if (li) { at = Number(li.dataset.i); input.value = ""; draw(); }
+  });
+  el.addEventListener("keydown", e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (step && input.value.trim()) rows.scrollBy({ top: step * 60 });
+    else if (step) { at = (at + step + TOPICS.length) % TOPICS.length; draw(); }
+    else if (e.key === "Escape" || (e.key === "?" && !input.value)) closeHelp();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
   document.body.append(el);
   open = el;
-  (el.querySelector("button") as HTMLElement).focus();
+  draw();
+  input.focus({ preventScroll: true });
+  addEventListener("pointerdown", outside, true);
+}
+
+function outside(e: PointerEvent): void {
+  const t = e.target as Element;
+  if (!open?.contains(t) && !t.closest("[data-a=help]")) closeHelp();
 }
 
 export function closeHelp(): boolean {
   if (!open) return false;
+  removeEventListener("pointerdown", outside, true);
+  const inside = open.contains(document.activeElement);
   open.remove();
   open = null;
+  if (inside) ws.focus({ preventScroll: true });
   return true;
 }
 

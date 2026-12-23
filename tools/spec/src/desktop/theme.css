@@ -50,7 +50,7 @@ body.floatprops #props,body.floatprops #props[style*="left"]{top:calc(var(--pad)
 #props .ph-title+section{padding-top:4px}
 #props h5{font:500 13.5px/1.35 var(--title);letter-spacing:-.01em;text-transform:none}
 #props .tag{text-transform:none;letter-spacing:0}
-.popover h4,.popover h6,.helpsheet h6{font:500 14px/1.35 var(--title)!important;letter-spacing:-.01em!important;text-transform:none!important;color:var(--fg)!important}
+.popover h4,.popover h6{font:500 14px/1.35 var(--title)!important;letter-spacing:-.01em!important;text-transform:none!important;color:var(--fg)!important}
 /* Page blanche : de quoi commencer, en lignes du lanceur. */
 #props .pp-quick{grid-template-columns:1fr;gap:0;margin:0 -10px}
 #props .pp-quick button{gap:1ch;padding:3px 10px;border:0;border-radius:9px;background:none}
