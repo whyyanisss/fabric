@@ -2,7 +2,7 @@
 
 import { type DocumentSession } from "../../../../sdk/index.ts";
 import { writeFile, type JobFile } from "../core/file.ts";
-import { STATUS_LABEL, STEP_LABEL, today, toFollowUp, type Offer, type Status } from "../core/offers.ts";
+import { today, type Offer, type Status } from "../core/offers.ts";
 import { Index, type Sort } from "../core/search.ts";
 import { matchOffer, mySkills, type Level, type Match, type Track } from "../core/sesi.ts";
 
@@ -19,6 +19,74 @@ export function button(label: string, run: () => void, attrs: Record<string, str
   const b = el("button", attrs, label);
   b.onclick = run;
   return b;
+}
+
+/** Jauge du lanceur : ■ pleins, puis ■ éteints. */
+export function meter(part: number, size = 5): HTMLElement {
+  const n = part > 0 ? Math.max(1, Math.min(size, Math.round(part * size))) : 0;
+  return el("span", { class: "meter" }, "■".repeat(n), el("i", {}, "■".repeat(size - n)));
+}
+
+/** « 1 offre », « 3 offres ». */
+export const count = (n: number, word: string): string => `${n} ${word}${n > 1 ? "s" : ""}`;
+
+/** Choix exclusif, en une rangée de boutons. */
+export function seg(all: [value: string, label: string][], value: string, set: (v: string) => void, label: string): HTMLElement {
+  const box = el("span", { class: "seg", role: "group", "aria-label": label });
+  box.append(...all.map(([v, name]) => {
+    const b = button(name, () => { for (const x of box.children) x.setAttribute("aria-pressed", String(x === b)); set(v); }, { "data-value": v, "aria-pressed": String(v === value) });
+    return b;
+  }));
+  return box;
+}
+
+/** Menu sous un bouton. Échap, un clic ailleurs ou un choix le ferment ; un second clic sur le bouton aussi. */
+export type MenuItem = { label: string; key?: string; run: () => void; danger?: boolean } | null;
+let closeMenu: (() => void) | null = null;
+export function menu(anchor: HTMLElement, items: MenuItem[]): void {
+  const again = anchor.getAttribute("aria-expanded") === "true";
+  closeMenu?.();
+  if (again) return;
+  const box = el("div", { class: "ctxmenu", role: "menu" }, ...items.map(i => {
+    if (!i) return el("hr");
+    const b = button(i.label, () => { closeMenu?.(); i.run(); }, { role: "menuitem", ...i.danger ? { class: "danger" } : {} });
+    if (i.key) b.append(el("kbd", {}, i.key));
+    return b;
+  }));
+  const outside = (e: Event) => { if (!box.contains(e.target as Node) && !anchor.contains(e.target as Node)) closeMenu?.(); };
+  const keys = (e: KeyboardEvent) => {
+    const all = [...box.querySelectorAll("button")], at = all.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === "Escape") { closeMenu?.(); anchor.focus(); }
+    else if (e.key === "ArrowDown") all[(at + 1) % all.length]!.focus();
+    else if (e.key === "ArrowUp") all[(at - 1 + all.length) % all.length]!.focus();
+    else if (e.key === "Tab") { closeMenu?.(); return; }
+    else if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); return; }
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  closeMenu = () => {
+    closeMenu = null;
+    box.remove();
+    anchor.setAttribute("aria-expanded", "false");
+    removeEventListener("pointerdown", outside, true);
+    removeEventListener("keydown", keys, true);
+  };
+  anchor.setAttribute("aria-expanded", "true");
+  document.body.append(box);
+  const at = anchor.getBoundingClientRect();
+  box.style.top = `${Math.min(at.bottom + 4, innerHeight - box.offsetHeight - 8)}px`;
+  box.style.left = `${Math.max(8, Math.min(at.left, innerWidth - box.offsetWidth - 8))}px`;
+  addEventListener("pointerdown", outside, true);
+  addEventListener("keydown", keys, true);
+  box.querySelector("button")?.focus();
+}
+
+/** Bouton encore enfoncé : refaire la fiche maintenant lui ferait perdre son clic. On attend qu'il soit relâché. */
+let pressed = false;
+addEventListener("pointerdown", () => { pressed = true; }, true);
+for (const e of ["pointerup", "pointercancel"]) addEventListener(e, () => { pressed = false; }, true);
+export function afterPointer(run: () => void): void {
+  setTimeout(() => { if (pressed) addEventListener("pointerup", () => setTimeout(run), { once: true }); else run(); });
 }
 
 export type View = "offres" | "candidatures" | "entreprises";
@@ -39,12 +107,14 @@ export const st = {
   /** Doublons regroupés sous chaque carte : id de l'offre montrée → les autres (autres villes). */
   twins: new Map<string, Offer[]>(),
   view: "offres" as View,
+  /** Ligne choisie dans la vue Entreprises. */
+  company: "",
+  /** Offre dont le formulaire de correction est ouvert. */
+  editing: null as string | null,
   /** Profil des entreprises montrées ; "" : tous. */
   track: "" as Track | "",
   sort: "adequation" as Sort,
   refreshing: false,
-  /** Filtre de la vue Candidatures. */
-  stage: "" as Status | "relance" | "",
   chosen: new Map<string, Set<string>>(),
   /** Filtres dépliés : les plus utiles au départ, plus tout filtre déjà choisi. */
   opened: new Set(["contract"])
@@ -111,12 +181,9 @@ export function setStatus(o: Offer, status: Status): void {
 
 /* ---------- Candidatures : étapes ---------- */
 
-/** Étapes d'une candidature, dans l'ordre. « Intéressé » : pas encore envoyée. */
-export const STAGES: [Status, string][] = [["interesse", "À postuler"], ["postule", "Postulées"], ["entretien", "Entretien"], ["accepte", "Acceptées"], ["refuse", "Refusées"]];
-export const STAGE_NAME: Partial<Record<Status, string>> = { interesse: "À postuler", postule: "Envoyée", entretien: "Entretien", accepte: "Acceptée", refuse: "Refusée" };
-export const isApplication = (o: Offer) => STAGES.some(([s]) => s === o.status);
-export const badge = (o: Offer): HTMLElement => el("span", { class: `badge st-${o.status}` },
-  o.status === "entretien" && o.step ? STEP_LABEL[o.step] : STAGE_NAME[o.status] ?? STATUS_LABEL[o.status]);
+/** Étapes d'une candidature, dans l'ordre d'affichage : ce qui demande une action d'abord. */
+export const STAGES: Status[] = ["entretien", "interesse", "postule", "accepte", "refuse"];
+export const isApplication = (o: Offer) => STAGES.includes(o.status);
 
 /** Dernier CV envoyé pour une offre du même axe (circuits, embarqué…), ou aucun. */
 export function lastCvFor(o: Offer): string | undefined {
@@ -127,7 +194,6 @@ export function lastCvFor(o: Offer): string | undefined {
 
 /** Nom affiché d'un CV : son étiquette, sinon le nom du fichier. */
 export const cvName = (file: string, base: (f: string) => string): string => st.data.cvLabels[file] || base(file);
-export const dueForFollowUp = (o: Offer) => toFollowUp(o);
 
 /* ---------- Fenêtres de l'outil ---------- */
 
@@ -135,14 +201,14 @@ export const dueForFollowUp = (o: Offer) => toFollowUp(o);
  * Fenêtre modale : Échap ou un clic à côté la ferment, Tab reste dedans, le focus revient où il était.
  * Rend la fonction de fermeture.
  */
-export function sheet(box: HTMLElement, opts: { label: string; onEnter?: (e: KeyboardEvent) => void; focus?: HTMLElement } = { label: "" }): () => void {
+export function sheet(box: HTMLElement, opts: { label: string; onEnter?: (e: KeyboardEvent) => void; focus?: HTMLElement; onClose?: () => void } = { label: "" }): () => void {
   const back = el("div", { class: "sheet-back" });
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-modal", "true");
   if (opts.label) box.setAttribute("aria-label", opts.label);
   back.append(box);
   const before = document.activeElement as HTMLElement | null;
-  const close = () => { back.remove(); before?.focus?.(); };
+  const close = () => { if (!back.isConnected) return; back.remove(); before?.focus?.(); opts.onClose?.(); };
   back.onmousedown = e => { if (e.target === back) close(); };
   back.onkeydown = e => {
     if (e.key === "Escape") { e.preventDefault(); close(); }

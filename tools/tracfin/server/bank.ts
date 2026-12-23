@@ -22,7 +22,7 @@ const API = "https://api.enablebanking.com";
 
 /** Ce qu'il y a à faire, plutôt que la réponse brute (codes : enablebanking.com/docs/api/reference, « ErrorCode »). */
 function explain(status: number, text: string): string {
-  if (/(EXPIRED|CLOSED|REVOKED)_SESSION|SESSION_DOES_NOT_EXIST/.test(text)) return "L'accès à ta banque est terminé : refais l'étape « Ta banque » de l'onglet Banque.";
+  if (/(EXPIRED|CLOSED|REVOKED)_SESSION|SESSION_DOES_NOT_EXIST/.test(text)) return "L'accès à ta banque est terminé : renouvelle-le dans l'onglet Banque.";
   if (text.includes("EXPIRED_AUTHORIZATION_CODE")) return "Cette adresse de retour a expiré : recommence la connexion.";
   if (status === 429 || text.includes("RATE_LIMIT")) return "Ta banque limite le nombre de lectures par jour : réessaie demain.";
   if (text.includes("PSU_ACTION_REQUIRED")) return "Ta banque attend une action de ta part : ouvre son application ou son site, puis réessaie.";

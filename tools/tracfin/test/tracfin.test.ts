@@ -8,7 +8,7 @@ import { PDFDocument, StandardFonts } from "pdf-lib";
 import { parseKelio, pdfText, textOps } from "../src/core/kelio.ts";
 import { DEFAULT_CONTRACT, pay } from "../src/core/salary.ts";
 import { parsePayslip } from "../src/core/payslip.ts";
-import { categorize, due, months, plan, recurring, type Tx } from "../src/core/budget.ts";
+import { categorize, cumulative, due, months, plan, recurring, usualMonths, type Tx } from "../src/core/budget.ts";
 import { addSheet, addTransactions, parseFile } from "../src/core/file.ts";
 import { bankCommands } from "../server/bank.ts";
 
@@ -236,4 +236,16 @@ test("prélèvement retardé par un week-end, deux abonnements au même endroit,
   assert.deepEqual(coming("2026-12-20", free), [[30, "2026-12-25"]]);
   const saving = list("VIR LIVRET A", -100, "2026-09-28", "2026-10-28", "2026-11-28");
   assert.deepEqual([coming("2026-12-20", saving), coming("2026-12-20", saving, true)], [[], [[100, "2026-12-28"]]]);
+});
+
+test("dépenses cumulées et mois habituels", () => {
+  const tx = (id: string, date: string, amount: number, label: string): Tx => ({ id, account: "a", date, amount, label });
+  const txs = [tx("1", "2026-11-02", -10, "CARTE LIDL"), tx("2", "2026-11-04", -5, "CARTE SNCF"), tx("3", "2026-11-04", 900, "VIR SALAIRE"),
+    tx("4", "2026-11-05", -100, "VIR LIVRET A"), tx("5", "2026-11-06", 4, "CARTE LIDL"), tx("6", "2026-10-06", -1, "CARTE LIDL"), tx("7", "2026-09-06", -1, "CARTE LIDL"), tx("8", "2026-08-06", -1, "CARTE LIDL")];
+  const cats = categorize(txs, {}, ""), sum = cumulative(txs, cats, "2026-11"), history = months(txs, cats);
+  assert.equal(sum.length, 30);
+  assert.deepEqual(sum.slice(0, 7), [0, 10, 10, 15, 15, 11, 11], "salaire et épargne à part, remboursement déduit");
+  assert.equal(sum.at(-1), history[0]!.expense, "même total que le mois");
+  assert.deepEqual(usualMonths(history, "2026-11").map(m => m.month), ["2026-10", "2026-09"], "le plus ancien, tronqué, ne compte pas");
+  assert.deepEqual(usualMonths(history, "2026-10"), [], "un seul mois n'est pas une habitude");
 });

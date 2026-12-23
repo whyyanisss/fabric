@@ -1,35 +1,61 @@
-/* Tracfin : des onglets à gauche, une colonne de contenu. Le reste vient du thème commun. */
-:root{--logo-a:var(--c-io);--logo-b:var(--c-mem)}
-#app{grid-template-columns:176px minmax(0,1fr)}
-#nav{grid-column:1;grid-row:2;display:flex;flex-direction:column;gap:2px;padding:10px 8px;border-right:1px solid var(--line);background:var(--chrome)}
-#nav button{border:0;background:none;text-align:left;padding:7px 10px;color:var(--mut)}
-#nav button[aria-pressed=true]{background:var(--hover);color:var(--fg)}
-#main{grid-column:2;grid-row:2;overflow-y:auto;min-height:0}
-/* Les carpes passent autour des chiffres, pas dessous. */
-#main>div{max-width:920px;min-height:100%;margin:0 auto;padding:22px 30px 40px;background:color-mix(in srgb,var(--bg) 90%,transparent)}
-h2{font:600 17px var(--sans);margin:0 0 12px}
-h3{font:600 10px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:26px 0 8px}
-.hint{color:var(--mut)}
-.warn{color:var(--c-mem)}
-.figures{display:flex;flex-wrap:wrap;gap:12px 40px}
-.figure small{display:block;color:var(--mut);font-size:11px}
-.figure b{font:600 24px var(--sans);font-variant-numeric:tabular-nums}
-.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
-.row input[type=search]{flex:0 1 320px}
-.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 14px}
-.field{display:flex;flex-direction:column;justify-content:flex-end;gap:3px}
-.field span{color:var(--mut);font-size:11px}
-.field input,.field select{width:100%;font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line2);border-radius:8px;padding:5px 8px}
-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-th{text-align:left;color:var(--mut);font-weight:400;font-size:11px}
-td,th{padding:4px 8px 4px 0;border-bottom:1px solid var(--line)}
-td.n,th.n{text-align:right;white-space:nowrap}
-td.lbl{overflow-wrap:anywhere}
-.in{color:var(--ok)}
-#main a{color:var(--c-io)}
-.bar{display:block;height:6px;border-radius:3px;background:var(--c-mem);min-width:2px}
-.link{border:0;background:none;padding:0;text-align:left}
-.link:hover{background:none;text-decoration:underline}
-tr.total td{font-weight:600;border-bottom:0}
-td.bars{width:45%}
-progress{width:100%;height:10px;accent-color:var(--c-io)}
+/* Tracfin, dans la coque « console ». Vert : argent reçu ; ambre : au-dessus de l'habitude, ou à faire. */
+.rows .row{grid-template-columns:1ch minmax(0,1fr) 13ch 11ch 12ch}
+.rows .note,.rows .n{text-align:right}
+.rows .n{color:var(--fg)}
+.high .meter,.high .note,.todo:not([aria-selected=true]) .name{color:var(--c-mem)}
+.past .name,.past .n,.partial .n,.soon .n{color:var(--mut)}
+.partial .note{color:var(--c-mem)}
+#side{display:flex;align-items:center;gap:2px}
+#side button{padding:2px 8px}
+.month{min-width:15ch;text-align:center;color:var(--fg)}
+
+#detail{border-left:1px solid var(--line);padding:14px 20px 20px}
+#detail:empty{border-color:transparent}
+#detail p{margin:6px 0}
+h3{display:flex;justify-content:space-between;font:600 13px/22px var(--mono);color:var(--fg);margin-bottom:6px}
+
+/* Carreaux : le pas de la grille du fond et des carpes */
+.chart{margin:0 0 18px}
+#detail .caption{margin:0 0 6px;color:var(--fg)}
+.cells{display:flex;width:max-content;max-width:100%}
+.col{display:grid;grid-template-columns:repeat(var(--wide),13px);padding:0;border:0;border-radius:0;background:none;text-align:left}
+.col+.col:is(button){margin-left:7px}
+.col i,.hundred i{width:11.5px;height:11.5px;margin:0 1.5px 1.5px 0;background:var(--hover)}
+.col i.f,.hundred i.f{background:var(--mut)}
+.col:hover i.f,.col.on i.f{background:var(--fg)}
+.green .col i.f{background:var(--ok);opacity:.6}
+.green .col:hover i.f,.green .col.on i.f{opacity:1}
+.col i.o,.col:hover i.o{background:var(--c-mem)}
+.col i.m{box-shadow:inset 0 3px 0 var(--sel)}
+.col small{grid-column:1/-1;width:0;height:16px;line-height:16px;white-space:nowrap}
+.col.on small{color:var(--sel);font-weight:600}
+.hundred{display:grid;grid-template-columns:repeat(25,13px);margin:18px 0}
+
+.ops{width:100%;border-collapse:collapse;table-layout:fixed}
+.ops td,.ops th{padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;text-align:left}
+.ops th{padding:10px 0 2px;font-size:11px;color:var(--dim)}
+.ops tr:first-child th{padding-top:0}
+.ops col.day{width:9ch}.ops col.kind{width:19ch}.ops col.sum{width:13ch}
+.ops .who,.ops .n{color:var(--fg)}
+.ops td.n{text-align:right}
+.ops select{width:100%;height:22px;padding:0;border:0;border-radius:4px;background:none;color:var(--mut);appearance:none;cursor:pointer}
+.ops select:hover{color:var(--sel)}
+.ops option{background:var(--surface);color:var(--fg)}
+
+.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:1.5px;margin-bottom:14px}
+.calendar>small{text-align:center}
+.calendar div{display:flex;justify-content:space-between;height:32px;padding:4px 8px;background:var(--hover)}
+.calendar .on{background:var(--mut)}
+.calendar .on small,.calendar .on b{color:var(--bg)}
+.calendar .missing{background:repeating-linear-gradient(135deg,var(--line2) 0 1px,transparent 1px 6px)}
+.sums li{display:flex;justify-content:space-between}
+.sums .sub{color:var(--fg);font-weight:600}
+.sums .sub+li:not(.sub),.sums .sub:not(:first-child){border-top:1px solid var(--line)}
+
+.form{max-width:420px}
+.field{display:grid;grid-template-columns:1fr 18ch 7ch;gap:1ch;align-items:center;padding:2px 0}
+.field input{text-align:right}
+.field i{font-style:normal}
+.line{display:flex;gap:8px}
+.line>:first-child{flex:1}
+a{color:var(--sel)}

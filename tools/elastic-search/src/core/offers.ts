@@ -173,6 +173,15 @@ export const isSenior = perObject<Offer, boolean>(["title"], o =>
 export const similarKey = perObject<Pick<Offer, "title" | "company">, string>(["title", "company"], o =>
   `${fold(o.title).replace(/\(?\b[hf]\s*[/.-]\s*[hf]\b\)?|\bx\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim()}|${fold(o.company).replace(/[^a-z0-9]+/g, " ").trim()}`);
 
+/** Intitulé sans ce que la fiche dit déjà ou qui ne dit rien : « [STAGE] », « STAGE – » en tête, « H/F ». */
+export function shortTitle(title: string): string {
+  const short = title
+    .replace(/\s*[([]?\b[HFM]\s*\/\s*[HFM](?:\s*\/\s*[XDN])?\b[)\]]?/gi, "")
+    .replace(/^\s*(?:[[(]\s*(?:stage|cdi|alternance|vie|internship)\s*[\])]\s*[-–—:]?|(?:stage|cdi|alternance|vie|internship)\s*(?:[–—:]|\s-\s))\s*/i, "")
+    .replace(/^[\s–—:-]+|[\s–—:-]+$/g, "").replace(/\s{2,}/g, " ");
+  return short || title.trim();
+}
+
 /** Fraîcheur d'une annonce d'après sa date de publication. */
 export const FRESHNESS = ["Moins de 7 jours", "Moins de 30 jours", "Moins de 90 jours", "Plus de 90 jours", "Date inconnue"] as const;
 export function freshnessOf(date: string, on = today()): (typeof FRESHNESS)[number] {

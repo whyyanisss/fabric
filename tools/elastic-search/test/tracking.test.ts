@@ -37,3 +37,14 @@ test("date de publication lisible", () => {
   assert.equal(published("2026-12-16", "2026-12-19"), "il y a 3 j");
   assert.equal(published("", "2026-12-19"), "");
 });
+
+test("intitulé court : contrat en tête et H/F retirés, le reste intact", async () => {
+  const { shortTitle } = await import("../src/core/offers.ts");
+  for (const [long, short] of [
+    ["[STAGE] Elsignal, plateforme FPGA/SoC", "Elsignal, plateforme FPGA/SoC"],
+    ["STAGE – Développement d’une fonction sur FPGA – F/H", "Développement d’une fonction sur FPGA"],
+    ["Stage - Développement logiciel embarqué (NPU)", "Développement logiciel embarqué (NPU)"],
+    ["Ingénieur FPGA (H/F)", "Ingénieur FPGA"], ["Hardware Engineer (m/f/d)", "Hardware Engineer"], ["Ingénieur H/F Radar", "Ingénieur Radar"],
+    ["Stage Ingénieur Prototypage FPGA", "Stage Ingénieur Prototypage FPGA"], ["Stage-dating électronique", "Stage-dating électronique"], ["Stage", "Stage"], ["H/F", "H/F"]
+  ]) assert.equal(shortTitle(long!), short);
+});
