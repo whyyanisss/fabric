@@ -183,7 +183,7 @@ async function autoLayout(store: Store, view: LayoutView): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const doc = await openDocument({ tool: "cmos-cells", toolName: "Cellules CMOS", suffix: SUFFIX, label: "Cellule CMOS", create });
+  const doc = await openDocument({ tool: "cmos-cells", suffix: SUFFIX, label: "Cellule CMOS", create });
   if (!doc) return;
   let cell;
   try { cell = parseCell(doc.text); }

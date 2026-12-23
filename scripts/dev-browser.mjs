@@ -103,6 +103,23 @@ function dialog({ save, options = {} }) {
 
 /* ---------- Commandes natives (équivalent de src-tauri) ---------- */
 
+/** Hôtes d'offres d'emploi joignables par `http_fetch` : la même liste que la coque Tauri (src-tauri/src/http.rs). */
+const JOB_HOSTS = JSON.parse(readFileSync(new URL("../src-tauri/job-hosts.json", import.meta.url), "utf8"));
+
+/** Requête d'Elastic Search vers un site carrières sans CORS. HTTPS, hôtes permis seulement, sans redirection. */
+async function jobFetch({ url, method, body }) {
+  const u = new URL(url);
+  if (u.protocol !== "https:" || u.username || u.password || u.port || !JOB_HOSTS.some(h => u.hostname === h || u.hostname.endsWith(`.${h}`))) {
+    throw new Error(`hôte non autorisé : ${u.hostname}`);
+  }
+  const post = method === "POST";
+  const r = await fetch(u, {
+    method: post ? "POST" : "GET", body: post ? body ?? "" : undefined, redirect: "manual", signal: AbortSignal.timeout(30_000),
+    headers: { "user-agent": "Mozilla/5.0 (Fabric)", accept: post ? "application/json" : "application/json, text/html;q=0.9, */*;q=0.8", ...(post ? { "content-type": "application/json" } : {}) }
+  });
+  return { status: r.status, body: await r.text() };
+}
+
 const commands = {
   read_text: ({ path }) => readFileSync(path, "utf8"),
   write_text: ({ path, text }) => writeAtomic(path, text),
@@ -124,6 +141,7 @@ const commands = {
   vscode_install: ({ id }) => installExtension(id),
   app_data_dir: () => join(process.env.APPDATA ?? join(homedir(), ".config"), "com.fabric.launcher"),
   data_dir: () => dataDir,
+  http_fetch: jobFetch,
   ...(app ? { dialog } : {})
 };
 

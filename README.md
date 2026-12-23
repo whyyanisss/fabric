@@ -68,7 +68,9 @@ Windows, Smart App Control bloque les exécutables compilés localement.
 
 La même construction (`dist/`) tourne dans un navigateur, sans rien installer : le SDK détecte qu'il n'y a pas de
 coque native et utilise les API du navigateur (`sdk/platform/web/`). Rien n'est envoyé sur le réseau, sauf quand tu
-cliques « Actualiser » dans Elastic Search (lecture des API publiques d'annonces).
+cliques « Actualiser » dans Elastic Search (lecture des API publiques d'annonces). Dans la version web, seuls les
+sites qui autorisent CORS répondent (SmartRecruiters, Lever, Ashby, Recruitee) : les autres (Workday, Eightfold,
+Talentsoft, Phenom…) passent par la commande `http_fetch` de Fabric, absente du navigateur seul.
 
 - **Chrome et Edge** : les documents sont lus et écrits directement sur le disque. Pour les images et les sources
   Verilog rangées à côté d'un document SPEC, le navigateur demande l'accès à son dossier. Les polices de la machine

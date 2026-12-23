@@ -1,9 +1,11 @@
 //! Coque native de Fabric : la plus mince possible. Les outils (SPEC, cellules CMOS, …) sont écrits en TypeScript et
 //! tournent dans la WebView ; le côté Rust ne fournit que ce que le navigateur ne sait pas faire :
-//! fichiers (`files`), polices de la machine (`fonts`), ouverture dans le système et arguments de lancement.
+//! fichiers (`files`), polices de la machine (`fonts`), requêtes vers les sites d'offres d'emploi (`http`),
+//! ouverture dans le système et arguments de lancement.
 
 mod files;
 mod fonts;
+mod http;
 
 use std::path::PathBuf;
 
@@ -62,6 +64,7 @@ pub fn run() {
             files::mtimes,
             fonts::system_font_dirs,
             fonts::scan_fonts,
+            http::http_fetch,
         ])
         .run(tauri::generate_context!())
         .expect("Fabric n'a pas pu démarrer");

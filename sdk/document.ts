@@ -20,8 +20,6 @@ import { win } from "./window.ts";
 export interface DocumentOptions {
   /** Id de l'outil (tool.json). */
   tool: string;
-  /** Nom affiché dans le titre de la fenêtre. */
-  toolName: string;
   /** Suffixe des fichiers, ex. `.cell.json`. */
   suffix: string;
   /** Libellé du type de fichier, ex. « Cellule CMOS ». */
@@ -86,7 +84,7 @@ export class DocumentSession {
   }
 
   private async updateTitle(): Promise<void> {
-    document.title = `${this.dirty ? "● " : ""}${this.name} — ${this.opts.toolName}`;
+    document.title = `${this.dirty ? "● " : ""}${this.name}`;
     await win.setTitle(document.title).catch(() => {});
   }
 
