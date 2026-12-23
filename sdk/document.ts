@@ -40,12 +40,23 @@ export class DocumentSession {
   private saved: string;
   private reloadHandlers = new Set<(text: string) => void>();
   private readonly opts: DocumentOptions;
+  /** Écriture en cours, et nombre d'écritures commencées. */
+  private writing: Promise<boolean> | null = null;
+  private writes = 0;
+  /** La page se ferme : plus le temps d'attendre son tour. */
+  private leaving = false;
+  /** Message « modifié sur le disque » affiché : un seul à la fois. */
+  private conflict: ui.ToastHandle | null = null;
 
   constructor(opts: DocumentOptions, file: string, text: string) {
     this.opts = opts;
     this._file = file;
     this._text = this.saved = text;
     watchFiles(() => [this._file], () => void this.onDiskChange());
+    if (typeof addEventListener === "function") {
+      addEventListener("pagehide", () => { this.leaving = true; });
+      addEventListener("pageshow", () => { this.leaving = false; });
+    }
     void this.updateTitle();
   }
 
@@ -79,13 +90,34 @@ export class DocumentSession {
     await win.setTitle(document.title).catch(() => {});
   }
 
+  /**
+   * Un seul enregistrement à la fois : lancés ensemble, l'ancien texte pourrait être écrit après le nouveau. Ceux qui
+   * attendent n'écrivent que le dernier texte.
+   */
   async save(): Promise<boolean> {
     this.opts.flush?.();
-    if (!this.dirty) return true;
-    const text = this._text;
+    while (this.writing && !this.leaving) await this.writing;
+    return this.dirty ? this.occupy(this._file) : true;
+  }
+
+  private async occupy(target: string): Promise<boolean> {
+    this.writing = this.write(target);
+    try { return await this.writing; }
+    finally { this.writing = null; }
+  }
+
+  private async write(target: string): Promise<boolean> {
+    const text = this._text; // ce qui est tapé pendant l'écriture reste à enregistrer
+    this.writes++;
     try {
-      await fs.writeText(this._file, text);
+      await fs.writeText(target, text);
       this.saved = text;
+      this.endConflict();
+      if (target !== this._file) {
+        this._file = target;
+        addRecent(target, this.opts.tool);
+        history.replaceState(null, "", `?file=${encodeURIComponent(target)}`);
+      }
       await this.updateTitle();
       return true;
     } catch (e) {
@@ -94,18 +126,13 @@ export class DocumentSession {
     }
   }
 
+  /** Prend son tour comme `save` : un enregistrement demandé pendant ce temps ira dans le nouveau fichier. */
   async saveAs(): Promise<boolean> {
     this.opts.flush?.();
     const target = await askPath(this.opts, this._file);
     if (!target) return false;
-    try { await fs.writeText(target, this._text); }
-    catch (e) { ui.saveFailed(e); return false; }
-    this._file = target;
-    this.saved = this._text;
-    addRecent(target, this.opts.tool);
-    history.replaceState(null, "", `?file=${encodeURIComponent(target)}`);
-    await this.updateTitle();
-    return true;
+    while (this.writing) await this.writing;
+    return this.occupy(target);
   }
 
   /** Nouveau document, dans une autre fenêtre du même outil. */
@@ -138,15 +165,33 @@ export class DocumentSession {
     return r === "discard";
   }
 
+  private endConflict(): void {
+    this.conflict?.close();
+    this.conflict = null;
+  }
+
+  /** Prend la version du disque telle qu'elle est maintenant, pas celle qu'il y avait au moment du message. */
+  private async takeDisk(): Promise<void> {
+    this.conflict = null;
+    while (this.writing) await this.writing;
+    try { this.reload(await fs.readText(this._file)); }
+    catch (e) { ui.toast(`Lecture impossible : ${(e as Error).message ?? e}`, { kind: "error" }); }
+  }
+
   private async onDiskChange(): Promise<void> {
+    while (this.writing) await this.writing;
+    const writes = this.writes;
     let disk: string;
     try { disk = await fs.readText(this._file); }
     catch { ui.toast(`${this.name} a été supprimé ou déplacé sur le disque.`, { kind: "warn" }); return; }
+    // Enregistré pendant la lecture : ce qu'on vient de lire est dépassé. Le prochain passage relira.
+    if (writes !== this.writes) return;
     if (disk === this.saved) return; // notre propre enregistrement
-    if (!this.dirty) { this.reload(disk); return; }
-    ui.toast(`${this.name} a été modifié sur le disque, mais tu as des modifications non enregistrées.`, {
+    if (!this.dirty) { this.endConflict(); this.reload(disk); return; }
+    this.endConflict();
+    this.conflict = ui.toast(`${this.name} a été modifié sur le disque, mais tu as des modifications non enregistrées.`, {
       kind: "warn", sticky: true,
-      actions: [{ label: "Recharger (perdre mes modifications)", run: () => this.reload(disk) }]
+      actions: [{ label: "Recharger (perdre mes modifications)", run: () => void this.takeDisk() }]
     });
   }
 }

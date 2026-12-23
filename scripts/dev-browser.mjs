@@ -9,7 +9,7 @@
 // Le serveur lit et écrit les fichiers de la machine : il n'écoute que sur 127.0.0.1 et refuse toute requête qui ne
 // vient pas de ses propres pages (voir `allowed`).
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -26,10 +26,9 @@ const base = web ? "/fabric/" : "/";
 const port = Number(process.argv.slice(2).find(a => /^\d+$/.test(a)) ?? (app ? 5180 : web ? 5181 : 5179));
 const url = `http://localhost:${port}`;
 const { readFaceInfo, fontFiles, systemFontDirs } = await import("../tools/spec/src/export/fontScan.ts");
+const { replace, writeAtomic } = await import("./atomic.ts");
 
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".wasm": "application/wasm", ".woff": "font/woff", ".map": "application/json", ".png": "image/png" };
-
-const writeAtomic = (p, data) => { mkdirSync(dirname(p), { recursive: true }); const tmp = p + ".fabric-tmp"; writeFileSync(tmp, data); renameSync(tmp, p); };
 
 /* ---------- VS Code ---------- */
 
@@ -111,7 +110,7 @@ const commands = {
   mkdir: ({ path }) => void mkdirSync(path, { recursive: true }),
   rename: ({ from, to }) => {
     if (existsSync(to) && from.toLowerCase() !== to.toLowerCase()) throw new Error(`${to} : existe déjà`);
-    renameSync(from, to);
+    replace(from, to);
   },
   list_dir: ({ path }) => { try { return readdirSync(path, { withFileTypes: true }).map(e => ({ name: e.name, dir: e.isDirectory() })).sort((a, b) => a.name.localeCompare(b.name)); } catch { return []; } },
   mtimes: ({ paths }) => paths.map(p => { try { return statSync(p).mtimeMs; } catch { return null; } }),

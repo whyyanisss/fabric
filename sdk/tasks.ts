@@ -4,6 +4,7 @@
  * du lanceur). Le fichier est relu avant chaque changement : plusieurs fenêtres peuvent s'en servir.
  */
 
+import { rewrite } from "./locked.ts";
 import { platform } from "./platform/index.ts";
 import * as path from "./path.ts";
 import * as tasks from "./tasks-list.ts";
@@ -15,6 +16,7 @@ const CSS = `
   background:var(--t-bg);color:var(--t-fg);box-shadow:0 12px 40px rgba(0,0,0,.28);font:13px/1.45 var(--mono,Consolas,monospace);overflow:hidden}
 :root[data-theme=dark] .fx-tasks{--t-bg:#161618;--t-fg:#e8e8e6;--t-mut:#8b8b92;--t-line:#27272b;--t-hover:#222225;--t-sel:#d97c66}
 .fx-tasks[open]{display:flex;flex-direction:column}
+.fx-tasks:focus-visible{outline:none}
 .fx-tasks::backdrop{background:rgba(10,10,12,.32)}
 .fx-tasks input,.fx-tasks button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0}
 .fx-tasks .t-new{width:100%;box-sizing:border-box;padding:14px 16px;border-bottom:1px solid var(--t-line);outline:none}
@@ -57,28 +59,30 @@ async function read(): Promise<Task[]> {
   return (await platform.fs.exists(p)) ? tasks.parse(await platform.fs.readText(p)) : [];
 }
 
-/** Relit le fichier, applique `change` (s'il y en a un), enregistre et réaffiche. */
-function update(change?: (current: Task[]) => Task[]): Promise<void> {
-  queue = queue.then(async () => {
+async function write(next: Task[]): Promise<void> {
+  await platform.fs.mkdir(await platform.files.dataDir());
+  await platform.fs.writeText(await file(), JSON.stringify(next, null, 2));
+  void platform.bus.emit("tasks");
+}
+
+/** Relit le fichier, applique `change` (s'il y en a un), enregistre et réaffiche. Faux si c'est impossible. */
+function update(change?: (current: Task[]) => Task[]): Promise<boolean> {
+  const done = queue.then(async () => {
     try {
-      let next = await read();
-      if (change) {
-        next = change(next);
-        await platform.fs.mkdir(await platform.files.dataDir());
-        await platform.fs.writeText(await file(), JSON.stringify(next, null, 2));
-        void platform.bus.emit("tasks");
-      }
-      list = next;
+      list = change ? await rewrite("tasks", read, change, write) : await read();
       field.disabled = false;
       render();
+      return true;
     } catch (e) {
       // Fichier illisible ou Fabric arrêté : on le dit, et on n'écrit rien par-dessus.
       message.textContent = `Tâches inaccessibles (data/.taches.json) : ${(e as Error).message ?? e}`;
       message.hidden = false;
       if (!change) { list = []; field.disabled = true; listing.replaceChildren(); }
+      return false;
     }
   });
-  return queue;
+  queue = done.then(() => {});
+  return done;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, text?: string): HTMLElementTagNameMap[K] {
@@ -236,7 +240,8 @@ function keys(e: KeyboardEvent): void {
     if (text.trim()) {
       field.value = "";
       selected = null;
-      void update(l => tasks.add(l, text, crypto.randomUUID()));
+      // Pas enregistrée : le texte revient dans le champ, sauf si on a déjà tapé autre chose.
+      void update(l => tasks.add(l, text, crypto.randomUUID())).then(ok => { if (!ok && !field.value) field.value = text; });
     } else if (id) void update(l => tasks.toggle(l, id));
   } else if (e.key === "Delete" && !field.value && selected) {
     e.preventDefault();

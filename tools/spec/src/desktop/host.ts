@@ -27,6 +27,8 @@ export class SpecHost {
   private saved: string;
   /** Contenu en cours d'écriture sur le disque : la surveillance du fichier peut le voir avant la fin de l'écriture. */
   private writing: string | null = null;
+  /** Nombre d'écritures commencées : une lecture du disque entamée avant l'une d'elles est dépassée. */
+  private started = 0;
   private queue: Promise<void> = Promise.resolve();
   private readonly library: LibraryService;
   /** Sources Verilog liées : chemin relatif (du document) → absolu. */
@@ -225,6 +227,7 @@ export class SpecHost {
     }
     const text = this.text;
     this.writing = text;
+    this.started++;
     try {
       await fs.writeText(this.file, text);
       this.saved = text;
@@ -255,10 +258,19 @@ export class SpecHost {
         catch { /* image déjà manquante */ }
       }
     }
-    try { await fs.writeText(target, this.text); }
-    catch (e) { this.saveFailed(e); return; }
-    this.file = target;
-    this.saved = this.text;
+    // À son tour dans la file : un enregistrement demandé pendant ce temps ira dans le nouveau fichier.
+    const moved = this.writes.then(async () => {
+      const text = this.text; // ce qui est tapé pendant l'écriture reste à enregistrer
+      this.started++;
+      try { await fs.writeText(target, text); }
+      catch (e) { this.saveFailed(e); return false; }
+      this.file = target;
+      this.saved = text;
+      return true;
+    });
+    this.writes = moved;
+    if (!(await moved)) return;
+    this.flush();
     this.saveBroken = false;
     this.endConflict();
     addRecent(target, "spec");
@@ -266,6 +278,7 @@ export class SpecHost {
     this.post({ type: "load", text: this.text, fileName: this.name });
     this.library.invalidate();
     await this.updateTitle();
+    if (this.dirty) this.autosave.touch();
   }
 
   /** Fermeture : enregistre, et ne pose la question que si c'est impossible. false = annuler la fermeture. */
@@ -300,9 +313,11 @@ export class SpecHost {
   private async onDiskChange(changed: string[]): Promise<void> {
     for (const c of changed) {
       if (path.samePath(c, this.file)) {
+        const started = this.started;
         let disk: string;
         try { disk = await fs.readText(this.file); } catch { ui.toast(`${this.name} a été supprimé ou déplacé sur le disque.`, { kind: "warn" }); continue; }
         if (disk === this.saved || disk === this.writing) continue; // notre propre enregistrement
+        if (started !== this.started) continue; // enregistré pendant la lecture : ce texte est dépassé, le prochain passage relira
         if (!this.dirty) {
           this.text = this.saved = disk;
           this.post({ type: "load", text: disk, fileName: this.name });

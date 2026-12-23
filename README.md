@@ -21,6 +21,7 @@ fabric/
     elastic-search/  recherche de stages et CDI junior (profil SESI) : plein texte, filtres, suivi
   scripts/
     build.mjs       construit le hub et chaque outil dans dist/
+    atomic.ts       écriture sûre des fichiers côté Node (temporaire, puis renommage)
     dev-browser.mjs lance Fabric sans Tauri (npm start) ou sert de banc d'essai (commandes natives par Node)
 ```
 

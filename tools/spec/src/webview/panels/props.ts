@@ -446,10 +446,17 @@ export class PropsPanel {
     const probe = t.tagName + [...t.attributes].filter(a => a.name.startsWith("data-")).map(a => `[${a.name}="${CSS.escape(a.value)}"]`).join("");
     const nth = [...this.root.querySelectorAll(probe)].indexOf(t), from = t.selectionStart, to = t.selectionEnd;
     t.dispatchEvent(new Event("change", { bubbles: true }));
+    this.render(); // tout de suite : redessiné plus tard, le panneau emporterait le curseur
     if (t.isConnected) return;
     const next = this.root.querySelectorAll<HTMLInputElement>(probe)[nth];
     next?.focus();
     if (from !== null && to !== null) next?.setSelectionRange(from, to);
+    else if (next?.type === "number") {
+      // Un champ de nombre ne dit pas où est son curseur : à la fin, pour que « 12 » puis « 5 » donne 125 et non 512.
+      next.type = "text";
+      next.setSelectionRange(next.value.length, next.value.length);
+      next.type = "number";
+    }
   }
 
   /** Donne le focus au titre du bloc sélectionné (double-clic, Entrée). */
