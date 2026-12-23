@@ -29,7 +29,7 @@ export const BLOCK_STYLES: Record<BlockStyleName, BlockStyle> = {
   h2: { family: "sans", weight: 600, size: 14, lineHeight: 1.3, color: "#111827", spaceBefore: 3.2 },
   h3: { family: "sans", weight: 600, size: 12, lineHeight: 1.35, color: "#111827", spaceBefore: 2.4 },
   h4: { family: "sans", weight: 600, size: 10.5, lineHeight: 1.4, color: "#111827", spaceBefore: 2 },
-  code: { family: "mono", weight: 400, size: 9, lineHeight: 1.5, color: "#1F2937", spaceBefore: 1.6 }
+  code: { family: "mono", weight: 400, size: 8.5, lineHeight: 1.45, color: "#1F2937", spaceBefore: 1.6 }
 };
 
 /** Filet horizontal (mm), couleur des liens, case à cocher (côté en multiple du corps ; trait en mm). */
@@ -37,7 +37,8 @@ export const RULE = { space: 3, h: 0.3, color: "#CBD5E1" };
 export const LINK_COLOR = "#1D4ED8";
 export const TASK = { box: 0.75, stroke: 0.25, line: "#6B7280", on: "#2563EB", off: "#FFFFFF" };
 
-export const CODE_BLOCK = { padX: 2, padY: 1.6, background: "#F6F8FA", border: "#E3E6EA", borderWidth: 0.2 };
+/** Cadre du code, objet ou bloc dans un texte (mm) ; `rule` : filet des numéros de ligne. */
+export const CODE_BLOCK = { pad: 2, background: "#F6F8FA", border: "#D0D7DE", borderWidth: 0.25, radius: 1, rule: 0.18, number: "#9CA3AF" };
 export const LIST = { indent: 6, markerGap: 1.6, itemSpace: 0.8, spaceBefore: 1.6, bullets: ["•", "–", "·"] };
 export const INLINE_CODE_COLOR = "#9A3412";
 /** Blocs de cours : nom affiché, couleur de la barre et du titre, fond. Cadre : retrait, marge intérieure, barre (mm). */
@@ -133,8 +134,13 @@ export function editorCss(scope = ".spec-rt"): string {
     `${scope} hr{margin:${RULE.space}mm 0 0;height:${RULE.h}mm;border:0;background:${RULE.color};padding:0}`,
     `${scope} a{color:${LINK_COLOR};text-decoration:none;border-bottom:${r(DECO.thickness)}em solid currentColor;cursor:text}`,
     block("pre", BLOCK_STYLES.code),
-    `${scope} pre{padding:${CODE_BLOCK.padY}mm ${CODE_BLOCK.padX}mm;background:${CODE_BLOCK.background};`
-      + `box-shadow:inset 0 0 0 ${CODE_BLOCK.borderWidth}mm ${CODE_BLOCK.border};white-space:pre-wrap;overflow-wrap:break-word}`,
+    // Les lignes trop longues sont coupées par l'éditeur (code.ts), au même caractère que le moteur : jamais par le navigateur.
+    `${scope} pre{position:relative;padding:${CODE_BLOCK.pad}mm;background:${CODE_BLOCK.background};border-radius:${CODE_BLOCK.radius}mm;`
+      + `box-shadow:0 0 0 ${CODE_BLOCK.borderWidth / 2}mm ${CODE_BLOCK.border},inset 0 0 0 ${CODE_BLOCK.borderWidth / 2}mm ${CODE_BLOCK.border};white-space:pre;tab-size:4}`,
+    `${scope} pre.numbered{padding-left:calc(${CODE_BLOCK.pad}mm + var(--gutter))}`,
+    `${scope} pre.numbered::after{content:"";position:absolute;left:var(--gx);top:.6mm;bottom:.6mm;width:${CODE_BLOCK.rule}mm;background:${CODE_BLOCK.border}}`,
+    `${scope} .code-no{position:absolute;left:${CODE_BLOCK.pad}mm;width:calc(var(--gutter) - 1ch);text-align:right;user-select:none;pointer-events:none}`,
+    `${scope} .code-no::before{content:attr(data-n);color:${CODE_BLOCK.number}}`,
     `${scope} pre code{font:inherit;color:inherit}`,
     `${scope} ul,${scope} ol{margin:${LIST.spaceBefore}mm 0 0;padding:0 0 0 ${LIST.indent}mm;list-style:none}`,
     `${scope} li{margin:${LIST.itemSpace}mm 0 0;padding:0;position:relative}`,

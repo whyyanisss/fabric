@@ -39,7 +39,7 @@ import { deleteSelection, duplicateSelection, editSelection, groupSelection, lin
 import { copyRef, duplicate, insertPageAt, newMaster, removePage, setupCtx } from "../features/pages.ts";
 import { openCoverPicker } from "../features/cover.ts";
 import { runTableOp, tableEdit } from "../features/tables.ts";
-import { closeEditor, editingId, editor, formatWords, openEditor, richEdit } from "../features/text.ts";
+import { closeEditor, editingId, editor, formatWords, openEditor, richEdit, shownCodes } from "../features/text.ts";
 import { busState, timingEdit } from "../features/timing.ts";
 import { bitSel, bitfieldEdit, editBitfieldInline } from "../features/bitfield.ts";
 import { defaultAction, hasDefault, withDefaults } from "../features/defaults.ts";
@@ -217,6 +217,7 @@ export const props = new PropsPanel($("#props"), {
   verilogSync: () => syncVerilog(sel.ids),
   verilogUnlink: () => edit(d => { for (const id of sel.ids) { const o = d.objects[id]; if (o && sourceOf(o)) { const { source: _s, ...rest } = o.props; o.props = rest; } } }),
   richEdit: (kind, patch, step) => richEdit(kind, patch, step),
+  codes: () => shownCodes(),
   copyRef: () => copyRef(),
   cell: () => (sel.cell && sel.ids.length === 1 && sel.ids[0] === sel.cell.id ? sel.cell : null),
   tableEdit: fn => tableEdit(fn),

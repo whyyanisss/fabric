@@ -10,13 +10,15 @@ import { openCodeEditor, type CodeEditor } from "../panels/richObjects.ts";
 import { inlineTypeset, loadMath, mathReady } from "../services/mathLoader.ts";
 import { INLINE_MATH_PT } from "../../core/text/richtext.ts";
 import { CSS_FAMILY } from "../../core/text/fonts.ts";
+import { codeProps, DEFAULT_CODE_SIZE, type CodeProps } from "../../core/code/code.ts";
+import { codesOf, mapCode, rememberCode, type CodePatch } from "../editor/codeBlock.ts";
 import { TextEditor, type MathHooks } from "../editor/textEditor.ts";
 import { insertTableInText } from "./embed.ts";
 import { spaceAt } from "./space.ts";
 import { sendImageFile } from "./images.ts";
 import { PX_PER_MM } from "../canvas/workspace.ts";
 import { render } from "../app/chrome.ts";
-import { currentPage, edit, flash, fonts, sel, sync, vscode, workspace, ws } from "../app/context.ts";
+import { currentPage, edit, flash, fonts, props, sel, sync, vscode, workspace, ws } from "../app/context.ts";
 import { zoom } from "./zoom.ts";
 
 /** Édition de texte : zones de texte, étiquettes, cellules de tableau, code et formules. */
@@ -74,7 +76,7 @@ export function openCellEditor(id: string, r: number, c: number, selectAll = fal
   const write = (json: RtDoc) => sync.update(d => { const x = d.objects[id]!; x.props = setCells(tableProps(x), r, c, r, c, { text: json }) as unknown as Record<string, unknown>; }, true);
   const fill = cell.fill ?? (box.header ? st.headerFill : p.zebra && !box.outside && (r - p.headerRows) % 2 === 1 ? st.zebraFill : "#FFFFFF");
   editor = new TextEditor({
-    math: mathHooks, host: wrap, scale: PX_PER_MM * zoom, x: o.x + box.x + box.padL, y: o.y + box.y,
+    fonts, onState: () => props.render(), math: mathHooks, host: wrap, scale: PX_PER_MM * zoom, x: o.x + box.x + box.padL, y: o.y + box.y,
     w: (box.w - box.padL - box.padR) / (CELL_SCALE * textScale(o)), textScale: CELL_SCALE * textScale(o), content: cell.text,
     valign: { frameH: box.h }, align: box.align, color: box.header ? st.headerText : st.textColor, background: fill, selectAll, cell: box.outside ? "title" : "cell",
     onTab: back => {
@@ -108,6 +110,7 @@ export function openCellEditor(id: string, r: number, c: number, selectAll = fal
     }
   });
   if (typed) editor.typeOver(typed);
+  props.render(); // réglages du code où le curseur vient de se poser
 }
 
 /**
@@ -153,7 +156,7 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
     }
   }, true);
   editor = new TextEditor({
-    math: mathHooks, onTable: () => insertTableInText(), onImage: f => void sendImageFile(f, { pageId: o.page, x: o.x, y: o.y, text: o.id }), host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
+    fonts, onState: () => props.render(), math: mathHooks, onTable: () => insertTableInText(), onImage: f => void sendImageFile(f, { pageId: o.page, x: o.x, y: o.y, text: o.id }), host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
     onSpace: (dir, clientY) => { const pageId = atPage?.id ?? o.page; spaceAt(pageId, workspace.toPage(pageId, 0, clientY).y, dir); },
     onSave: json => { if (sync.doc?.objects[id]) write(json); },
     onLate: (json, raw) => {
@@ -173,6 +176,7 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
     }
   });
   if (at) editor.placeCaretAt(at.clientX, at.clientY);
+  props.render();
   return editor.view.dom as HTMLElement;
 }
 
@@ -202,14 +206,36 @@ export function editCode(id: string): void {
     () => { codeEditor = null; ws.focus({ preventScroll: true }); });
 }
 
+/** Texte riche d'un objet (zone de texte, étiquette) et grossissement de son corps. */
+const richOf = (o: SpecObject): { doc: RtDoc; k: number } | null =>
+  o.type === "text" ? { doc: textContent(o), k: (textBoxStyle(o).textSize ?? TEXT_SIZE) / TEXT_SIZE }
+    : o.type === "shape" && shapeProps(o).label ? { doc: shapeProps(o).label!, k: textScale(o) } : null;
+
+/** Blocs de code réglés par le panneau : l'objet choisi, le bloc du curseur, ou tous ceux du texte choisi. */
+export function shownCodes(): CodeProps[] {
+  if (editor) { const c = editor.code(); return c ? [c] : []; }
+  const o = sel.ids.length === 1 ? sync.doc?.objects[sel.ids[0]!] : undefined;
+  if (o?.type === "code") return [codeProps(o)];
+  const t = o && richOf(o);
+  return t ? codesOf(t.doc).map(p => ({ ...p, size: Math.round((p.size ?? DEFAULT_CODE_SIZE) * t.k * 10) / 10 })) : [];
+}
+
 /** Code : remis en page ; formule : recomposée (erreur TeX signalée, ancienne formule gardée). */
 export function richEdit(kind: "code" | "math", patch: Record<string, unknown>, step?: string, ids: string[] = sel.ids): void {
   // Formule : MathJax d'abord (chargé à la demande), puis la modification, sur les objets choisis au départ.
   if (kind === "math" && !mathReady()) { void loadMath(m => vscode.postMessage(m)).then(() => richEdit(kind, patch, step, ids)).catch(e => flash(String((e as Error).message))); return; }
+  if (kind === "code" && editor) { editor.setCode(patch as CodePatch); return; }
   const retypeset = mathReady();
   edit(d => {
     for (const id of ids) {
-      const o = d.objects[id];
+      const o = d.objects[id], t = kind === "code" && o ? richOf(o) : null;
+      if (o && t) {
+        rememberCode(patch as CodePatch);
+        const doc = mapCode(t.doc, (_p, n) => ({ ...n, attrs: { ...n.attrs, ...patch, ...(patch.size ? { size: (patch.size as number) / t.k } : {}) } }));
+        o.props = { ...o.props, [o.type === "text" ? "content" : "label"]: doc };
+        if (o.type === "text") o.h = layoutTextObject(o, fonts!).height;
+        continue;
+      }
       if (!o || o.type !== kind) continue;
       o.props = { ...o.props, ...patch };
       if (kind === "math" && retypeset) { retypeset(o); const err = (o.props as { error?: string }).error; if (err && !step) flash(`Formule : ${err}`); }

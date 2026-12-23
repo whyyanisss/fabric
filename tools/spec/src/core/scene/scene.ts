@@ -1,3 +1,4 @@
+import { roundRect } from "../geometry/paths.ts";
 import { scaleScene } from "./scaleScene.ts";
 import { scaleLayout } from "../text/layout.ts";
 import { textScale } from "../text/styles.ts";
@@ -52,8 +53,6 @@ export interface SceneItem {
 export { TEXT_SIZE, layoutTextObject, textBoxStyle, textContent, type TextBoxStyle } from "../text/textobject.ts";
 import { TEXT_SIZE, layoutTextObject } from "../text/textobject.ts";
 
-const rectD = (x: number, y: number, w: number, h: number) => `M${x} ${y}L${x + w} ${y}L${x + w} ${y + h}L${x} ${y + h}Z`;
-
 /** Mise en page de l'étiquette d'une forme, dans le repère de la forme (null : pas d'étiquette). */
 export function layoutLabel(o: SpecObject, fonts: FontSet): { fragments: TextFragment[]; paths: ScenePath[]; height: number; frame: NonNullable<ReturnType<typeof labelFrame>> } | null {
   const label = shapeProps(o).label, frame = labelFrame(o);
@@ -64,7 +63,7 @@ export function layoutLabel(o: SpecObject, fonts: FontSet): { fragments: TextFra
   const dy = frame.valign === "middle" ? frame.y + (frame.h - l.height) / 2 : frame.y;
   return {
     fragments: l.fragments.map(f => ({ ...f, x: f.x + frame.x, y: f.y + dy })),
-    paths: [...l.rects.map(r => ({ d: rectD(r.x + frame.x, r.y + dy, r.w, r.h), fill: r.fill, fillOpacity: 1, stroke: r.stroke ?? null, width: r.strokeWidth ?? 0.2, dash: null, cap: "butt" as const, opacity: 1 })), ...mathPaths(l, frame.x, dy)],
+    paths: [...l.rects.map(r => ({ d: roundRect(r.x + frame.x, r.y + dy, r.w, r.h, r.r), fill: r.fill, fillOpacity: 1, stroke: r.stroke ?? null, width: r.strokeWidth ?? 0.2, dash: null, cap: "butt" as const, opacity: 1 })), ...mathPaths(l, frame.x, dy)],
     height: l.height,
     frame
   };
@@ -78,7 +77,7 @@ export function objectItem(o: SpecObject, fonts: FontSet): SceneItem | null {
     return {
       kind: "text", id: o.id, x: o.x, y: o.y, w: o.w, h: l.height, rot: o.rot, linear: false,
       fragments: l.fragments,
-      paths: [...l.rects.map(r => ({ d: rectD(r.x, r.y, r.w, r.h), fill: r.fill, fillOpacity: 1, stroke: r.stroke ?? null, width: r.strokeWidth ?? 0.2, dash: null, cap: "butt" as const, opacity: 1 })), ...mathPaths(l)]
+      paths: [...l.rects.map(r => ({ d: roundRect(r.x, r.y, r.w, r.h, r.r), fill: r.fill, fillOpacity: 1, stroke: r.stroke ?? null, width: r.strokeWidth ?? 0.2, dash: null, cap: "butt" as const, opacity: 1 })), ...mathPaths(l)]
     };
   }
   if (o.type === "shape") {

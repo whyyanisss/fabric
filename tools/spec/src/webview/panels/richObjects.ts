@@ -1,7 +1,7 @@
 import { formatter } from "../../core/code/format.ts";
 import { newlineEdit, tabEdit, tabWidth, type TextEdit } from "../../core/code/indent.ts";
 import type { SpecObject } from "../../core/model/types.ts";
-import { DEFAULT_CODE_SIZE, LANGUAGES, codeProps } from "../../core/code/code.ts";
+import { DEFAULT_CODE_SIZE, LANGUAGES, codeProps, type CodeProps } from "../../core/code/code.ts";
 import { PT_MM } from "../../core/text/styles.ts";
 
 /**
@@ -70,17 +70,16 @@ function apply(ta: HTMLTextAreaElement, edit: TextEdit): void {
 
 /* ---------- Panneau ---------- */
 
-export function codeSection(o: SpecObject | null, dis: string): string {
-  if (!o || o.type !== "code") return "";
-  const p = codeProps(o);
-  return `<section><h5>Code</h5>
-    <div class="pp-grid2">
-      <label><span>Langage</span><select data-ck="language"${dis}>${LANGUAGES.map(([v, l]) => `<option value="${v}"${v === p.language ? " selected" : ""}>${l}</option>`).join("")}</select></label>
-      <label class="pp-line"><span>Corps</span><input data-ck="size" type="number" min="5" max="20" step="0.5" value="${p.size ?? DEFAULT_CODE_SIZE}"${dis}><i>pt</i></label>
-    </div>
-    <label class="pp-chk2"><input type="checkbox" data-ck="lineNumbers"${p.lineNumbers ? " checked" : ""}${dis}> Numéros de ligne</label>
-    ${formatter(p.language) ? `<label class="pp-chk2" title="${p.language === "nasm" ? "À la validation : étiquettes, instructions, opérandes et commentaires alignés en colonnes" : "À la validation : retraits refaits et déclarations alignées en colonnes"}"><input type="checkbox" data-ck="autoFormat"${p.autoFormat !== false ? " checked" : ""}${dis}> Formatage automatique</label>` : ""}
-    <p class="pp-desc">Modifier le code : double-clic sur le bloc, ou Entrée. <kbd>Tab</kbd> va à la colonne suivante (tous les ${tabWidth(p.language)}), <kbd>Maj+Tab</kbd> revient.</p>
+/** `blocks` : l'objet « code », ou les blocs de code d'un texte (celui du curseur pendant la saisie). */
+export function codeSection(blocks: CodeProps[], dis: string): string {
+  if (!blocks.length) return "";
+  const one = <T,>(of: (p: CodeProps) => T): T | undefined => (new Set(blocks.map(of)).size === 1 ? of(blocks[0]!) : undefined);
+  const language = one(p => p.language), size = one(p => p.size ?? DEFAULT_CODE_SIZE), numbers = one(p => !!p.lineNumbers), format = one(p => p.autoFormat !== false);
+  return `<section><h5>Code${blocks.length > 1 ? ` <span>${blocks.length} blocs</span>` : ""}</h5>
+    <label class="pp-text"><span>Langage</span><select data-ck="language"${dis}>${language ? "" : "<option selected disabled>—</option>"}${LANGUAGES.map(([v, l]) => `<option value="${v}"${v === language ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label class="pp-line"><span>Corps</span><input data-ck="size" type="number" min="5" max="20" step="0.5" value="${size ?? ""}"${dis}><i>pt</i></label>
+    <label class="pp-chk2"><input type="checkbox" data-ck="lineNumbers"${numbers ? " checked" : ""}${dis}> Numéros de ligne</label>
+    ${language && formatter(language) ? `<label class="pp-chk2" title="${language === "nasm" ? "À la validation : étiquettes, instructions, opérandes et commentaires alignés en colonnes" : "À la validation : retraits refaits et déclarations alignées en colonnes"}"><input type="checkbox" data-ck="autoFormat"${format ? " checked" : ""}${dis}> Formatage automatique</label>` : ""}
   </section>`;
 }
 

@@ -1,3 +1,4 @@
+import { codeGrid, textCode } from "../../core/code/code.ts";
 import type { SpecDocument } from "../../core/model/types.ts";
 import { TEXT_SIZE, layoutTextObject, textBoxStyle, textContent } from "../../core/scene/scene.ts";
 import { CSS_FAMILY, type FontSet } from "../../core/text/fonts.ts";
@@ -18,6 +19,18 @@ export interface FidelityDeps {
   closeLive(): void;
 }
 
+/** Rendu statique : le code y est coupé par la grille du moteur, comme le font les décorations de l'éditeur (codeBlock.ts). */
+function wrapCode(root: HTMLElement, fonts: FontSet): void {
+  for (const pre of root.querySelectorAll<HTMLElement>("pre")) {
+    const code = pre.firstElementChild as HTMLElement, g = codeGrid(textCode(JSON.parse(pre.dataset.code ?? "{}"), code.textContent ?? ""), pre.getBoundingClientRect().width / PX_PER_MM, fonts);
+    const text = g.rows.map(r => (r.no === null ? "  " : "") + r.runs.map(c => c.text).join("")).join("\n");
+    code.textContent = /(^|\n)$/.test(text) ? text + "\n" : text; // dernière ligne vide : visible, comme sous ProseMirror
+  }
+}
+
+/** Une ligne telle qu'on la compare : une tabulation du navigateur vaut les espaces du moteur. */
+const norm = (s: string) => s.replace(/\s+/g, " ").trimEnd();
+
 /**
  * Compare, pour chaque zone de texte, les lignes du moteur SPEC à celles que le navigateur produit avec le CSS
  * de l'éditeur (rendu statique, ou la surcouche ProseMirror réelle avec `live`). Retourne les écarts.
@@ -30,7 +43,7 @@ export function compareBreaks(d: FidelityDeps, live = false) {
   for (const o of Object.values(doc.objects)) {
     if (o.type !== "text") continue;
     objects++;
-    const engine = layoutTextObject(o, fonts).lines.map(l => l.text.trimEnd()).filter(Boolean);
+    const engine = layoutTextObject(o, fonts).lines.map(l => norm(l.text)).filter(Boolean);
     let el: HTMLElement | null, cleanup: () => void;
     if (live) {
       el = d.openLive(o.id);
@@ -44,10 +57,11 @@ export function compareBreaks(d: FidelityDeps, live = false) {
       if (textLead(o)) el.classList.add("lead");
       box.append(el);
       document.body.append(box);
+      wrapCode(el, fonts);
       cleanup = () => box.remove();
     }
     if (!el) continue;
-    const dom = domLines(el).map(s => s.trimEnd()).filter(Boolean);
+    const dom = domLines(el).map(norm).filter(Boolean);
     cleanup();
     lines += engine.length;
     const n = Math.max(engine.length, dom.length);
@@ -74,6 +88,7 @@ export function compareBaselines(d: FidelityDeps) {
     if (textLead(o)) el.classList.add("lead");
     box.append(el);
     document.body.append(box);
+    wrapCode(el, fonts);
     const top0 = el.getBoundingClientRect().top;
     const lay = layoutTextObject(o, fonts);
     for (const b of el.querySelectorAll<HTMLElement>("p,h1,h2,h3,pre")) {

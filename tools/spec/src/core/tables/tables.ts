@@ -1,3 +1,4 @@
+import { roundRect } from "../geometry/paths.ts";
 import { textScale } from "../text/styles.ts";
 import type { Id, SpecObject } from "../model/types.ts";
 import { newId } from "../model/ids.ts";
@@ -381,7 +382,7 @@ export function tableScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[];
   // Texte des cellules (et ses fonds de code), décalé dans la cellule.
   for (const b of l.cells) {
     const ox = b.x + b.padL, oy = b.y + b.dy;
-    for (const r of b.layout.rects) paths.push({ d: rect(r.x + ox, r.y + oy, r.w, r.h), fill: r.fill, fillOpacity: 1, stroke: r.stroke ?? null, width: r.strokeWidth ?? 0.2, dash: null, cap: "butt", opacity: 1 });
+    for (const r of b.layout.rects) paths.push({ d: roundRect(r.x + ox, r.y + oy, r.w, r.h, r.r), fill: r.fill, fillOpacity: 1, stroke: r.stroke ?? null, width: r.strokeWidth ?? 0.2, dash: null, cap: "butt", opacity: 1 });
     paths.push(...mathPaths(b.layout, ox, oy));
     for (const fr of b.layout.fragments) fragments.push({ ...fr, x: fr.x + ox, y: fr.y + oy });
   }

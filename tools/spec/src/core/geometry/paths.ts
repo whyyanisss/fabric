@@ -97,3 +97,10 @@ export function normalizePath(d: string, m: Matrix = IDENTITY): string {
 export function rectPath(x: number, y: number, w: number, h: number, m: Matrix = IDENTITY): string {
   return normalizePath(`M${x} ${y}H${x + w}V${y + h}H${x}Z`, m);
 }
+
+/** Rectangle aux coins arrondis de rayon `r` (0 : coins droits). */
+export function roundRect(x: number, y: number, w: number, h: number, r = 0): string {
+  if (!r) return `M${x} ${y}L${x + w} ${y}L${x + w} ${y + h}L${x} ${y + h}Z`;
+  const f = (n: number) => +n.toFixed(3), k = 0.5522847498 * r, R = x + w, B = y + h, p = (a: number, b: number) => `${f(a)} ${f(b)}`;
+  return `M${p(x + r, y)}L${p(R - r, y)}C${p(R - r + k, y)} ${p(R, y + r - k)} ${p(R, y + r)}L${p(R, B - r)}C${p(R, B - r + k)} ${p(R - r + k, B)} ${p(R - r, B)}L${p(x + r, B)}C${p(x + r - k, B)} ${p(x, B - r + k)} ${p(x, B - r)}L${p(x, y + r)}C${p(x, y + r - k)} ${p(x + r - k, y)} ${p(x + r, y)}Z`;
+}

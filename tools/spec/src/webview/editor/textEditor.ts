@@ -7,14 +7,16 @@ import { history, undo, redo } from "prosemirror-history";
 import { baseKeymap, chainCommands, exitCode, lift, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
 import { slashMenu, type SlashItem } from "./slash.ts";
 import { calloutSpare, leaveCallout, withSpare, withoutSpare } from "./callouts.ts";
-import { CALLOUT_STYLE, HIGHLIGHT_COLOR } from "../../core/text/styles.ts";
+import { BLOCK_STYLES, CALLOUT_STYLE, HIGHLIGHT_COLOR } from "../../core/text/styles.ts";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { selectLine } from "./line.ts";
+import { codeAt, codeBlocks, codeEnter, codeTab, formatCode, rememberCode, setCode, toggleCode, type CodePatch } from "./codeBlock.ts";
+import type { CodeProps } from "../../core/code/code.ts";
+import type { FontSet } from "../../core/text/fonts.ts";
 import { schema } from "./schema.ts";
 import { toolbar, togglePop } from "./toolbar.ts";
 import { clearFormat, look, partial, runs, setColor, setHighlight, setLook, setSize, stepSize, wordSize } from "./words.ts";
-import { TAB, leadCss } from "../../core/text/styles.ts";
-import { expandTabs, toNextStop } from "../../core/code/indent.ts";
+import { leadCss } from "../../core/text/styles.ts";
 import type { Align, RtDoc, RtMathRender } from "../../core/text/richtext.ts";
 
 /**
@@ -33,6 +35,10 @@ export interface MathHooks {
 }
 
 export interface TextEditorOptions {
+  /** Polices du document : largeur d'un caractère du code. */
+  fonts: FontSet;
+  /** Le curseur a bougé ou le texte a changé (réglages du code dans le panneau). */
+  onState?(): void;
   math?: MathHooks;
   /** Conteneur positionné (la feuille de la page) dans lequel la surcouche est placée. */
   host: HTMLElement;
@@ -89,6 +95,8 @@ export class TextEditor {
   /** Dernier contenu écrit dans le document. */
   private written: string;
   private closed = false;
+  /** Déjà écrit pendant la saisie, sans la mise en colonnes du code. */
+  private saved = false;
   /** Grossissement du texte : un corps enregistré × k = le corps lu sur la page. */
   private readonly k: number;
   /** Espace de travail qui défile ; `off` retire ses écouteurs. */
@@ -121,13 +129,14 @@ export class TextEditor {
     const doc = withSpare(docFromJSON(o.content));
     this.written = JSON.stringify(withoutSpare(doc).toJSON());
     this.view = new EditorView(this.root, {
-      state: EditorState.create({ doc, plugins: [history(), calloutSpare(), mathPair(o.math), markdownRules(o.math), pasteImages(o.onImage), slashMenu(slashItems(o)), keymap(editorKeys(() => this.close(true), this.k, o.onTab ? back => { this.close(true); o.onTab!(back); } : undefined, o.cell, o.onSpace && (dir => { o.onSpace!(dir, this.view.coordsAtPos(this.view.state.selection.head).bottom); return true; }))), keymap(baseKeymap)] }),
+      state: EditorState.create({ doc, plugins: [history(), codeBlocks(o.w, o.fonts), calloutSpare(), mathPair(o.math), markdownRules(o.math), pasteImages(o.onImage), slashMenu(slashItems(o)), keymap(editorKeys(() => this.close(true), this.k, o.onTab ? back => { this.close(true); o.onTab!(back); } : undefined, o.cell, o.onSpace && (dir => { o.onSpace!(dir, this.view.coordsAtPos(this.view.state.selection.head).bottom); return true; }))), keymap(baseKeymap)] }),
       attributes: { class: `spec-rt${o.lead ? " lead" : ""}`, spellcheck: "true" }, // correcteur du navigateur : langues de son profil
       dispatchTransaction: (tr: Transaction) => {
         this.view.updateState(this.view.state.apply(tr));
         if (tr.docChanged) togglePop(this.bar);
         this.refreshBar();
         this.place();
+        o.onState?.();
       }
     });
     if (o.color) this.view.dom.classList.add("label-color");
@@ -192,6 +201,7 @@ export class TextEditor {
     const json = withoutSpare(this.view.state.doc).toJSON() as RtDoc, s = JSON.stringify(json);
     if (s === this.written) return;
     this.written = s;
+    this.saved = true;
     this.opts.onSave(json);
   }
 
@@ -204,15 +214,15 @@ export class TextEditor {
     const { math } = this.opts, ts = math?.ready(), composed = ts && composeMath(this.view.state, ts);
     if (composed) this.view.dispatch(composed);
     const last = this.view.state;
-    const json = withoutSpare(this.view.state.doc).toJSON() as RtDoc;
-    const changed = JSON.stringify(json) !== this.written;
+    const raw = withoutSpare(this.view.state.doc).toJSON() as RtDoc, changed = JSON.stringify(raw) !== this.written || this.saved;
+    const json = changed ? formatCode(raw, this.opts.content) : raw;
     this.view.destroy();
     this.frame.remove();
     this.bar.remove();
     this.opts.onClose(commit && changed ? json : null);
     if (commit && math && !ts && this.opts.onLate && last.doc.textContent.includes("$")) void math.load().then(() => {
       const t = math.ready(), tr = t && composeMath(last, t);
-      if (tr) this.opts.onLate!(withoutSpare(tr.doc).toJSON() as RtDoc, json);
+      if (tr) this.opts.onLate!(formatCode(withoutSpare(tr.doc).toJSON() as RtDoc, this.opts.content), json);
     }).catch(() => { /* chargement impossible : le code reste du texte */ });
     return true;
   }
@@ -230,6 +240,17 @@ export class TextEditor {
     if (patch.color !== undefined) setColor(patch.color)(this.view.state, this.view.dispatch);
     if (patch.size !== undefined) setSize(patch.size / this.k)(this.view.state, this.view.dispatch);
     return true;
+  }
+
+  /** Bloc de code du curseur, son corps lu sur la page ; null ailleurs. */
+  code(): CodeProps | null {
+    const p = codeAt(this.view.state);
+    return p && { ...p, size: Math.round((p.size ?? BLOCK_STYLES.code.size) * this.k * 10) / 10 };
+  }
+
+  setCode(patch: CodePatch): boolean {
+    rememberCode(patch);
+    return setCode({ ...patch, ...(patch.size ? { size: patch.size / this.k } : {}) })(this.view.state, this.view.dispatch);
   }
 
   /** Frappe reçue à l'ouverture (case choisie, puis une touche) : elle remplace le contenu. */
@@ -310,7 +331,7 @@ const toParagraph: Command = (state, dispatch) => {
 };
 
 /** Code : les mots choisis, en ligne ; sinon la ligne devient un bloc de code. */
-const toCode: Command = (state, dispatch) => (partial(state) ? toggleMark(M.code!) : toggleBlock(N.code_block!))(state, dispatch);
+const toCode: Command = (state, dispatch) => (partial(state) ? toggleMark(M.code!) : toggleCode)(state, dispatch);
 
 /** Une ligne qui change d'aspect le donne à tous ses mots. */
 function plainWords(tr: Transaction): Transaction {
@@ -349,13 +370,6 @@ const untabText: Command = (state, dispatch) => {
   const tr = state.tr;
   for (const p of at) tr.delete(p, p + 1);
   if (dispatch) dispatch(tr);
-  return true;
-};
-
-const insertTab: Command = (state, dispatch) => {
-  if (state.selection.$from.parent.type !== N.code_block) return false;
-  const { $from } = state.selection, line = $from.parent.textContent.slice(0, $from.parentOffset).split("\n").pop()!;
-  if (dispatch) dispatch(state.tr.insertText(toNextStop(expandTabs(line, TAB.length).length, TAB.length)));
   return true;
 };
 
@@ -771,10 +785,10 @@ function editorKeys(close: () => void, k: number, tab?: (back: boolean) => void,
     "Shift-Enter": cell ? cellNewline(cell) : hardBreak,
     "Mod-Enter": chainCommands(leaveCallout, exitCode, () => space?.(1) ?? false),
     "Shift-Mod-Enter": () => space?.(-1) ?? false,
-    Enter: cell ? () => { close(); return true; } : splitItem,
+    Enter: cell ? () => { close(); return true; } : chainCommands(codeEnter, splitItem),
     // Dans une liste, Tab indente ; dans une cellule de tableau (hors liste), il passe à la cellule suivante.
-    Tab: chainCommands(arrowTab, sinkListItem(N.list_item!), tab ? () => { tab(false); return true; } : chainCommands(insertTab, tabText), () => true),
-    "Shift-Tab": chainCommands(liftListItem(N.list_item!), tab ? () => { tab(true); return true; } : untabText, () => true),
+    Tab: chainCommands(...(tab ? [] : [codeTab(false)]), arrowTab, sinkListItem(N.list_item!), tab ? () => { tab(false); return true; } : tabText, () => true),
+    "Shift-Tab": chainCommands(...(tab ? [] : [codeTab(true)]), liftListItem(N.list_item!), tab ? () => { tab(true); return true; } : untabText, () => true),
     Escape: () => { close(); return true; }
   };
 }

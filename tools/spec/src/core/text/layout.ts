@@ -3,6 +3,7 @@ import { fallbackFont, pickFont, type Family, type FontKey, type FontSet } from 
 import { INLINE_MATH_PT, type Align, type RtBlock, type RtDoc, type RtInline, type RtListItem, type RtMark, type RtMathRender } from "./richtext.ts";
 import { normalizePath } from "../geometry/paths.ts";
 import type { ScenePath } from "../shapes/shapes.ts";
+import { codeGrid, gridFragments, gutterX, textCode } from "../code/code.ts";
 import { BLOCK_STYLES, CALLOUT_BOX, LINK_COLOR, RULE, TASK, CALLOUT_STYLE, CODE_BLOCK, DECO, HIGHLIGHT_COLOR, INLINE_CODE_COLOR, LIST, SCRIPT, PT_MM, TAB, TAB_STOP, baselineOffsetMm, lineHeightMm, lookStyle, sizedStyle, snapMm, type BlockStyle } from "./styles.ts";
 
 /**
@@ -39,6 +40,8 @@ export interface TextRect {
   fill: string;
   stroke?: string;
   strokeWidth?: number;
+  /** Rayon des coins. */
+  r?: number;
 }
 
 export interface LayoutLine {
@@ -130,7 +133,7 @@ export function scaleLayout(l: TextLayout, k: number): TextLayout {
     width: l.width * k, height: l.height * k, lines: l.lines.map(x => ({ ...x, top: x.top * k, height: x.height * k, baseline: x.baseline * k })),
     fragments: l.fragments.map(fr => ({ ...fr, x: fr.x * k, y: fr.y * k, size: fr.size * k })),
     math: l.math.map(m => ({ ...m, x: m.x * k, y: m.y * k, k: m.k * k, base: m.base * k })),
-    rects: l.rects.map(rc => ({ ...rc, x: rc.x * k, y: rc.y * k, w: rc.w * k, h: rc.h * k }))
+    rects: l.rects.map(rc => ({ ...rc, x: rc.x * k, y: rc.y * k, w: rc.w * k, h: rc.h * k, ...(rc.r ? { r: rc.r * k } : {}) }))
   };
 }
 
@@ -434,12 +437,16 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
         return h;
       }
       case "code_block": {
-        const padX = CODE_BLOCK.padX, padY = snapMm(CODE_BLOCK.padY);
-        const rect: TextRect = { x: x0, y: top, w: W, h: 0, fill: CODE_BLOCK.background, stroke: CODE_BLOCK.border, strokeWidth: CODE_BLOCK.borderWidth };
-        out.rects.push(rect);
-        const h = textBlock(b.content ?? [], BLOCK_STYLES.code, x0 + padX, top + padY, Math.max(0, W - 2 * padX), "left", true);
-        rect.h = h + 2 * padY;
-        return rect.h;
+        // Le même moteur que l'objet « code » ; seules les hauteurs suivent les arrondis du navigateur, comme le reste du texte.
+        const p = textCode(b.attrs, (b.content ?? []).map(t => t.text).join("")), g = codeGrid(p, W, fonts), m = fonts["mono-regular"];
+        const st: BlockStyle = { ...BLOCK_STYLES.code, size: g.size / PT_MM }, pad = snapMm(CODE_BLOCK.pad), lh = snapMm(lineHeightMm(st));
+        const off = baselineOffsetMm(st.size, lineHeightMm(st), m.ascent / m.unitsPerEm, m.descent / m.unitsPerEm), at = (r: number) => top + pad + r * lh;
+        const h = 2 * pad + g.rows.length * lh;
+        out.rects.push({ x: x0, y: top, w: W, h, fill: CODE_BLOCK.background, stroke: CODE_BLOCK.border, strokeWidth: CODE_BLOCK.borderWidth, r: CODE_BLOCK.radius });
+        if (g.gutter) out.rects.push({ x: x0 + gutterX(g), y: top + 0.6, w: CODE_BLOCK.rule, h: h - 1.2, fill: CODE_BLOCK.border });
+        out.fragments.push(...gridFragments(g, fonts, r => at(r) + off, x0));
+        g.rows.forEach((row, r) => out.lines.push({ top: at(r), height: lh, baseline: at(r) + off, text: (row.no === null ? "  " : "") + row.runs.map(c => c.text).join(""), block: curBlock }));
+        return h;
       }
       case "rule":
         out.rects.push({ x: x0, y: top, w: W, h: RULE.h, fill: RULE.color });
@@ -524,7 +531,7 @@ export function sliceLayout(l: TextLayout, from: number, to: number): TextLayout
   const rects: TextRect[] = [];
   for (const r of l.rects) {
     const y0 = Math.max(r.y, from), y1 = Math.min(r.y + r.h, to);
-    if (y1 - y0 > EPS) rects.push({ ...r, y: y0 - from, h: y1 - y0 });
+    if (y1 - y0 > EPS) rects.push({ ...r, y: y0 - from, h: y1 - y0, ...(r.r && y1 - y0 < r.h - EPS ? { r: 0 } : {}) }); // coupé par la page : coins droits
   }
   return {
     width: l.width, height: bottom - from, rects,

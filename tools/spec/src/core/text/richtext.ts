@@ -57,7 +57,8 @@ export interface RtHeading {
 
 export interface RtCodeBlock {
   type: "code_block";
-  attrs?: { language?: string };
+  /** Mêmes réglages que l'objet « code » (core/code/code.ts). */
+  attrs?: { language?: string; lineNumbers?: boolean | null; autoFormat?: boolean | null; size?: number | null };
   content?: RtText[];
 }
 
@@ -204,8 +205,12 @@ export function validateRichText(x: unknown, path = "content"): string[] {
       }
       case "rule":
         return;
-      case "code_block":
+      case "code_block": {
+        const a = isObj(b.attrs) ? b.attrs : {};
+        for (const k of ["lineNumbers", "autoFormat"]) if (a[k] != null && typeof a[k] !== "boolean") err(`${p}.attrs.${k}`, "booléen attendu");
+        if (a.size != null && (typeof a.size !== "number" || !(a.size > 0 && a.size <= 200))) err(`${p}.attrs.size`, "corps en points attendu");
         return inlines(b.content, `${p}.content`, true);
+      }
       case "callout": {
         const a = isObj(b.attrs) ? b.attrs : {};
         if (!top) err(p, "bloc de cours permis seulement au premier niveau");

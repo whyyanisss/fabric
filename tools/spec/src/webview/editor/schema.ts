@@ -1,5 +1,7 @@
 import { Schema, type DOMOutputSpec } from "prosemirror-model";
 import { BLOCK_STYLES, INLINE_CODE_COLOR, PT_MM, lineHeightMm, sizedStyle } from "../../core/text/styles.ts";
+import { codeLanguage } from "../../core/code/code.ts";
+import { tabWidth } from "../../core/code/indent.ts";
 import { INLINE_MATH_PT, type RtMathRender } from "../../core/text/richtext.ts";
 
 /**
@@ -65,9 +67,12 @@ export const schema = new Schema({
       marks: "",
       code: true,
       defining: true,
-      attrs: { language: { default: "" } },
-      parseDOM: [{ tag: "pre", preserveWhitespace: "full" }],
-      toDOM: () => ["pre", ["code", 0]] as DOMOutputSpec
+      attrs: { language: { default: "" }, lineNumbers: { default: null }, autoFormat: { default: null }, size: { default: null } },
+      parseDOM: [{ tag: "pre", preserveWhitespace: "full", getAttrs: el => { try { return JSON.parse((el as HTMLElement).dataset.code ?? "{}"); } catch { return {}; } } }],
+      toDOM: n => {
+        const st = { ...BLOCK_STYLES.code, size: (n.attrs.size as number | null) ?? BLOCK_STYLES.code.size };
+        return ["pre", { "data-code": JSON.stringify(n.attrs), style: `font-size:${st.size}pt;line-height:${lineHeightMm(st)}mm;tab-size:${tabWidth(codeLanguage(n.attrs.language))}` }, ["code", 0]] as DOMOutputSpec;
+      }
     },
     bullet_list: {
       group: "block",

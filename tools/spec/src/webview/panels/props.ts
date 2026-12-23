@@ -23,6 +23,7 @@ import { connectorAction, connectorChange, connectorSections } from "./connPanel
 import { selectedMachine, stateChange, stateSections } from "./fsmPanel.ts";
 import { tableSections, type CellRange } from "./tablePanel.ts";
 import { codeSection, richChange } from "./richObjects.ts";
+import type { CodeProps } from "../../core/code/code.ts";
 import { captionSection, tocSection } from "./docPanel.ts";
 import { gridSpan, setCells, setColWidth, type Align, type TableProps } from "../../core/tables/tables.ts";
 import { connectorProps } from "../../core/connectors/connectors.ts";
@@ -77,6 +78,8 @@ export interface PropsContext {
   verilogUnlink(): void;
   /** Bloc de code ou formule : propriétés modifiées (la formule est recomposée, le code remis en page). */
   richEdit(kind: "code" | "math", patch: Record<string, unknown>, step?: string): void;
+  /** Code dont les réglages s'affichent : l'objet choisi, le bloc du curseur, ou ceux du texte choisi. */
+  codes(): CodeProps[];
   /** Copie le renvoi de la légende sélectionnée ({{ref:étiquette}}). */
   copyRef(): void;
   /** Cellules sélectionnées du tableau sélectionné. */
@@ -315,7 +318,7 @@ export class PropsPanel {
     if (force) this.sig = "";
     const objs = this.ctx.selection();
     const ro = !this.ctx.editable();
-    let sig = String(ro);
+    let sig = `${ro}|${this.ctx.codes().map(c => `${c.language},${c.size},${c.lineNumbers},${c.autoFormat}`).join(";")}`;
     sig += `|cell:${JSON.stringify(this.ctx.cell())}|t:${JSON.stringify(this.ctx.tcell())}|b:${JSON.stringify(this.ctx.bsel())}`;
     for (const o of objs) sig += `|${o.id}:${o.x},${o.y},${o.w},${o.h},${o.rot},${o.locked ? 1 : 0},${o.group ?? ""},${idOf(o.style)},${idOf(o.props)}`;
     // États : la vérification de leur machine dépend des autres états et des transitions.
@@ -417,7 +420,7 @@ export class PropsPanel {
       ${single?.type === "asmpipe" ? asmPipeSection(single, dis(false)) : ""}
       ${objectSection(single, dis(false))}
       ${single?.type === "bitfield" ? bitfieldSection(single, this.ctx.bsel(), dis(false)) : ""}
-      ${codeSection(single, dis(false))}
+      ${codeSection(this.ctx.codes(), dis(false))}
       ${captionSection(single, dis(false))}
       ${tocSection(single, dis(false))}
       ${tableSections(single?.type === "table" ? single : null, this.ctx.cell(), dis(false), swatches)}
