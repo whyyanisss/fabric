@@ -47,16 +47,6 @@ function code(args) {
   if (r.status !== 0) throw new Error(`VS Code : ${r.stderr?.trim() || r.error?.message || r.status}`);
 }
 
-function installExtension(id) {
-  const known = readdirSync(join(root, "extensions"));
-  if (!known.includes(id)) throw new Error(`extension inconnue : ${id}`);
-  const { version } = JSON.parse(readFileSync(join(root, "extensions", id, "package.json"), "utf8"));
-  const vsix = join(root, "extensions", id, "releases", `${id}-${version}.vsix`);
-  if (!existsSync(vsix)) throw new Error(`paquet absent : lance « npm run ext ${id} ».`);
-  code(["--install-extension", vsix, "--force"]);
-  return `${id}-${version}.vsix`;
-}
-
 /* ---------- Boîtes de dialogue de Windows (mode --app) ---------- */
 
 // Les paramètres passent par une variable d'environnement, jamais dans le texte du script.
@@ -141,7 +131,6 @@ const commands = {
   open_path: ({ path }) => { if (app) spawn("explorer.exe", [resolve(path)], { detached: true }).unref(); else console.log("[ouvrir]", path); },
   reveal_path: ({ path }) => { if (app) spawn("explorer.exe", ["/select,", resolve(path)], { detached: true }).unref(); else console.log("[montrer]", path); },
   vscode_open: ({ path }) => code([resolve(path)]),
-  vscode_install: ({ id }) => installExtension(id),
   app_data_dir: () => appData,
   // Outil Tracfin : avec `--data=` (essais), la banque a ses propres réglages et ne touche pas aux vrais.
   ...bankCommands(join(process.argv.some(a => a.startsWith("--data=")) ? dataDir : appData, "tracfin-bank.json")),

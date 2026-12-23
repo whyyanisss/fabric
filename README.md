@@ -11,7 +11,7 @@ SPEC emmène ses images et garde ses liens vers les sources Verilog.
 - **Chercher** : la liste filtre sur les noms ; à partir de trois lettres, elle cherche aussi dans le texte des documents.
 - **Ctrl+K**, dans un outil : aller à un autre document (nom ou mots du contenu), à un outil ou aux versions, sans repasser
   par le lanceur. Maj+Entrée ouvre dans une nouvelle fenêtre.
-- **Épingler** : clic droit sur un fichier récent ; il reste en tête de la liste.
+- **Épingler** : clic droit sur un fichier ; il reste en tête de l'accueil.
 - **Corbeille** : la ligne « corbeille » apparaît quand elle contient quelque chose ; Entrée remet un fichier à sa place.
   Fabric ne la vide pas : pour cela, passe par l'Explorateur.
 - **Versions** : à l'ouverture, puis au plus toutes les dix minutes pendant le travail, Fabric garde une copie du document
@@ -24,7 +24,7 @@ fabric/
   src-tauri/        coque native (Rust, minimale) : fichiers, polices de la machine, ouverture dans le système
   sdk/              API commune aux outils : native (fichiers, polices), path, ui (toasts, modales), tools, window
                     theme.css : style commun (celui de SPEC) des outils
-  hub/              lanceur : outils et leurs fichiers (data/<outil>/), extensions VS Code, récents
+  hub/              lanceur : outils et leurs fichiers (data/<outil>/), fichiers épinglés
   tools/
     spec/           SPEC : éditeur de documentation technique (migré de l'extension VS Code)
     cmos-cells/     générateur de cellules CMOS + éditeur de layout (cahier des charges dans docs/)
@@ -200,9 +200,9 @@ l'alignement du `.word` ou `.half` qui vient après.
 npm run ext
 ```
 
-Les paquets sortent dans `extensions/<id>/releases/`. Dans le lanceur (`npm start`), le groupe « vs code » ouvre VS Code
-sur `data\<id>` ou installe le paquet ; Ctrl+Entrée ouvre un fichier récent dans VS Code. La coque Tauri ne
-fournit pas encore ces deux commandes. L'empaquetage utilise `vsce` (celui de `../SPEC/node_modules`, ou `VSCE=<chemin>`).
+Les paquets sortent dans `extensions/<id>/releases/` ; dans VS Code, « Installer à partir d'un VSIX… » les installe. Dans le
+lanceur (`npm start`), Ctrl+Entrée ouvre un fichier dans VS Code ; la coque Tauri ne fournit pas encore cette commande.
+L'empaquetage utilise `vsce` (celui de `../SPEC/node_modules`, ou `VSCE=<chemin>`).
 
 Venturi : Ctrl+Alt+D dans un fichier `.v` ouvre un tableau pour déclarer d'un coup les input, output, wire et reg.
 

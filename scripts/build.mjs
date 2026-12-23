@@ -44,14 +44,6 @@ const iconVersion = createHash("sha1").update(readFileSync(join(dist, "icon.png"
 const addIcon = (file, up) => writeFileSync(file, readFileSync(file, "utf8").replace("<head>", `<head>\n<link rel="icon" type="image/png" href="${up}icon.png?v=${iconVersion}">\n<script src="${up}look.js"></script>\n<script src="${up}tasks.js"></script>\n<script src="${up}palette.js"></script>`));
 addIcon(join(dist, "index.html"), "");
 
-/* ---------- Extensions VS Code ---------- */
-const extDir = join(rootDir, "extensions");
-const extensions = readdirSync(extDir).sort().map(id => {
-  const p = JSON.parse(readFileSync(join(extDir, id, "package.json"), "utf8"));
-  return { id, version: p.version, name: p.displayName.split(" — ")[0] };
-});
-writeFileSync(join(dist, "extensions.json"), JSON.stringify(extensions, null, 2));
-
 /* ---------- Outils ---------- */
 const manifests = [];
 const toolsDir = join(rootDir, "tools");

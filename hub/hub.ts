@@ -12,9 +12,9 @@ import * as folder from "./folder.ts";
 import { splitName, TRASH } from "./library.ts";
 
 /**
- * Lanceur de Fabric : les outils puis les fichiers récents, parcourus aux flèches. Sur le bureau, un outil montre ses
+ * Lanceur de Fabric : les fichiers épinglés et les outils, parcourus aux flèches. Sur le bureau, un outil montre ses
  * fichiers dans la même liste (folder.ts) ; « + nouveau » en crée un (← → : modèle, texte tapé : son nom). Dans le
- * navigateur, l'outil crée directement un document. Les outils viennent de dist/tools.json.
+ * navigateur, l'outil crée directement un document, et les derniers restent listés : rien d'autre n'y mène. Les outils viennent de dist/tools.json.
  */
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
@@ -34,18 +34,12 @@ interface Item {
   line?: string;
   where?: string;
   at?: number;
-  /** Extension VS Code (ligne du groupe « vs code »). */
-  ext?: Extension;
 }
 
-interface Extension { id: string; name: string; version: string }
-const extActions = (e: Extension) => ["ouvrir VS Code", `installer ${e.version}`];
-
-/** Fichiers récents montrés à l'accueil. */
+/** Fichiers récents montrés à l'accueil, dans le navigateur seulement. */
 const RECENTS = 3;
 
 let tools: ToolManifest[] = [];
-let extensions: Extension[] = [];
 let shown: Item[] = [];
 let index = 0;
 /** Modèle choisi (← →) par outil. */
@@ -120,10 +114,9 @@ const help = () => [
   "dossier         ouvrir le dossier des documents",
   "taches          tâches et semaines (Ctrl+Espace)",
   "Maj+Entrée      ouvrir dans une nouvelle fenêtre",
-  "Ctrl+Entrée     ouvrir dans VS Code (SPEC, fichiers récents)",
+  "Ctrl+Entrée     ouvrir dans VS Code (SPEC, fichiers)",
   "clic droit      épingler à l'accueil, versions précédentes, ranger",
-  "Ctrl+K          dans un outil : aller à un autre document",
-  "Suppr           retirer un fichier des récents"
+  "Ctrl+K          dans un outil : aller à un autre document"
 ].join("\n");
 
 /** VS Code sur un fichier, ou sur le dossier des documents de l'outil. */
@@ -137,14 +130,6 @@ async function folderOf(id: string): Promise<string> {
   const dir = path.join(await files.dataDir(), id);
   await fs.mkdir(dir);
   return dir;
-}
-
-async function runExtension(ext: Extension): Promise<void> {
-  if (!chosen.get(`code:${ext.id}`)) { await openInCode(await folderOf(ext.id)); return; }
-  animate("busy", 4000);
-  say(`Installation de ${ext.name}…`);
-  try { say(`Installé dans VS Code : ${await shell.installExtension(ext.id)}. Recharge la fenêtre de VS Code.`); }
-  catch (e) { say(`Installation impossible : ${(e as Error).message ?? e}`); }
 }
 
 /* ---------- Fichiers d'un outil ---------- */
@@ -308,7 +293,7 @@ function popup(x: number, y: number, lines: MenuLine[]): void {
 
 type MenuLine = [label: string, key: string, run: () => unknown];
 
-/** Lignes communes à un fichier, qu'il soit dans un dossier ou dans les récents. */
+/** Lignes communes à un fichier, qu'il soit dans un dossier, épinglé ou trouvé par son contenu. */
 function fileLines(file: string): MenuLine[] {
   const tool = toolForFile(tools, file), pinned = isPinned(file);
   if (!tool) return [];
@@ -449,8 +434,7 @@ function items(): Item[] {
     { key: "tasks", group, name: "tâches", row: "tasks", where: day.text },
     ...(trashed ? [{ key: "trash", group, name: "corbeille", row: "trash" as const, where: `${trashed} élément${trashed > 1 ? "s" : ""} à reprendre au besoin` }] : []),
     // Au repos, les derniers seulement ; dès qu'on tape, tous restent trouvables.
-    ...recents.filter(r => !r.pin).slice(0, input().value.trim() ? undefined : RECENTS).map(recent("récents")),
-    ...(platform.kind === "web" ? [] : extensions).map((e): Item => ({ key: `code:${e.id}`, group: "vs code", name: e.id, ext: e }))
+    ...(desktop ? [] : recents.filter(r => !r.pin).slice(0, input().value.trim() ? undefined : RECENTS).map(recent("récents")))
   ];
 }
 
@@ -514,12 +498,6 @@ function row(item: Item, n: number): HTMLLIElement {
     name.style.gridColumn = "2 / 5";
     li.append(mark, name, span("opt", when(item.at!)));
     li.oncontextmenu = ev => { ev.preventDefault(); select(n); recentMenu(ev.clientX, ev.clientY, item); };
-  } else if (item.ext) {
-    const opt = span("opt");
-    const label = extActions(item.ext)[chosen.get(item.key) ?? 0]!;
-    if (n === index) opt.append(tag("b", "⇥ "), label);
-    else opt.append(label);
-    li.append(mark, span("name", item.name), span("meter"), span("what", `extension ${item.ext.name}`), opt);
   } else {
     const t = item.tool!;
     // Activité : un carré par fichier récent de l'outil, cinq au plus.
@@ -657,13 +635,6 @@ async function drawInfo(item: Item | undefined, name: string): Promise<void> {
   // Dans `data/`, le début du chemin est toujours le même : seule la suite est montrée (le chemin entier au survol).
   const short = (p: string) => (p.toLowerCase().startsWith(dir.toLowerCase()) ? `data${p.slice(dir.length).replaceAll("\\", "/")}` : p);
   const column = (label: string, value: string) => { const d = document.createElement("div"); d.append(span("", label), span("", short(value))); d.title = value; return d; };
-  if (item?.ext) {
-    box.replaceChildren(
-      column("Extension", `${item.ext.name} ${item.ext.version}`),
-      column("Dossier", path.join(dir, item.ext.id))
-    );
-    return;
-  }
   if (inFolder()) {
     box.replaceChildren(
       item?.row === "new" ? column("Nouveau", input().value.trim() || "nom automatique") : column("Choisi", item?.entry?.name ?? item?.name ?? ""),
@@ -723,7 +694,6 @@ async function run(): Promise<void> {
   else if (cmd.type === "tool" && (cmd.name || (!desktop && item?.tool?.id !== cmd.tool))) await create(tools.find(t => t.id === cmd.tool)!, cmd.name);
   else if (item?.row === "tasks") { clear(); openTasks(); }
   else if (item?.row === "trash") await guard(() => go(TRASH));
-  else if (item?.ext) await runExtension(item.ext);
   else if (item?.file) await openFile(item.file);
   else if (item?.tool?.single && desktop) await guard(() => openSingle(item.tool!));
   else if (item?.tool) { if (desktop) await guard(() => go(alias(item.tool!))); else askName(item); }
@@ -760,13 +730,12 @@ function keyboard(e: KeyboardEvent): void {
   if (mod && e.key === "Enter" && item) {
     e.preventDefault();
     if (inFolder()) { void openInCode(item.entry?.path ?? folder.dir()); return; }
-    const id = item.ext?.id ?? (item.tool && alias(item.tool));
     if (item.file) void openInCode(item.file);
-    else if (id && extensions.some(x => x.id === id)) void folderOf(id).then(openInCode);
+    else if (item.tool?.id === "spec") void folderOf(alias(item.tool)).then(openInCode);
     return;
   }
   if (mod || e.altKey) return;
-  const templates = item?.ext ? extActions(item.ext) : item && !item.file && (item.row === "new" || !desktop) ? item.tool?.templates : undefined;
+  const templates = item && !item.file && (item.row === "new" || !desktop) ? item.tool?.templates : undefined;
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
     if (shown.length) select((index + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length);
@@ -780,7 +749,7 @@ function keyboard(e: KeyboardEvent): void {
   else if (e.key === "Tab" && field.value && !e.shiftKey && complete(field.value, ready()) !== field.value) { e.preventDefault(); field.value = complete(field.value, ready()); render(); }
   else if (e.key === "Tab" && templates) {
     e.preventDefault();
-    const id = item!.ext ? item!.key : item!.tool!.id;
+    const id = item!.tool!.id;
     chosen.set(id, ((chosen.get(id) ?? 0) + (e.shiftKey ? -1 : 1) + templates.length) % templates.length);
     draw();
   }
@@ -792,7 +761,6 @@ function keyboard(e: KeyboardEvent): void {
 async function main(): Promise<void> {
   void win.fit(820, 660);
   tools = await listTools();
-  extensions = await fetch("extensions.json").then(r => (r.ok ? r.json() : [])).catch(() => []);
   // Au retour d'un outil, on retrouve le dossier d'où il a été ouvert.
   if (desktop) await folder.init();
   render();

@@ -93,8 +93,6 @@ export interface Platform {
     open(path: string): Promise<void>;
     /** VS Code sur un fichier ou un dossier (bureau seulement). */
     vscode(path: string): Promise<void>;
-    /** Installe dans VS Code le dernier paquet de `extensions/<id>/releases/` ; renvoie son nom. */
-    installExtension(id: string): Promise<string>;
   };
   fonts: {
     systemDirs(): Promise<string[]>;

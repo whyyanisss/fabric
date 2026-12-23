@@ -43,8 +43,7 @@ export const web: Platform = {
   shell: {
     actions: p => (p.startsWith("download:") ? [] : [{ label: "Ouvrir", run: () => void openFile(p) }]),
     open: openFile,
-    vscode: async () => { throw new Error("VS Code : application de bureau seulement."); },
-    installExtension: async () => { throw new Error("VS Code : application de bureau seulement."); }
+    vscode: async () => { throw new Error("VS Code : application de bureau seulement."); }
   },
   fonts: webFonts,
   bus: {
