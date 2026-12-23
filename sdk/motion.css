@@ -1,0 +1,85 @@
+/*
+ * Mouvement commun à toutes les pages de Fabric (ajouté en tête par scripts/build.mjs) ; sdk/motion.ts fait le reste.
+ * Court (moins de 0,3 s), avec un léger dépassement ; jamais d'attente avant d'agir. On anime `scale` et `translate`,
+ * pas `transform`, que les outils emploient déjà.
+ */
+@media (prefers-reduced-motion:no-preference){
+:root{--pop:cubic-bezier(.34,1.56,.64,1);--out:cubic-bezier(.2,.9,.25,1)}
+
+/* Boutons : ils s'enfoncent vite et remontent avec du ressort. */
+button{transition:scale .24s var(--pop),background-color .12s,border-color .12s,color .12s}
+button:not(:disabled):active{scale:.95;transition-duration:.05s}
+.ctxmenu button:not(:disabled):active,.menu button:not(:disabled):active,.pick:active,.fx-list button:active{scale:.985}
+#theme{transition:scale .3s var(--pop),rotate .4s var(--pop)}
+#theme:hover{scale:1.12;rotate:-14deg}
+#send:hover{scale:1.08}
+#send:not(:disabled):active{scale:.9}
+#top .logo::before,.fx-tasks .t-home::before,#head .mark{display:inline-block;transition:translate .24s var(--pop)}
+#top .logo:hover::before,.fx-tasks .t-home:hover::before,#head button:hover .mark{translate:-3px 0}
+
+/* Curseur en route d'une commande à l'autre (motion.ts, glide). */
+.fx-ring{position:fixed;inset:0;z-index:2147483000;pointer-events:none;outline:2px solid var(--t-sel,var(--sel));outline-offset:1px}
+:root .fx-hush:focus-visible{outline-color:transparent!important}
+
+/* Ligne choisie : le fond est à part, pour glisser d'une ligne à l'autre. */
+:root #menu,:root .rows,:root .fx-palette ul,:root .fx-tasks ul{isolation:isolate}
+:root #menu [role=option],:root .rows .row,:root .fx-palette [role=option],:root .fx-tasks li{position:relative}
+:root #menu [aria-selected=true],:root .rows .row[aria-selected=true],:root .fx-palette li[aria-selected=true],:root .fx-tasks li[aria-selected=true]{background:none}
+:root #menu [aria-selected=true]::after,:root .rows .row[aria-selected=true]::after,:root .fx-palette li[aria-selected=true]::after,:root .fx-tasks li[aria-selected=true]::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:9px;background:var(--t-hover,var(--hover))}
+:root .rows .row[aria-selected=true]{content-visibility:visible}
+/* Une ligne qui arrive de côté n'ouvre pas de barre de défilement. */
+:root #screen,:root .rows{overflow-x:hidden}
+
+/* Ce qui s'ouvre sort de l'endroit cliqué. */
+.ctxmenu,body>.menu,.popover,#treepick,.spec-slash{transform-origin:0 0;animation:m-menu .2s var(--pop)}
+.menu .ctxmenu{transform-origin:50% 0}
+#quickbar,#treebar,#mathbar{animation:m-bar .22s var(--pop)}
+.helpsheet,.fx-modal,.sheet-back>.box{animation:m-sheet .28s var(--pop)}
+.fx-back,.sheet-back,.ae-back{animation:m-fade .14s ease-out}
+.fx-toast{animation:m-toast .34s var(--pop)}
+@keyframes m-menu{from{opacity:0;scale:.92;translate:0 -5px}}
+@keyframes m-bar{from{opacity:0;scale:.9;translate:0 5px}}
+@keyframes m-sheet{from{opacity:0;scale:.95;translate:0 12px}}
+@keyframes m-toast{from{opacity:0;translate:36px 0;scale:.94}}
+@keyframes m-fade{from{opacity:0}}
+
+/* Panneaux Ctrl+K, tâches, versions : la sortie aussi, sans rien bloquer. */
+.fx-palette,.fx-tasks,.fx-versions{opacity:0;translate:0 -10px;scale:.975;transition:opacity .12s,translate .12s,scale .12s,display .12s allow-discrete,overlay .12s allow-discrete}
+.fx-tasks{translate:0 14px;scale:1}
+:is(.fx-palette,.fx-tasks,.fx-versions)[open]{opacity:1;translate:0 0;scale:1;transition:opacity .14s,translate .3s var(--pop),scale .3s var(--pop),display .3s allow-discrete,overlay .3s allow-discrete}
+:is(.fx-palette,.fx-tasks,.fx-versions):not([open]){pointer-events:none}
+:is(.fx-palette,.fx-tasks,.fx-versions)::backdrop{opacity:0;transition:opacity .14s,display .14s allow-discrete,overlay .14s allow-discrete}
+:is(.fx-palette,.fx-tasks,.fx-versions)[open]::backdrop{opacity:1}
+@starting-style{
+  :is(.fx-palette,.fx-versions)[open]{opacity:0;translate:0 -16px;scale:.95}
+  .fx-tasks[open]{opacity:0;translate:0 22px}
+  :is(.fx-palette,.fx-tasks,.fx-versions)[open]::backdrop{opacity:0}
+}
+.fx-tasks li.ticked input[type=checkbox]{animation:m-tick .36s var(--pop)}
+@keyframes m-tick{from{scale:.4}45%{scale:1.45}}
+
+/* Arrivée sur une page (classe posée puis retirée par look.ts) : les blocs se posent l'un après l'autre. */
+.enter :is(#head,#top,#title,#term>h1,#box,#keys,#panel,#ws,#props,#status){animation:m-rise .42s var(--out) backwards}
+.enter :is(#title,#term>h1){animation-delay:.04s}
+.enter #box,.enter #ws{animation-delay:.08s}
+.enter :is(#keys,#status){animation-delay:.16s}
+.enter #app:not(:has(#box)) #panel{animation-name:m-left}
+.enter #app:not(:has(#box)) #props{animation-name:m-right}
+.enter #box :is(#panel,#ws,#props){animation:none}
+@keyframes m-rise{from{opacity:0;translate:0 14px}}
+@keyframes m-left{from{opacity:0;translate:-22px 0}}
+@keyframes m-right{from{opacity:0;translate:22px 0}}
+
+/* D'une page à l'autre : fondu sur le même papier, les carpes continuent leur route. */
+@view-transition{navigation:auto}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.16s}
+/* Thème : l'encre s'étend depuis le bouton (look.ts). */
+.flip::view-transition-old(root),.flip::view-transition-new(root){animation:none;mix-blend-mode:normal}
+.flip *,.flip *::before,.flip *::after{transition:none!important}
+
+/* MIPS : le registre qui vient de changer, et la ligne exécutée. */
+.regs tr.chg td{animation:m-flash .5s ease-out}
+.trow.exec .num{animation:m-num .24s var(--pop)}
+@keyframes m-flash{from{background:var(--c-mem);color:var(--surface)}}
+@keyframes m-num{from{scale:1.25}}
+}

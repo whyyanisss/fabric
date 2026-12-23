@@ -78,6 +78,7 @@ export async function openVersions(file: string, changed: (file: string, copy: b
   const title = el("header"), menu = el("ul"), diff = el("div", "v-diff"), foot = el("footer");
   title.append(el("b", "", path.basename(file)), el("span", "", " · versions précédentes"));
   menu.tabIndex = 0;
+  menu.dataset.arrows = "y";
   menu.setAttribute("role", "listbox");
   menu.setAttribute("aria-label", "Dates");
   const hint = el("span", "", "↑↓ choisir · ↵ restaurer · échap fermer");

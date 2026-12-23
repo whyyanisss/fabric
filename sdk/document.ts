@@ -3,7 +3,7 @@ import { Autosave } from "./autosave.ts";
 import { fs, openDialog, saveDialog, watchFiles } from "./native.ts";
 import { platform } from "./platform/index.ts";
 import * as path from "./path.ts";
-import { newPath } from "./data.ts";
+import { HUB_FOLDER, newPath } from "./data.ts";
 import * as ui from "./ui.ts";
 import { keepVersion } from "./versions-store.ts";
 import { win } from "./window.ts";
@@ -262,6 +262,8 @@ export async function openDocument(o: DocumentOptions): Promise<DocumentSession 
     return null;
   }
   addRecent(file, o.tool);
+  // Un outil à fichier unique n'est dans aucun dossier : on en revient à l'accueil, pas au dernier dossier parcouru.
+  if ((await listTools()).find(t => t.id === o.tool)?.single) sessionStorage.removeItem(HUB_FOLDER);
   const session = new DocumentSession(platform.kind === "desktop" ? o : { ...o, autosave: false }, file, text);
   // L'état trouvé à l'ouverture, puis une version de temps en temps pendant le travail.
   void keepVersion(file, text, true);

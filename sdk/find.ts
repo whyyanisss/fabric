@@ -31,6 +31,13 @@ export async function scan(disk: FindDisk, root: string): Promise<Found[]> {
   return out;
 }
 
+/** Sépare les fichiers du dossier de `here` (le document ouvert) des autres ; l'ordre de chaque groupe est gardé. */
+export function splitNear(files: string[], here: string): { near: string[]; far: string[] } {
+  const dir = path.dirname(here), near: string[] = [], far: string[] = [];
+  for (const f of files) (here && path.samePath(path.dirname(f), dir) ? near : far).push(f);
+  return { near, far };
+}
+
 /** Recherche dans le contenu ; le texte de chaque fichier est gardé jusqu'à ce que sa date change. */
 export class Contents {
   private readonly cache = new Map<string, { at: number | null; lines: string[] }>();

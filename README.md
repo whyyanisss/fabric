@@ -9,8 +9,8 @@ ranger dans des dossiers (clic droit ou glisser), les supprimer (`data/.corbeill
 SPEC emmène ses images et garde ses liens vers les sources Verilog.
 
 - **Chercher** : la liste filtre sur les noms ; à partir de trois lettres, elle cherche aussi dans le texte des documents.
-- **Ctrl+K**, dans un outil : aller à un autre document (nom ou mots du contenu), à un outil ou aux versions, sans repasser
-  par le lanceur. Maj+Entrée ouvre dans une nouvelle fenêtre.
+- **Ctrl+K**, dans un outil : aller à un autre document (nom ou mots du contenu ; ceux du même dossier d'abord), à un outil ou aux versions, sans repasser
+  par le lanceur. À droite, l'aperçu : la page (SPEC), le schéma (CMOS) ou le code (MIPS), à l'endroit des mots cherchés. Maj+Entrée ouvre dans une nouvelle fenêtre.
 - **Épingler** : clic droit sur un fichier ; il reste en tête de l'accueil.
 - **Bin** (la corbeille) : la ligne « bin » apparaît quand il contient quelque chose ; Entrée remet un fichier à sa place.
   « flush bin » supprime tout pour de bon, après confirmation. Les fichiers sont dans `data/.corbeille/`.
@@ -24,6 +24,8 @@ fabric/
   src-tauri/        coque native (Rust, minimale) : fichiers, polices de la machine, ouverture dans le système
   sdk/              API commune aux outils : native (fichiers, polices), path, ui (toasts, modales), tools, window
                     theme.css : style commun (celui de SPEC) des outils
+                    studio.css : coque « comme le lanceur » de SPEC, CMOS et MIPS ; console.css : celle de Tracfin et Elastic
+                    motion.css, motion.ts : animations communes à toutes les pages (coupées si Windows les désactive)
   hub/              lanceur : outils et leurs fichiers (data/<outil>/), fichiers épinglés
   tools/
     spec/           SPEC : éditeur de documentation technique (migré de l'extension VS Code)
@@ -37,14 +39,23 @@ fabric/
     dev-browser.mjs lance Fabric sans Tauri (npm start) ou sert de banc d'essai (commandes natives par Node)
 ```
 
+## Flèches
+
+Dans le lanceur comme dans les outils, **Ctrl+flèches** passe d'une zone à l'autre (barre, panneaux, plan de travail) et les
+**flèches** vont d'une commande à sa voisine. Entrée active, Échap revient au travail. Ce que les flèches font déjà passe avant :
+listes, objets choisis, cases des tableaux. Au bout d'une liste ou au bord du tableau MIPS, elles continuent vers les boutons ; tout en haut, « fabric » ramène au lanceur.
+
 ## Tâches
 
 **Ctrl+Espace**, dans le lanceur comme dans les outils, ouvre la liste de tâches (dans le lanceur, aussi par la ligne
-« tâches » ou le bas de la fenêtre) : Entrée ajoute, ↑↓ choisit, Entrée coche,
-F2 modifie, Suppr retire (Ctrl+Z reprend), Échap ferme. Elle est gardée dans `data/.taches.json`.
+« tâches » ou le bas de la fenêtre) : Entrée ajoute, ↑↓ va des tâches au champ puis à la barre du haut, Entrée coche,
+F2 modifie, Suppr retire (Ctrl+Z reprend). Échap ou « ← », en haut, ramène au document ou au dossier d'où l'on vient. Elle est gardée dans `data/.taches.json`.
 
 Une échéance s'écrit dans la tâche : « pour vendredi », « avant le 12/01 », « @demain ». Les tâches datées passent devant, et
 la ligne « tâches » du lanceur résume la journée : retards, échéances du jour, prochain bloc de la semaine.
+
+Un premier mot en majuscules est le tag de la tâche (« ARCHI | Exam et TD ») : même couleur que les blocs du planning qui commencent par ce
+mot, dont les heures sont comptées ensemble. Un bloc nommé « ARCHI » place toutes les tâches de ce tag.
 
 L'onglet **Semaine** planifie semaine par semaine (← →). Chaque semaine commence vide : « partir de la semaine type » la
 remplit avec le modèle, « copier sur la suivante » la reporte, « vider » ôte ses blocs, Ctrl+Z annule. Tout est dans `data/.semaine.json`.
@@ -59,13 +70,15 @@ Avec `npm start` seulement (la banque passe par le serveur local).
 - **Banque** : crée une application sur [enablebanking.com](https://enablebanking.com), relie-y tes comptes (mode
   « restricted production »), puis choisis dans l'outil le fichier `.pem` téléchargé. Lecture seule. La clé reste où
   elle est ; les réglages sont dans `%APPDATA%\com.fabric.launcher\tracfin-bank.json`.
-- **Salaire** : importe une fiche de paie (taux, majorations, retenues) puis les « Bilans » PDF de Kelio. Les heures d'un mois
-  civil sont payées avec la fiche du mois suivant. Le montant reste une estimation.
-- **Vue d'ensemble** : les prélèvements, les virements vers un livret et la paie encore attendus ce mois-ci, et ce qu'il
-  resterait. Une paie aux heures incomplètes est affichée mais pas comptée. Un clic sur une
-  catégorie montre ses opérations.
-- **Opérations** : changer la catégorie d'une ligne vaut pour toutes celles du même commerçant, passées et à venir. Les
+- **Clavier** : taper cherche dans toutes les opérations ; ↑↓ choisit une ligne, dont le détail est à droite ; ←→ change de
+  mois ; Alt+1 à 4 change de vue.
+- **Mois** : « tout » montre la dépense cumulée jour par jour. Le trait rouge est la moyenne des mois précédents, l'ambre ce
+  qui la dépasse ; sur une catégorie, un dépassement net (plus de 25 % et de 20 €). « Fin du mois » : le solde, moins les
+  prélèvements et virements vers un livret attendus, plus la paie estimée, sauf si ses heures sont incomplètes.
+- **Catégories** : changer celle d'une opération vaut pour toutes celles du même commerçant, passées et à venir. Les
   règles automatiques sont dans `src/core/budget.ts`.
+- **Salaire** : « + bilan kelio ou fiche de paie » reconnaît seul le PDF. Les heures d'un mois civil sont payées avec la
+  fiche du mois suivant. Le montant reste une estimation : primes exceptionnelles, retards et jours fériés ne sont pas comptés.
 - Les données sont dans `data/tracfin/`, hors du dépôt.
 
 ## Ajouter un outil
@@ -126,6 +139,7 @@ construction de l'installeur NSIS (artefact `fabric-installeur-windows` de l'ex�
 
 ```
 npm run build          # construit dist/
+npm run icon           # redessine l'icône à toutes les tailles (scripts/icon.mjs)
 npm run watch          # reconstruction continue (F5 dans la fenêtre pour recharger)
 npm run dev:browser    # banc d'essai : http://localhost:5179 (dialogues remplacés par une saisie de chemin)
 npm test               # tests du SDK et de chaque outil

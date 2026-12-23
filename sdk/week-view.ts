@@ -12,32 +12,36 @@
  */
 
 import { rewrite } from "./locked.ts";
+import { glide } from "./motion.ts";
 import { platform } from "./platform/index.ts";
 import * as path from "./path.ts";
+import { splitTag, tagKey } from "./text.ts";
 import * as week from "./week-plan.ts";
 import type { Block, Plan, WeekKey } from "./week-plan.ts";
 
 export const WEEK_CSS = `
-.fx-tasks.week{width:min(1180px,calc(100vw - 32px));max-height:calc(100vh - 48px);height:calc(100vh - 48px);margin:24px auto auto}
+.fx-tasks.week{width:min(1240px,calc(100vw - 32px));padding-top:12px;gap:8px}
+.fx-tasks.week .t-box{flex:1}
 .fx-tasks .t-week{display:none;flex:1;min-height:0}
 .fx-tasks.week .t-week{display:flex}
 .fx-tasks.week .t-list{display:none}
-.fx-tasks .w-side{flex:none;width:170px;display:flex;flex-direction:column;gap:2px;padding:10px 10px 10px 16px;border-right:1px solid var(--t-line);overflow:auto}
-.fx-tasks .w-side h3{margin:8px 0 4px;font:inherit;font-size:11px;color:var(--t-mut);text-transform:lowercase}
+.fx-tasks .w-side{flex:none;width:200px;display:flex;flex-direction:column;padding:12px 8px;border-right:1px solid var(--t-line);overflow:auto}
+.fx-tasks .w-side h3{margin:14px 10px 2px;font:inherit;font-size:11px;color:var(--t-dim)}
 .fx-tasks .w-side h3:first-child{margin-top:0}
-.fx-tasks .w-chip{padding:3px 6px;border-radius:5px;cursor:grab;word-break:break-word}
+.fx-tasks .w-chip{padding:2px 10px 2px calc(10px + 2ch);text-indent:-2ch;border-radius:9px;color:var(--t-fg);line-height:20px;cursor:grab;word-break:break-word}
+.fx-tasks .w-chip::before{content:"· ";color:var(--t-dim)}
+.fx-tasks .w-chip small{text-indent:0}
 .fx-tasks .w-chip:hover{background:var(--t-hover)}
 .fx-tasks .w-chip.placed{color:var(--t-mut)}
 .fx-tasks .w-chip small{display:block;font-size:11px}
-.fx-tasks .w-tot{display:flex;gap:6px;font-size:12px}
+.fx-tasks .w-tot{display:flex;gap:6px;padding:1px 10px;font-size:12px;color:var(--t-fg)}
 .fx-tasks .w-tot span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fx-tasks .w-tot span:last-child{color:var(--t-mut);white-space:nowrap}
 .fx-tasks .w-main{flex:1;min-width:0;display:flex;flex-direction:column}
 .fx-tasks .w-nav{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:6px 12px 6px 8px;border-bottom:1px solid var(--t-line);font-size:12px;white-space:nowrap}
-.fx-tasks .w-nav button{padding:3px 8px;border-radius:5px;color:var(--t-mut);cursor:pointer}
+.fx-tasks .w-nav button{padding:3px 8px;border-radius:9px;color:var(--t-mut);cursor:pointer}
 .fx-tasks .w-nav button:hover{background:var(--t-hover);color:var(--t-fg)}
 .fx-tasks .w-nav button[aria-pressed="true"]{color:var(--t-sel)}
-.fx-tasks .w-nav b{min-width:28ch;text-align:center;font-weight:600}
 .fx-tasks .w-nav .w-state{flex:1;padding:0 8px;color:var(--t-mut);font-size:11px;overflow:hidden;text-overflow:ellipsis}
 .fx-tasks .w-nav [hidden]{display:none}
 .fx-tasks .w-head{position:sticky;top:0;z-index:2;background:var(--t-bg);display:grid;grid-template-columns:44px repeat(7,1fr);border-bottom:1px solid var(--t-line);font-size:12px;color:var(--t-mut)}
@@ -50,16 +54,22 @@ export const WEEK_CSS = `
   background:repeating-linear-gradient(to bottom,var(--t-line) 0 1px,transparent 1px calc(var(--w-h) / 2),color-mix(in srgb,var(--t-line) 45%,transparent) calc(var(--w-h) / 2) calc(var(--w-h) / 2 + 1px),transparent calc(var(--w-h) / 2 + 1px) var(--w-h))}
 .fx-tasks .w-col.today{background-color:color-mix(in srgb,var(--t-sel) 5%,transparent)}
 .fx-tasks .w-col.drop{background-color:var(--t-hover)}
-.fx-tasks .w-b{position:absolute;box-sizing:border-box;padding:1px 6px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;border-radius:5px;border-left:3px solid hsl(var(--w-hue) 50% 42%);
-  background:hsl(var(--w-hue) 70% 93%);color:#17171a;font-size:12px;line-height:1.25;overflow:hidden;cursor:grab;user-select:none}
-:root[data-theme=dark] .fx-tasks .w-b{background:hsl(var(--w-hue) 30% 22%);color:#e8e8e6;border-left-color:hsl(var(--w-hue) 55% 60%)}
+.fx-tasks .w-b{position:absolute;box-sizing:border-box;padding:1px 6px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;border-radius:3px;
+  font-size:12px;line-height:1.25;overflow:hidden;cursor:grab;user-select:none}
+/* Aplat franc, le nom à la teinte du tag : blocs du planning et tags des tâches. En oklch, toutes les teintes ont la même clarté. */
+.fx-tasks{--w-fill:.86 .085;--w-ink:.31 .08}
+:root[data-theme=dark] .fx-tasks{--w-fill:.42 .095;--w-ink:.95 .035}
+.fx-tasks .w-b,.fx-tasks .t-tag{color:oklch(var(--w-ink) var(--w-hue));background:oklch(var(--w-fill) var(--w-hue))}
+.fx-tasks .t-tag{display:inline-block;padding:0 6px;border-radius:3px;font-size:11px;font-weight:600;line-height:18px;text-indent:0}
 .fx-tasks .w-b.sel{box-shadow:0 0 0 2px var(--t-sel)}
 :root .fx-tasks .w-col .w-b.ghost{pointer-events:none;z-index:3;border:2px dashed var(--t-sel);background:color-mix(in srgb,var(--t-sel) 22%,var(--t-bg));color:var(--t-fg);font-size:11px}
-.fx-tasks .w-b b{display:block;font-weight:600;word-break:break-word}
+.fx-tasks .w-b .w-name{max-width:100%;word-break:break-word}
+.fx-tasks .w-b b{font-weight:600}
 .fx-tasks .w-b .w-end,.fx-tasks .w-b .w-top{position:absolute;left:0;right:0;bottom:0;height:6px;cursor:ns-resize}
 .fx-tasks .w-b .w-top{top:0;bottom:auto}
 .fx-tasks .w-b input{width:100%;text-align:center;font-weight:600;outline:none;box-shadow:0 1px 0 var(--t-sel)}
 .fx-tasks .w-now{position:absolute;left:0;right:0;height:0;border-top:2px solid var(--t-sel);pointer-events:none}
+.fx-tasks .w-side .w-empty{margin:0;padding:2px 10px}
 .fx-tasks .w-empty{color:var(--t-mut);font-size:12px}
 `;
 
@@ -72,8 +82,12 @@ let PX_MIN = HOUR / 60;
 export interface WeekHost {
   /** Tâches à faire, proposées à gauche pour être glissées sur la grille. */
   todo(): { id: string; text: string }[];
+  /** Toutes les tâches : leurs tags ont une teinte, comme ceux des blocs. */
+  all(): { text: string }[];
   /** Rend le clavier au panneau (après une saisie). */
   focus(): void;
+  /** La semaine affichée, écrite dans le grand titre du panneau. */
+  title(text: string): void;
 }
 
 let root: HTMLElement;
@@ -84,7 +98,7 @@ let grid: HTMLElement;
 let cols: HTMLElement[] = [];
 let host: WeekHost;
 
-let nav: { label: HTMLElement; state: HTMLElement; now: HTMLButtonElement; type: HTMLButtonElement; copy: HTMLButtonElement; fill: HTMLButtonElement; empty: HTMLButtonElement };
+let nav: { state: HTMLElement; now: HTMLButtonElement; type: HTMLButtonElement; copy: HTMLButtonElement; fill: HTMLButtonElement; empty: HTMLButtonElement };
 
 let plan: Plan = { type: [], weeks: {} };
 /** Semaine affichée. « now » suit le calendrier, même si la fenêtre reste ouverte plusieurs jours. */
@@ -212,7 +226,6 @@ function buildNav(): HTMLElement {
     return b;
   };
   nav = {
-    label: el("b", { "aria-live": "polite" }),
     state: el("span", { class: "w-state", "aria-live": "polite" }),
     now: button("aujourd’hui", "Revenir à la semaine en cours", () => go("now")),
     type: button("semaine type", "Le modèle à reprendre dans une semaine vide", () => go(at === "type" ? "now" : "type")),
@@ -223,7 +236,7 @@ function buildNav(): HTMLElement {
   const prev = button("‹", "Semaine précédente (←)", () => step(-1)), next = button("›", "Semaine suivante (→)", () => step(1));
   prev.setAttribute("aria-label", "Semaine précédente");
   next.setAttribute("aria-label", "Semaine suivante");
-  bar.append(prev, nav.label, next, nav.now, nav.state, nav.fill, nav.empty, nav.copy, nav.type);
+  bar.append(prev, next, nav.now, nav.state, nav.fill, nav.empty, nav.copy, nav.type);
   return bar;
 }
 
@@ -258,8 +271,19 @@ function dayAt(clientX: number): number {
   return best;
 }
 
-export function show(): void {
-  void sync();
+export const show = (): Promise<void> => sync();
+
+/** Teinte de chaque tag : les blocs d'abord, pour qu'elle reste la même d'une semaine à l'autre. */
+export const colours = (): Map<string, number> =>
+  week.palette([...[plan.type, ...Object.keys(plan.weeks).sort().map(k => plan.weeks[k]!)].flat(), ...host.all().filter(t => splitTag(t.text).tag)]);
+
+/** Un texte, son tag à part s'il en a un. */
+export function tagged(text: string, hues: Map<string, number>): Node[] {
+  const { tag, rest } = splitTag(text);
+  if (!tag) return [document.createTextNode(rest)];
+  const chip = el("b", { class: "t-tag" }, tag);
+  chip.style.setProperty("--w-hue", String(hues.get(tagKey(text)) ?? 220));
+  return rest ? [chip, document.createTextNode(` ${rest}`)] : [chip];
 }
 
 /** Hauteur d'une heure pour que 6h–minuit tienne dans la place laissée au panneau (14 px au moins). */
@@ -284,7 +308,7 @@ function render(): void {
   fit();
   if (!blocks.some(b => b.id === selected)) selected = null;
   const lanes = week.lanes(blocks);
-  hues = week.palette([plan.type, ...Object.keys(plan.weeks).sort().map(k => plan.weeks[k]!)].flat()); // même couleur d'une semaine à l'autre
+  hues = colours();
   const ghost = root.querySelector(".w-b.ghost"); // un bloc en train d'être tiré reste visible si la grille se redessine
   for (const c of cols) c.replaceChildren();
   for (const b of blocks) {
@@ -318,7 +342,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) tick
 
 /** Barre de la semaine et dates des jours. */
 function renderHead(key: WeekKey, current: boolean): void {
-  nav.label.textContent = key === null ? "semaine type" : week.weekLabel(key);
+  host.title(key === null ? "semaine type" : week.weekLabel(key));
   renderState();
   nav.now.hidden = current;
   nav.fill.hidden = key === null || blocks.length > 0 || !plan.type.length;
@@ -332,13 +356,15 @@ function renderHead(key: WeekKey, current: boolean): void {
 /** Le bloc choisi et ses heures. */
 function renderState(): void {
   const b = blocks.find(x => x.id === selected);
-  nav.state.textContent = b ? `${b.text || "(sans nom)"} : ${week.when(b)}` : shownWeek() === null ? "modèle à reprendre dans une semaine vide" : "";
+  nav.state.textContent = b ? `${b.text || "(sans nom)"} : ${week.when(b)}` : "";
 }
 
 function blockNode(b: Block): HTMLElement {
   const n = el("div", { class: `w-b${b.id === selected ? " sel" : ""}`, "data-id": b.id, title: `${b.text || "(sans nom)"} — ${week.clock(b.start)} à ${week.clock(b.end)}` });
-  n.style.setProperty("--w-hue", String(hues.get(week.labelKey(b.text)) ?? 220));
-  n.append(el("span", { class: "w-top" }), el("b", {}, b.text || "(sans nom)"), el("span", { class: "w-end" }));
+  n.style.setProperty("--w-hue", String(hues.get(tagKey(b.text)) ?? 220));
+  const { tag, rest } = splitTag(b.text), name = el("div", { class: "w-name" });
+  name.append(el("b", {}, tag || rest || "(sans nom)"), tag && rest && ` ${rest}`);
+  n.append(el("span", { class: "w-top" }), name, el("span", { class: "w-end" }));
   n.addEventListener("pointerdown", e => { if (e.button === 0 && !(e.target as HTMLElement).matches("input")) grab(e, b, edgeOf(e.target as HTMLElement)); });
   n.addEventListener("dblclick", () => rename(b.id));
   return n;
@@ -346,21 +372,19 @@ function blockNode(b: Block): HTMLElement {
 
 function renderSide(): void {
   const todo = host.todo(), tot = week.totals(blocks);
-  const placed = new Map([...blocks].reverse().map(b => [week.labelKey(b.text), b]));
   const chip = (t: { text: string }) => {
-    const b = placed.get(week.labelKey(t.text)), c = el("div", { class: b ? "w-chip placed" : "w-chip", draggable: "true", title: "Glisser sur la grille" }, t.text);
+    const b = week.placeOf(blocks, t.text), c = el("div", { class: b ? "w-chip placed" : "w-chip", draggable: "true", title: "Glisser sur la grille" });
+    c.append(...tagged(t.text, hues));
     if (b) c.append(el("small", {}, week.when(b)));
     c.addEventListener("dragstart", e => { e.dataTransfer?.setData("text/x-fx-task", t.text); e.dataTransfer!.effectAllowed = "copy"; });
     return c;
   };
-  const of = (on: boolean) => todo.filter(t => placed.has(week.labelKey(t.text)) === on).map(chip), left = of(false), done = of(true);
+  const of = (on: boolean) => todo.filter(t => !!week.placeOf(blocks, t.text) === on).map(chip), left = of(false), done = of(true);
   side.replaceChildren(
     el("h3", {}, "tâches à placer"),
-    ...(left.length ? left : [el("p", { class: "w-empty" }, todo.length ? "Toutes sont placées." : "Aucune tâche à faire.")]),
+    ...(left.length ? left : [el("p", { class: "w-empty" }, todo.length ? "toutes placées" : "aucune")]),
     ...(done.length ? [el("h3", {}, "déjà placées"), ...done] : []),
-    el("h3", {}, "la semaine"),
-    ...(tot.length ? tot.map(t => { const r = el("div", { class: "w-tot" }); r.append(el("span", {}, t.text), el("span", {}, week.duration(t.minutes))); return r; })
-      : [el("p", { class: "w-empty" }, "Glisse dans une colonne pour poser un bloc.")])
+    ...(tot.length ? [el("h3", {}, "heures"), ...tot.map(t => { const r = el("div", { class: "w-tot" }); r.append(el("span", {}, t.text), el("span", {}, week.duration(t.minutes))); return r; })] : [])
   );
 }
 
@@ -368,6 +392,17 @@ function select(id: string | null): void {
   selected = id;
   for (const n of root.querySelectorAll<HTMLElement>(".w-b")) n.classList.toggle("sel", n.dataset.id === id);
   renderState();
+}
+
+/** Place du curseur : rien au-dessus de lui dans la grille. */
+export const atTop = (): boolean => selected === null || selected === week.neighbour(blocks, null, 1);
+export const current = (): HTMLElement | null => root.querySelector<HTMLElement>(".w-b.sel");
+/** Le curseur quitte la grille : plus de bloc choisi, Suppr n'ôte rien. */
+export const leave = (): void => select(null);
+/** On entre dans la grille : le bloc déjà choisi, sinon le premier. */
+export function enter(): HTMLElement | null {
+  select(selected ?? week.neighbour(blocks, null, 1));
+  return current();
 }
 
 /** Les écouteurs sont posés en capture : le panneau arrête la propagation des événements de souris. */
@@ -450,7 +485,7 @@ function rename(id: string, fresh = false): void {
   editing = id;
   const input = el("input", { type: "text", spellcheck: "true", "aria-label": "Nom du bloc", placeholder: "Nom du bloc" });
   input.value = b.text;
-  const title = node.querySelector("b")!;
+  const title = node.querySelector(".w-name")!;
   const finish = (keep: boolean) => {
     if (editing !== id) return;
     editing = null;
@@ -486,7 +521,14 @@ export function key(e: KeyboardEvent): boolean {
   }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !mod && !e.altKey && !e.shiftKey) { e.preventDefault(); step(e.key === "ArrowLeft" ? -1 : 1); return true; }
   const vertical = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0, horizontal = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
-  if (vertical && !mod && !e.altKey && !e.shiftKey) { e.preventDefault(); select(week.neighbour(blocks, selected, vertical)); return true; }
+  if (vertical && !mod && !e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    const from = current()?.getBoundingClientRect();
+    select(week.neighbour(blocks, selected, vertical));
+    const to = current();
+    if (from && to) glide(from, to, true);
+    return true;
+  }
   if ((vertical || horizontal) && !mod && e.shiftKey !== e.altKey) {
     e.preventDefault(); // Alt + ← : le navigateur quitterait la page
     const id = selected;

@@ -3,16 +3,18 @@
  * une fois, avec un préfixe `fx-` pour ne jamais entrer en conflit avec le CSS d'un outil.
  */
 
+import { leave } from "./motion.ts";
+
 const CSS = `
 .fx-toasts{position:fixed;right:14px;bottom:40px;display:flex;flex-direction:column;gap:8px;z-index:2147483000;max-width:min(440px,calc(100vw - 28px));pointer-events:none}
 .fx-toast{pointer-events:auto;display:flex;align-items:flex-start;gap:10px;padding:9px 12px;border-radius:10px;background:var(--surface,#fff);color:var(--fg,#17171a);
-  font:12px/1.45 var(--mono,Consolas,monospace);box-shadow:0 6px 24px rgba(0,0,0,.22);border-left:3px solid #6B7280;animation:fx-in .14s ease-out}
+  font:12px/1.45 var(--mono,Consolas,monospace);box-shadow:0 6px 24px rgba(0,0,0,.22);border-left:3px solid #6B7280}
 .fx-toast.info{border-left-color:#3B82F6}.fx-toast.ok{border-left-color:#10B981}.fx-toast.warn{border-left-color:#F59E0B}.fx-toast.error{border-left-color:#EF4444}
 .fx-toast .fx-msg{flex:1;white-space:pre-wrap;word-break:break-word}
 .fx-toast button{font:inherit;font-weight:600;color:var(--fg,#17171a);background:transparent;border:1px solid var(--line2,#d9d9d5);border-radius:10px;padding:2px 8px;cursor:pointer;white-space:nowrap}
 .fx-toast button:hover{background:var(--hover,#f0f0ee)}
 .fx-toast .fx-x{border:0;color:var(--mut,#73737a);padding:0 2px}
-.fx-back{position:fixed;inset:0;background:rgba(17,24,39,.32);display:flex;align-items:center;justify-content:center;z-index:2147482000;animation:fx-fade .12s}
+.fx-back,.fx-gone{position:fixed;inset:0;background:rgba(17,24,39,.32);display:flex;align-items:center;justify-content:center;z-index:2147482000}
 .fx-modal{background:var(--surface,#fff);color:var(--fg,#17171a);border:1px solid var(--sel,#b4472f);border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.14);width:min(520px,calc(100vw - 40px));max-height:calc(100vh - 60px);
   display:flex;flex-direction:column;font:12px/1.5 var(--mono,Consolas,monospace)}
 .fx-modal.wide{width:min(900px,calc(100vw - 40px))}
@@ -30,8 +32,6 @@ const CSS = `
 .fx-list button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:7px 10px}
 .fx-list button:hover,.fx-list button:focus-visible{background:var(--hover,#f0f0ee);box-shadow:inset 3px 0 0 var(--sel,#b4472f);outline:none}
 .fx-list b{font-weight:600}.fx-list small{color:var(--mut,#73737a)}
-@keyframes fx-in{from{transform:translateY(6px);opacity:0}}
-@keyframes fx-fade{from{opacity:0}}
 `;
 
 let styled = false;
@@ -65,7 +65,7 @@ export function toast(message: string, opts: { kind?: ToastKind; actions?: Toast
   const t = el("div", { class: `fx-toast ${opts.kind ?? "info"}`, role: "status" });
   const msg = el("div", { class: "fx-msg" }, message);
   t.append(msg);
-  const close = () => t.remove();
+  const close = () => leave(t, [{}, { opacity: 0, translate: "28px 0" }]);
   for (const a of opts.actions ?? []) {
     const b = el("button", {}, a.label);
     b.onclick = () => { close(); a.run(); };
@@ -99,7 +99,9 @@ function modal(build: (box: HTMLElement, done: (v: string | null) => void) => vo
     back.append(box);
     const prevFocus = document.activeElement as HTMLElement | null;
     const done = (v: string | null) => {
-      back.remove();
+      // Fermée pour le reste de la page (qui cherche `.fx-back`), le temps de s'effacer.
+      back.className = "fx-gone";
+      leave(back, [{}, { opacity: 0 }], 110);
       removeEventListener("keydown", key, true);
       prevFocus?.focus?.();
       resolve(v);

@@ -1,6 +1,6 @@
 # Crée le raccourci « Fabric » sur le Bureau (équivaut à `npm start`, sans fenêtre de terminal ;
 # pour voir les messages ou les erreurs, lancer `npm start` à la main). L'icône est hub/icon.ico,
-# découpée dans l'image de référence puis mise à toutes les tailles par `npx tauri icon`.
+# dessinée à toutes les tailles par `npm run icon`.
 $root = Split-Path $PSScriptRoot
 # Windows garde les icônes en cache par chemin : le raccourci en reçoit une copie nommée d'après son contenu.
 $source = Join-Path $root 'hub\icon.ico'

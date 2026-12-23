@@ -6,6 +6,9 @@ import * as path from "./path.ts";
  * ni nom : un nom libre est choisi (`cellule`, `cellule 2`…).
  */
 
+/** Dossier affiché par le lanceur (sessionStorage), retrouvé au retour d'un outil. */
+export const HUB_FOLDER = "fabric.at";
+
 /** `cmos-cells` → dossier `cmos`. */
 export const toolDir = async (tool: string): Promise<string> => path.join(await files.dataDir(), tool.split("-")[0]!);
 

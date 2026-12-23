@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { add, blocksOf, dateOf, edit, labelKey, lanes, mondayOf, neighbour, nudge, own, palette, move, parse, remove, resize, resizeStart, setBlocks, shiftWeek, span, stretch, totals, weekLabel, when, DAY_END, DAY_START, type Block } from "../week-plan.ts";
+import { splitTag, tagKey } from "../text.ts";
+import { add, blocksOf, dateOf, edit, lanes, mondayOf, neighbour, nudge, own, palette, placeOf, move, parse, remove, resize, resizeStart, setBlocks, shiftWeek, span, stretch, totals, weekLabel, when, DAY_END, DAY_START, type Block } from "../week-plan.ts";
 
 const b = (id: string, day: number, start: number, end: number, text = id): Block => ({ id, day, start, end, text });
 
@@ -73,12 +74,27 @@ test("chevauchements : côte à côte dans le groupe, pleine largeur ailleurs", 
   assert.deepEqual(m.get("e"), { col: 0, cols: 1 });
 });
 
-test("répartition des heures par libellé, et même couleur pour le même libellé", () => {
+test("répartition des heures par tag, et même couleur pour le même tag", () => {
   assert.deepEqual(totals([b("a", 0, 0, 90, "Cours"), b("b", 1, 0, 60, "Sport"), b("c", 2, 0, 60, "Cours")]), [{ text: "Cours", minutes: 150 }, { text: "Sport", minutes: 60 }]);
   const p = palette([b("a", 0, 0, 60, "Cours"), b("b", 0, 0, 60, "Sport"), b("c", 0, 0, 60, " cours "), b("d", 0, 0, 60, "Repas")]);
   assert.equal(p.size, 3);
-  assert.equal(p.get(labelKey("Cours")), p.get(labelKey(" cours ")));
-  assert.equal(new Set(p.values()).size, 3, "trois libellés, trois teintes");
+  assert.equal(p.get(tagKey("Cours")), p.get(tagKey(" cours ")));
+  assert.equal(new Set(p.values()).size, 3, "trois tags, trois teintes");
+  assert.deepEqual(totals([b("a", 0, 0, 60, "ARCHI"), b("b", 1, 0, 60, "ARCHI | TD"), b("c", 2, 0, 45, "Archi vu en TD")]), [{ text: "ARCHI", minutes: 120 }, { text: "Archi vu en TD", minutes: 45 }]);
+});
+
+test("tag : le premier mot en majuscules, quel que soit le séparateur", () => {
+  for (const s of ["SIGNAL| Rendu TP", "SIGNAL   | Rendu TP", "SIGNAL : Rendu TP", "SIGNAL: Rendu TP", "SIGNAL - Rendu TP", " SIGNAL Rendu TP"])
+    assert.deepEqual(splitTag(s), { tag: "SIGNAL", rest: "Rendu TP" }, s);
+  assert.deepEqual([splitTag("ÉLEC"), splitTag("TP1 à rendre")], [{ tag: "ÉLEC", rest: "" }, { tag: "TP1", rest: "à rendre" }]);
+  for (const s of ["sport", "Cours | TD", "Remboursement FITNESS", "10:30 dentiste", "À rendre", "", "| x"]) assert.deepEqual(splitTag(s), { tag: "", rest: s }, s);
+});
+
+test("tâche placée : par un bloc à son nom, ou au nom de son tag", () => {
+  const l = [b("tag", 0, 0, 60, "archi"), b("nom", 1, 0, 60, "ARCHI | Exam"), b("vlsi", 2, 0, 60, "VLSI TP1")];
+  assert.equal(placeOf(l, "ARCHI: Exam")?.id, "nom");
+  assert.equal(placeOf(l, "ARCHI | TD")?.id, "tag");
+  assert.equal(placeOf(l, "VLSI | TP2"), undefined, "le bloc est celui d'une autre tâche");
 });
 
 test("fichier : l'ancien format devient la semaine type, le nouveau est relu, autre chose est refusé", () => {

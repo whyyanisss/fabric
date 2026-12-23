@@ -6,6 +6,7 @@ import { alias, complete, matches, parseCommand } from "./commands.ts";
 import { Contents, scan as scanData, stem, type Found } from "../sdk/find.ts";
 import { parse as parseTasks } from "../sdk/tasks-list.ts";
 import { todayLine } from "../sdk/today.ts";
+import { cascade, settle, shake } from "../sdk/motion.ts";
 import { openVersions } from "../sdk/versions-view.ts";
 import { parse as parsePlan } from "../sdk/week-plan.ts";
 import * as folder from "./folder.ts";
@@ -159,6 +160,8 @@ async function go(to: string | null): Promise<void> {
   if (to === null) await readDay();
   shown = [];
   index = 0;
+  const depth = (at: string | null) => at === null ? 0 : at.split("/").length;
+  cascade($("#menu"), depth(to) < depth(from) ? -1 : 1);
   render();
   // En remontant, la ligne d'où l'on vient reste choisie ; sinon, le premier élément.
   const back = from && shown.findIndex(i => (to === null ? i.tool && alias(i.tool) === from : i.entry && folder.child(i.entry) === from));
@@ -376,12 +379,12 @@ function drawHead(): void {
   const parts = folder.inTrash() ? ["bin"] : folder.at?.split("/") ?? [];
   const mark = span("mark", "❯");
   mark.setAttribute("aria-hidden", "true");
-  head.replaceChildren(mark, " ");
+  head.replaceChildren();
   ["fabric", ...parts].forEach((name, i) => {
     if (i) head.append(span("sep", " / "));
     const b = document.createElement("button");
     b.type = "button";
-    b.textContent = name;
+    b.append(...(i ? [name] : [mark, name])); // la flèche fait partie de « fabric », comme dans les outils
     b.onclick = () => { if (i && folder.inTrash()) return; void guard(() => go(i ? parts.slice(0, i).join("/") : null)); };
     head.append(b);
   });
@@ -465,6 +468,7 @@ const tag = (name: "i" | "b", text: string) => { const e = document.createElemen
 function row(item: Item, n: number): HTMLLIElement {
   const li = document.createElement("li");
   li.id = `item-${n}`;
+  li.dataset.key = item.key;
   li.setAttribute("role", "option");
   li.setAttribute("aria-selected", String(n === index));
   const mark = span("mark", n === index ? "❯" : "·");
@@ -641,6 +645,7 @@ function draw(): void {
   }
   if (shown.length) input().setAttribute("aria-activedescendant", `item-${index}`);
   else input().removeAttribute("aria-activedescendant");
+  settle(list);
   document.querySelector(`#item-${index}`)?.scrollIntoView({ block: "nearest" });
   void drawInfo(shown[index], cmd.type === "tool" ? cmd.name : "");
 }
@@ -715,6 +720,7 @@ async function run(): Promise<void> {
   else if (item?.file) await openFile(item.file);
   else if (item?.tool?.single && desktop) await guard(() => openSingle(item.tool!));
   else if (item?.tool) { if (desktop) await guard(() => go(alias(item.tool!))); else askName(item); }
+  else if (line) shake($("#prompt"));
 }
 
 /** Outil à fichier unique (« single » dans tool.json) : s'ouvre directement dessus, créé au premier lancement, sans liste de fichiers. */
@@ -755,8 +761,9 @@ function keyboard(e: KeyboardEvent): void {
   if (mod || e.altKey) return;
   const templates = item && !item.file && (item.row === "new" || !desktop) ? item.tool?.templates : undefined;
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    if (shown.length) select((index + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length);
+    // Au bout de la liste, la flèche est laissée à sdk/arrows.ts : elle monte vers « fabric », descend vers les tâches.
+    const next = index + (e.key === "ArrowDown" ? 1 : -1);
+    if (shown[next]) { e.preventDefault(); select(next); }
   } else if (e.key === "ArrowRight" && field.selectionStart === field.value.length && item && (item.hit || item.entry || item.file || item.tool || item.row === "up" || item.row === "tasks" || item.row === "trash") && item.row !== "new") {
     e.preventDefault();
     void run();
@@ -781,6 +788,7 @@ async function main(): Promise<void> {
   tools = await listTools();
   // Au retour d'un outil, on retrouve le dossier d'où il a été ouvert.
   if (desktop) await folder.init();
+  cascade($("#menu"), 0);
   render();
   // …avec le curseur sur le fichier qu'on vient de quitter.
   if (inFolder()) {

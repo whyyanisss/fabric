@@ -37,6 +37,8 @@ export interface ToolManifest {
   window: { width: number; height: number };
   /** Nom du fichier unique de l'outil (sans suffixe) : le lanceur l'ouvre directement, sans liste de fichiers. */
   single?: string;
+  /** L'outil dessine l'aperçu de ses documents pour Ctrl+K (`thumbnail.js`, voir sdk/thumbnail.ts). */
+  thumbnail?: boolean;
   /** Outil en préparation : visible dans le hub, non lançable. */
   preview?: boolean;
 }

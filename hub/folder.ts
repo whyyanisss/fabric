@@ -1,4 +1,5 @@
 import { followVersions, moveRecent, removeRecent, safeName, files, fs, path } from "../sdk/index.ts";
+import { HUB_FOLDER as KEY } from "../sdk/data.ts";
 import { duplicate, freePath, move, splitName, trash, TRASH } from "./library.ts";
 
 /**
@@ -9,8 +10,6 @@ import { duplicate, freePath, move, splitName, trash, TRASH } from "./library.ts
 
 export interface Entry { name: string; path: string; dir: boolean; at: number | null }
 
-/** Dossier affiché (relatif à `data/`), retrouvé au retour d'un outil. */
-const KEY = "fabric.at";
 const UNDO = "fabric.trash";
 
 let root = "";

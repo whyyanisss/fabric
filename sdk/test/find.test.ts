@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { diffLines, facts, readable } from "../doc-text.ts";
-import { Contents, scan, stem } from "../find.ts";
+import { Contents, scan, splitNear, stem } from "../find.ts";
 
 const spec = JSON.stringify({ pages: [{}], objects: { a: { type: "text", props: { content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Aléa de données" }] }] } } } } });
 const TREE: Record<string, string> = { "/d/spec/a.spec.json": spec, "/d/mips/tri.asm": "main: li r4, 1 ; début\n", "/d/.versions/x.asm": "main", "/d/spec/a.assets/i.png": "main", "/d/tracfin/t.tracfin.json": "main" };
@@ -22,6 +22,12 @@ test("recherche dans le contenu : accents, un résultat par document, comptes et
   const before = reads;
   assert.deepEqual((await c.search(files, "main")).map(h => h.file), ["/d/mips/tri.asm"]);
   assert.equal(reads, before, "déjà lus");
+});
+
+test("dossier du document ouvert : ses fichiers d'abord, dans l'ordre reçu, pas ceux de ses sous-dossiers", () => {
+  const files = ["C:\\d\\mips\\a.asm", "C:\\d\\spec\\b.spec.json", "c:/D/Spec/a.spec.json", "C:\\d\\spec\\old\\c.spec.json"];
+  assert.deepEqual(splitNear(files, "C:\\d\\spec\\x.spec.json"), { near: [files[1], files[2]], far: [files[0], files[3]] });
+  assert.deepEqual(splitNear(files, ""), { near: [], far: files });
 });
 
 test("noms, résumés et types lisibles", () => {
