@@ -4,6 +4,8 @@ import type { ObjectCache } from "../canvas/objectCache.ts";
 import { formatLabel } from "../canvas/workspace.ts";
 import { showMenu, type MenuItem } from "../dialogs/menu.ts";
 import { contentPages, headings, isMaster, masterOf, masterPages } from "../../core/docs/docfields.ts";
+import { outlineRows } from "../../core/docs/outline.ts";
+import { icon } from "../app/icons.ts";
 
 export interface PagePanelContext {
   doc(): SpecDocument | null;
@@ -26,8 +28,8 @@ export interface PagePanelContext {
   cover(): void;
   /** Plan : montre et sélectionne la zone de texte d'un titre. */
   reveal(objId: string): void;
-  /** Plan : replie ou déplie la section d'un titre (bloc `block` du texte `objId`). */
-  toggleFold(objId: string, block: number): void;
+  /** Plan : masque ou montre, sur la page et à l'export, la section d'un titre (bloc `block` du texte `objId`). */
+  toggleHidden(objId: string, block: number): void;
 }
 
 const THUMB_W = 150; // px
@@ -50,6 +52,8 @@ export class PagePanel {
   private readonly list: HTMLElement;
   private readonly outline: HTMLElement;
   private outlineKey = "";
+  /** Titres repliés dans le plan (`objet:bloc`) : affichage seulement, le document n'en sait rien. */
+  private readonly collapsed = new Set<string>();
   private readonly io: IntersectionObserver;
   private readonly visible = new Set<string>();
   private drag: { id: string; y0: number; active: boolean; to: number; pointer: number } | null = null;
@@ -63,8 +67,16 @@ export class PagePanel {
     this.list = root.querySelector(".plist")!;
     this.outline = root.querySelector(".outline")!;
     this.outline.addEventListener("click", e => {
-      const f = (e.target as HTMLElement).closest<HTMLElement>("[data-fold]");
-      if (f) { e.stopPropagation(); this.ctx.toggleFold(f.dataset.obj!, Number(f.dataset.fold)); return; }
+      const f = (e.target as HTMLElement).closest<HTMLElement>("[data-fold]"), doc = this.ctx.doc();
+      if (f) {
+        const k = f.dataset.fold!;
+        if (!this.collapsed.delete(k)) this.collapsed.add(k);
+        if (doc) this.renderOutline(doc);
+        this.outline.querySelector<HTMLElement>(`[data-fold="${k}"]`)?.focus();
+        return;
+      }
+      const h = (e.target as HTMLElement).closest<HTMLElement>("[data-hide]");
+      if (h) { if (this.ctx.editable()) this.ctx.toggleHidden(h.dataset.obj!, Number(h.dataset.hide)); return; }
       const b = (e.target as HTMLElement).closest<HTMLElement>("[data-obj]");
       if (b) this.ctx.reveal(b.dataset.obj!);
     });
@@ -100,12 +112,17 @@ export class PagePanel {
 
   /** Plan du document : titres (Titre 1, 2, 3) des zones de texte, par page ; un clic y mène. */
   private renderOutline(doc: SpecDocument): void {
-    const hs = headings(doc), key = JSON.stringify(hs.map(h => [h.level, h.text, h.page, h.obj, h.folded]));
+    const rows = outlineRows(doc, headings(doc), this.collapsed), key = JSON.stringify(rows);
     if (key === this.outlineKey) return;
     this.outlineKey = key;
     const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
-    this.outline.innerHTML = hs.length
-      ? hs.map(h => `<div class="olr"><span class="ofold${h.folded ? " on" : ""}" data-obj="${h.obj}" data-fold="${h.block}" role="button" title="${h.folded ? "Déplier" : "Replier"} la section (replié : absent de la page et de l'export)">${h.folded ? "▸" : "▾"}</span><button class="ol l${h.level}" data-obj="${h.obj}" title="Page ${h.page}"><span>${esc(h.text)}</span><i>${h.page}</i></button></div>`).join("")
+    this.outline.innerHTML = rows.length
+      ? rows.map(r => {
+          const fold = r.children ? `<button class="ofold" data-fold="${r.key}" aria-expanded="${!r.collapsed}" title="${r.collapsed ? "Déplier" : "Replier"} dans le plan" aria-label="${r.collapsed ? "Déplier" : "Replier"} dans le plan">${r.collapsed ? "▸" : "▾"}</button>` : `<span class="ofold"></span>`;
+          const tip = r.hides ? "Section masquée : absente de la page et de l'export. Cliquer pour la montrer" : "Masquer la section sur la page et à l'export";
+          const hide = r.hides || r.hideable ? `<button class="ohide${r.hides ? " on" : ""}" data-obj="${r.obj}" data-hide="${r.block}" aria-pressed="${r.hides}" title="${tip}" aria-label="Masquer la section sur la page et à l'export">${icon(r.hides ? "eyeOff" : "eye", 13)}</button>` : "";
+          return `<div class="olr${r.hidden ? " off" : ""}">${fold}<button class="ol l${r.level}" data-obj="${r.obj}" title="Page ${r.page}"><span>${esc(r.text)}</span><i>${r.page}</i></button>${hide}</div>`;
+        }).join("")
       : `<p class="ol-empty">Les titres (Titre 1, 2, 3) des zones de texte apparaîtront ici.</p>`;
   }
 

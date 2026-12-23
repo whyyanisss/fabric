@@ -20,8 +20,8 @@ interface Item {
   group: string;
   name: string;
   tool?: ToolManifest;
-  /** Ligne d'un dossier affiché : retour, nouveau document, nouveau dossier, ou un élément. */
-  row?: "up" | "new" | "mkdir" | "entry";
+  /** Ligne d'un dossier affiché (retour, nouveau document, nouveau dossier, élément), ou celle des tâches à l'accueil. */
+  row?: "up" | "new" | "mkdir" | "entry" | "tasks";
   entry?: folder.Entry;
   /** Résultat de recherche hors de la liste affichée ; `rel` est relatif à `data/`. */
   hit?: Found;
@@ -106,10 +106,14 @@ async function openFolder(): Promise<void> {
   await shell.open(dir);
 }
 
+/** Panneau des tâches et des semaines (sdk/tasks.ts), chargé à part sur chaque page. */
+const openTasks = () => dispatchEvent(new CustomEvent("fabric:tasks"));
+
 const help = () => [
   ...ready().map(t => `${`${alias(t)} [nom]`.padEnd(16)}nouveau document (${t.name})`),
   "ouvrir          choisir un fichier (Ctrl+O)",
   "dossier         ouvrir le dossier des documents",
+  "taches          tâches et semaines (Ctrl+Espace)",
   "Maj+Entrée      ouvrir dans une nouvelle fenêtre",
   "Ctrl+Entrée     ouvrir dans VS Code (SPEC, fichiers récents)",
   "Suppr           retirer un fichier des récents"
@@ -332,8 +336,13 @@ function drawHead(): void {
     b.onclick = () => void guard(() => go(i ? parts.slice(0, i).join("/") : null));
     head.append(b);
   });
-  $("#keys").textContent = inFolder() ? "→ entrer · ← sortir · ⇥ modèle · F2 renommer · clic droit ranger · Suppr"
-    : desktop ? "↑↓ choisir · → entrer · ↵ ouvrir · ⇧↵ à côté · ^↵ VS Code · esc annuler · aide" : "↑↓ choisir · ⇥ modèle · ↵ ouvrir · esc annuler · aide";
+  const tasks = document.createElement("button");
+  tasks.type = "button";
+  tasks.textContent = "^espace tâches";
+  tasks.title = "Ouvrir les tâches et les semaines";
+  tasks.onclick = openTasks;
+  $("#keys").replaceChildren(tasks, " · " + (inFolder() ? "→ entrer · ← sortir · ⇥ modèle · F2 renommer · clic droit ranger · Suppr"
+    : desktop ? "↑↓ choisir · → entrer · ↵ ouvrir · ⇧↵ à côté · ^↵ VS Code · esc annuler · aide" : "↑↓ choisir · ⇥ modèle · ↵ ouvrir · esc annuler · aide"));
 }
 
 /* ---------- Liste ---------- */
@@ -359,6 +368,7 @@ function items(): Item[] {
   if (inFolder()) return folderItems();
   return [
     ...byLastUse(ready()).map((t): Item => ({ key: t.id, group: "", name: alias(t), tool: t })),
+    { key: "tasks", group: "", name: "tâches", row: "tasks", where: "liste et semaines" },
     ...(platform.kind === "web" ? [] : extensions).map((e): Item => ({ key: `code:${e.id}`, group: "vs code", name: e.id, ext: e })),
     // Au repos, les derniers seulement ; dès qu'on tape, tous restent trouvables.
     ...recentFiles().slice(0, input().value.trim() ? undefined : RECENTS).map((r): Item => ({
@@ -399,6 +409,8 @@ function row(item: Item, n: number): HTMLLIElement {
     const name = span("name", item.name);
     name.style.gridColumn = "2 / 5";
     li.append(mark, name, span("opt", item.row === "up" ? "retour" : ""));
+  } else if (item.row === "tasks") {
+    li.append(mark, span("name", item.name), span("meter"), span("what", item.where!), span("opt", "^espace"));
   } else if (item.row === "new") {
     const t = item.tool!;
     const typed = input().value.trim();
@@ -626,6 +638,7 @@ async function run(): Promise<void> {
     }
   }
   else if (cmd.type === "tool" && (cmd.name || (!desktop && item?.tool?.id !== cmd.tool))) await create(tools.find(t => t.id === cmd.tool)!, cmd.name);
+  else if (item?.row === "tasks") { clear(); openTasks(); }
   else if (item?.ext) await runExtension(item.ext);
   else if (item?.file) await openFile(item.file);
   else if (item?.tool?.single && desktop) await guard(() => openSingle(item.tool!));
@@ -671,7 +684,7 @@ function keyboard(e: KeyboardEvent): void {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
     if (shown.length) select((index + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length);
-  } else if (e.key === "ArrowRight" && field.selectionStart === field.value.length && item && (item.hit || item.entry || item.file || item.tool || item.row === "up") && item.row !== "new") {
+  } else if (e.key === "ArrowRight" && field.selectionStart === field.value.length && item && (item.hit || item.entry || item.file || item.tool || item.row === "up" || item.row === "tasks") && item.row !== "new") {
     e.preventDefault();
     void run();
   } else if (e.key === "ArrowLeft" && field.selectionStart === 0 && field.selectionEnd === 0 && inFolder()) {

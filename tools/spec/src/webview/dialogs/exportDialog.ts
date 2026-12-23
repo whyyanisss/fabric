@@ -1,18 +1,20 @@
 import { closePopover, popover } from "./pageSetup.ts";
 
 /**
- * Fenêtre « Exporter » (jalon J10) : format (PDF, SVG, PNG, JSON), étendue (document, page courante, sélection),
+ * Fenêtre « Exporter » (jalon J10) : format (PDF, SVG, PNG, JSON, Markdown), étendue (document, page courante, sélection ; cahier du dossier en PDF),
  * texte du SVG (polices embarquées ou tracés), résolution et fond du PNG. Le choix est mémorisé pour la session.
  */
 export interface ExportChoice {
-  format: "pdf" | "svg" | "png" | "json";
+  format: "pdf" | "svg" | "png" | "json" | "md";
+  /** PDF : ce document, ou tous ceux de son dossier mis bout à bout. */
+  book: boolean;
   scope: "document" | "page" | "selection";
   textMode: "text" | "paths";
   dpi: number;
   transparent: boolean;
 }
 
-let last: ExportChoice = { format: "pdf", scope: "page", textMode: "text", dpi: 150, transparent: false };
+let last: ExportChoice = { format: "pdf", book: false, scope: "page", textMode: "text", dpi: 150, transparent: false };
 
 export function openExportDialog(anchor: HTMLElement, hasSelection: boolean, submit: (c: ExportChoice) => void): void {
   const el = popover(anchor, "exportdlg");
@@ -22,18 +24,20 @@ export function openExportDialog(anchor: HTMLElement, hasSelection: boolean, sub
   const draw = () => {
     const img = c.format === "svg" || c.format === "png";
     el.innerHTML = `<h6>Exporter</h6>
-      ${seg("format", [["pdf", "PDF"], ["svg", "SVG"], ["png", "PNG"], ["json", "JSON"]], c.format)}
+      ${seg("format", [["pdf", "PDF"], ["svg", "SVG"], ["png", "PNG"], ["json", "JSON"], ["md", "Markdown"]], c.format)}
       <p class="cd-sub">${{
-        pdf: "Toutes les pages, vectoriel, texte sélectionnable et cherchable, polices embarquées, signets des pages et des titres.",
+        pdf: c.book ? "Tous les documents SPEC du dossier, bout à bout par ordre de nom, un signet par document (dans Fabric seulement)." : "Toutes les pages, vectoriel, texte sélectionnable et cherchable, polices embarquées, signets des pages et des titres.",
         svg: "Vectoriel, unités physiques (mm). Une image par page pour le document entier.",
         png: "Image matricielle, rendu identique sur toutes les machines. Une image par page pour le document entier.",
-        json: "Copie du document source, autonome : les composants utilisés y sont déjà embarqués."
+        json: "Copie du document source, autonome : les composants utilisés y sont déjà embarqués.",
+        md: "Texte du document (titres, listes, code, formules), mis dans le presse-papiers."
       }[c.format]}</p>
+      ${c.format === "pdf" ? `<div class="cd-row"><span>Étendue</span>${seg("book", [["0", "Document"], ["1", "Cahier du dossier"]], c.book ? "1" : "0")}</div>` : ""}
       ${img ? `<div class="cd-row"><span>Étendue</span>${seg("scope", [["document", "Document"], ["page", "Page courante"], ["selection", "Sélection", !hasSelection]], c.scope)}</div>` : ""}
       ${c.format === "svg" ? `<div class="cd-row"><span>Texte</span>${seg("textMode", [["text", "Texte + polices"], ["paths", "Tracés"]], c.textMode)}</div>` : ""}
       ${c.format === "png" ? `<div class="cd-row"><span>Résolution</span>${seg("dpi", [["96", "96"], ["150", "150"], ["300", "300"], ["600", "600 dpi"]], String(c.dpi))}</div>
         <div class="cd-row"><span>Fond</span>${seg("transparent", [["0", "Blanc"], ["1", "Transparent"]], c.transparent ? "1" : "0")}</div>` : ""}
-      <div class="actions"><button data-go="cancel">Annuler</button><button class="p" data-go="ok">Exporter…</button></div>`;
+      <div class="actions"><button data-go="cancel">Annuler</button><button class="p" data-go="ok">${c.format === "md" ? "Copier" : "Exporter…"}</button></div>`;
   };
   draw();
   el.addEventListener("click", e => {
@@ -43,6 +47,7 @@ export function openExportDialog(anchor: HTMLElement, hasSelection: boolean, sub
     if (group) {
       const v = b.dataset.v!;
       if (group === "format") c.format = v as ExportChoice["format"];
+      else if (group === "book") c.book = v === "1";
       else if (group === "scope") c.scope = v as ExportChoice["scope"];
       else if (group === "textMode") c.textMode = v as ExportChoice["textMode"];
       else if (group === "dpi") c.dpi = Number(v);

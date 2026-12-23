@@ -1,14 +1,15 @@
-/* Thème « bassin » de Fabric appliqué à SPEC (mêmes valeurs que sdk/theme.css). Les pages restent blanches (papier). */
+/* Thème « bassin » de Fabric appliqué à SPEC (mêmes valeurs que sdk/theme.css). Les pages restent blanches (papier).
+   Panneaux et barres opaques : les carpes ne nagent qu'autour de la page, jamais derrière un texte. */
 :root{
   --bg:#fcfcfb;--grid-line:#efefed;--hover:#f0f0ee;--sel-ui:#b4472f;
-  --vscode-sideBar-background:rgba(250,250,248,.86);--vscode-editor-background:transparent;--vscode-input-background:#ffffff;
+  --vscode-sideBar-background:#fafaf8;--vscode-editor-background:transparent;--vscode-input-background:#ffffff;
   --vscode-list-hoverBackground:#f0f0ee;--vscode-panel-border:#e7e7e4;--vscode-dropdown-border:#d9d9d5;
   --vscode-foreground:#17171a;--vscode-descriptionForeground:#73737a;--vscode-menu-background:#ffffff;
   --vscode-button-background:#17171a;--vscode-button-foreground:#fcfcfb;--vscode-errorForeground:#b4342a;
 }
 :root[data-theme=dark]{
   --bg:#0a0a0b;--grid-line:#141416;--hover:#222225;--sel-ui:#d97c66;
-  --vscode-sideBar-background:rgba(17,17,19,.86);--vscode-input-background:#161618;
+  --vscode-sideBar-background:#111113;--vscode-input-background:#161618;
   --vscode-list-hoverBackground:#222225;--vscode-panel-border:#27272b;--vscode-dropdown-border:#38383e;
   --vscode-foreground:#e8e8e6;--vscode-descriptionForeground:#8b8b92;--vscode-menu-background:#161618;
   --vscode-button-background:#e8e8e6;--vscode-button-foreground:#0a0a0b;--vscode-errorForeground:#e5786d;

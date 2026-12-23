@@ -64,8 +64,8 @@ body.drop::after{content:"Déposer pour ouvrir";position:fixed;inset:6px;z-index
 @media (max-width:520px){#menu [role=option]{grid-template-columns:2ch minmax(0,1fr) auto}#menu .meter,#menu .what{display:none}}
 
 /* Fichiers d'un outil, dans la même liste. */
-#head button,.menu button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
-#head button:hover{color:var(--sel)}
+#head button,#keys button,.menu button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+#head button:hover,#keys button:hover{color:var(--sel)}
 #head .sep{color:var(--dim)}
 #menu .name i{font-style:normal;font-weight:400;color:var(--dim)}
 #menu .name.dir{color:var(--fg);font-weight:600}

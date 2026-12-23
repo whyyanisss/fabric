@@ -1,6 +1,5 @@
 import { blockProps } from "../../core/blocks/blocks.ts";
-import { rowAt } from "../../core/filetree/filetree.ts";
-import { renameTreeRow } from "../features/filetree.ts";
+import { editTree, treeDoubleClick, treeEditing, treePointerDown } from "../features/treeEdit.ts";
 import { selectionImageItems } from "../features/export.ts";
 import { reorder, setProps, ungroupObjects } from "../../core/model/index.ts";
 import { insertToc } from "../features/toc.ts";
@@ -29,8 +28,10 @@ import { cycle, deleteSelection, duplicateSelection, editSelection, editableText
 import { goRelative, setupCtx } from "../features/pages.ts";
 import { openTables, runTableOp } from "../features/tables.ts";
 import { closeEditor, editor, openCellEditor, openEditor } from "../features/text.ts";
+import { editMath, mathDoubleClick, mathEditing, mathPointerDown } from "../features/mathEdit.ts";
 import { flowPartAt } from "../../core/docs/docfields.ts";
 import { timingKey } from "../features/timing.ts";
+import { commitPending } from "../features/pending.ts";
 
 /** Webview de VS Code (et non banc d'essai) : les raccourcis Annuler / Rétablir passent par l'hôte. */
 const IN_VSCODE = location.protocol === "vscode-webview:";
@@ -58,6 +59,7 @@ export let pan: { x: number; y: number; l: number; t: number } | null = null;
 export function install(): void {
   ws.addEventListener("dblclick", e => {
     if (inField(e.target)) return; // double-clic dans le code : choisir un mot, pas rouvrir l'éditeur
+    if (mathDoubleClick() || treeDoubleClick()) return;
     // La capture du pointeur (geste de sélection) fait viser #ws : on retrouve l'objet sous le curseur.
     const under = document.elementFromPoint(e.clientX, e.clientY) ?? (e.target as Element);
     // Champs de bits : double-clic sur une frontière = fusion des deux cases ; sur une case = la renommer sur place.
@@ -81,8 +83,8 @@ export function install(): void {
     }
     const tree = under.closest?.("svg.page g.obj.filetree");
     if (tree && sync.editable) {
-      const id = tree.getAttribute("data-id")!, o = sync.doc!.objects[id]!, pt = workspace.toPage(o.page, e.clientX, e.clientY);
-      sel.select([id]); renameTreeRow(id, rowAt(o, pt.y - o.y)); return;
+      editTree(tree.getAttribute("data-id")!, { x: e.clientX, y: e.clientY });
+      return;
     }
     // Double-clic sur un coude d'une flèche sélectionnée : il disparaît.
     const wp = under.closest?.("[data-handle^='wp:']")?.getAttribute("data-handle");
@@ -100,7 +102,8 @@ export function install(): void {
       return;
     }
     if (!id || !sync.editable) return;
-    if (g!.classList.contains("code") || g!.classList.contains("math") || g!.classList.contains("caption") || g!.classList.contains("timing") || g!.classList.contains("bitfield") || g!.classList.contains("asmpipe") || g!.classList.contains("filetree") || g!.classList.contains("plot")) { sel.select([id]); editSelection(); return; }
+    if (g!.classList.contains("math")) { sel.select([id]); editMath(id, { x: e.clientX, y: e.clientY }); return; }
+    if (g!.classList.contains("code") || g!.classList.contains("caption") || g!.classList.contains("timing") || g!.classList.contains("bitfield") || g!.classList.contains("asmpipe") || g!.classList.contains("filetree") || g!.classList.contains("plot")) { sel.select([id]); editSelection(); return; }
     if (g!.classList.contains("table")) {
       // Double-clic : édition de la cellule visée.
       const t = sync.doc!.objects[id]!, pt = workspace.toPage(t.page, e.clientX, e.clientY);
@@ -248,6 +251,7 @@ export function install(): void {
     // Dans une zone de saisie posée sur la page (code, nom…) : le clic lui appartient (placer le curseur, choisir
     // du texte). Sans ce garde-fou, l'espace de travail prenait le focus et refermait l'éditeur de code.
     if (inField(e.target)) return;
+    if (mathPointerDown(e) || treePointerDown(e)) return;
     if (editor && !editor.contains(e.target)) closeEditor(true);
     if (editor) return;
     if (space || e.button === 1) {
@@ -268,7 +272,7 @@ export function install(): void {
       ws.scrollTop = pan.t - (e.clientY - pan.y);
       return;
     }
-    sel.move(e);
+    if (!mathEditing() && !treeEditing()) sel.move(e); // en saisie dans une formule ou une arborescence : pas d'accroches de fils sous le pointeur
   });
   ws.addEventListener("pointerup", e => {
     if (pan) { pan = null; return; }
@@ -341,6 +345,8 @@ export function install(): void {
     else handled = false;
     if (handled) e.preventDefault();
   });
+  // VS Code enregistre lui-même : ce qui est en cours de saisie part avant. (Fabric : desktop/boot.ts.)
+  addEventListener("keydown", e => { if (IN_VSCODE && (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") commitPending(); }, true);
   addEventListener("keyup", e => { if (e.key === " ") { space = false; ws.classList.remove("pan"); } if (e.key === "Alt") document.body.classList.remove("alt-held"); });
   // Alt maintenu : curseurs dédiés (ciseaux sur une barre de bits, déplacement sur un port).
   addEventListener("keydown", e => { if (e.key === "Alt") document.body.classList.add("alt-held"); });

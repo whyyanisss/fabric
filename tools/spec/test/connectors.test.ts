@@ -55,7 +55,7 @@ test("hauteurs différentes : fil orthogonal, départ et arrivée perpendiculair
   assert.ok(orthogonalOnly(p), JSON.stringify(p));
   assert.ok(p[1]![0] > p[0]![0], "part vers la droite");
   assert.ok(p[p.length - 2]![0] < p[p.length - 1]![0], "arrive par la gauche");
-  for (const q of p) for (const v of q) assert.ok(Math.abs(v / 5 - Math.round(v / 5)) < 1e-9, `${v} sur la grille`);
+  for (const q of p) for (const v of q) assert.ok(v % 2.5 === 0, `${v} sur la grille (ou à mi-pas, en face du port)`);
 });
 
 test("les fils suivent les blocs ; les propriétés ne sont remplacées que si le tracé change", () => {
@@ -204,7 +204,7 @@ test("PDF : fils et étiquettes exportés, étiquette en texte réel", async () 
     const file = join(dir, "w.pdf");
     writeFileSync(file, bytes);
     const txt = execFileSync("pdftotext", ["-enc", "UTF-8", file, "-"], { encoding: "utf8" });
-    for (const w of ["somme_partielle", "r1", "a1"]) assert.ok(txt.includes(w), `« ${w} » extrait du PDF`);
+    for (const w of ["somme_partielle", "r1", "+"]) assert.ok(txt.includes(w), `« ${w} » extrait du PDF`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

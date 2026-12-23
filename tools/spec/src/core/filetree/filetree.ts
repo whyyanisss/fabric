@@ -54,7 +54,7 @@ export function iconId(n: Pick<TreeNode, "name" | "folder" | "icon">, open = fal
 export const iconShape = (id: string): IconShape => T.icons[id] ?? T.icons[T.file]!;
 export const isFolderIcon = (id: string) => id.startsWith("folder") && !id.endsWith("-open");
 /** Icônes proposables (versions fermées) pour un dossier ou un fichier, triées par nom. */
-export const iconChoices = (folder: boolean): string[] => Object.keys(T.icons).filter(id => isFolderIcon(id) === folder && !(id === "folder-open")).sort();
+export const iconChoices = (folder: boolean): string[] => Object.keys(T.icons).filter(id => folder ? isFolderIcon(id) : !id.startsWith("folder")).sort();
 export const iconLabel = (id: string) => id.replace(/-open$/, "").replace(/^folder-?/, "") || "dossier";
 
 /** Remet à l'échelle un tracé absolu de ICON_THEME : (x, y) ↦ (tx + k·x, ty + k·y). */
@@ -173,13 +173,16 @@ function layout(p: FileTreeProps, fonts: FontSet): Layout {
   return { shown, w: Math.ceil(w), h: f(Math.max(1, shown.length) * s.row + PAD), row: s.row };
 }
 
-/** Pour la saisie sur la page : indices des nœuds affichés, et la boîte d'une ligne (repère de l'objet). */
+/** Couleur des noms sur le fond choisi. */
+export const treeInk = (o: { props: Record<string, unknown> }): string => THEMES[fileTreeProps(o).theme === "light" ? "light" : "dark"].ink;
+
+/** Pour la saisie sur la page : indices des nœuds affichés, et une ligne (mm, repère de l'objet) : boîte du nom, débuts du chevron et de l'icône, corps, retrait. */
 export const visibleRows = (p: FileTreeProps): number[] => visibleNodes(normalize(p.nodes ?? [])).map(v => v.index);
-export function rowRect(o: { props: Record<string, unknown>; style: Record<string, unknown>; w: number }, r: number): { x: number; y: number; w: number; h: number } {
+export function rowRect(o: { props: Record<string, unknown>; style: Record<string, unknown>; w: number }, r: number): { x: number; y: number; w: number; h: number; chevron: number; icon: number; text: number; indent: number } {
   const p = fileTreeProps(o), s = sizes(p), node = visibleNodes(normalize(p.nodes ?? []))[r]?.node;
-  const x = PAD + (node?.depth ?? 0) * s.indent + s.chevron + s.icon + 2.2;
+  const left = PAD + (node?.depth ?? 0) * s.indent, x = left + s.chevron + s.icon + 2.2;
   const k = textScale(o);
-  return { x: x * k, y: (PAD / 2 + r * s.row) * k, w: Math.max(10, o.w - x * k), h: s.row * k };
+  return { x: x * k, y: (PAD / 2 + r * s.row) * k, w: Math.max(10, o.w - x * k), h: s.row * k, chevron: left * k, icon: (left + s.chevron) * k, text: s.text * k, indent: s.indent * k };
 }
 export const rowAt = (o: { props: Record<string, unknown>; style: Record<string, unknown> }, y: number): number => Math.floor((y / textScale(o) - PAD / 2) / sizes(fileTreeProps(o)).row);
 

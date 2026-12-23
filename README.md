@@ -13,16 +13,46 @@ fabric/
   src-tauri/        coque native (Rust, minimale) : fichiers, polices de la machine, ouverture dans le système
   sdk/              API commune aux outils : native (fichiers, polices), path, ui (toasts, modales), tools, window
                     theme.css : style commun (celui de SPEC) des outils
-  hub/              lanceur en terminal : outils et leurs fichiers (data/<outil>/), récents
+  hub/              lanceur : outils et leurs fichiers (data/<outil>/), extensions VS Code, récents
   tools/
     spec/           SPEC : éditeur de documentation technique (migré de l'extension VS Code)
     cmos-cells/     générateur de cellules CMOS + éditeur de layout (cahier des charges dans docs/)
     mips/           atelier MIPS32 : assembleur, simulateur, pipeline (réécriture d'un outil Python)
     elastic-search/  recherche de stages et CDI junior (profil SESI) : plein texte, filtres, suivi
+    tracfin/         comptes bancaires, salaire estimé depuis Kelio, objectif financier
   scripts/
     build.mjs       construit le hub et chaque outil dans dist/
+    atomic.ts       écriture sûre des fichiers côté Node (temporaire, puis renommage)
     dev-browser.mjs lance Fabric sans Tauri (npm start) ou sert de banc d'essai (commandes natives par Node)
 ```
+
+## Tâches
+
+**Ctrl+Espace**, dans le lanceur comme dans les outils, ouvre la liste de tâches (dans le lanceur, aussi par la ligne
+« tâches » ou le bas de la fenêtre) : Entrée ajoute, ↑↓ choisit, Entrée coche,
+F2 modifie, Suppr retire (Ctrl+Z reprend), Échap ferme. Elle est gardée dans `data/.taches.json`.
+
+L'onglet **Semaine** planifie semaine par semaine (← →). Chaque semaine commence vide : « partir de la semaine type » la
+remplit avec le modèle, « copier sur la suivante » la reporte, « vider » ôte ses blocs, Ctrl+Z annule. Tout est dans `data/.semaine.json`.
+
+Une tâche se glisse sur la grille ; une fois posée, elle passe dans « déjà placées » avec son horaire. Au clavier : ↑↓ choisit
+un bloc, Maj + flèches le déplace, Alt + ↑↓ change sa fin, F2 le renomme, Suppr l'ôte.
+
+## Tracfin
+
+Avec `npm start` seulement (la banque passe par le serveur local).
+
+- **Banque** : crée une application sur [enablebanking.com](https://enablebanking.com), relie-y tes comptes (mode
+  « restricted production »), puis choisis dans l'outil le fichier `.pem` téléchargé. Lecture seule. La clé reste où
+  elle est ; les réglages sont dans `%APPDATA%\com.fabric.launcher\tracfin-bank.json`.
+- **Salaire** : importe une fiche de paie (taux, majorations, retenues) puis les « Bilans » PDF de Kelio. Les heures d'un mois
+  civil sont payées avec la fiche du mois suivant. Le montant reste une estimation.
+- **Vue d'ensemble** : les prélèvements, les virements vers un livret et la paie encore attendus ce mois-ci, et ce qu'il
+  resterait. Une paie aux heures incomplètes est affichée mais pas comptée. Un clic sur une
+  catégorie montre ses opérations.
+- **Opérations** : changer la catégorie d'une ligne vaut pour toutes celles du même commerçant, passées et à venir. Les
+  règles automatiques sont dans `src/core/budget.ts`.
+- Les données sont dans `data/tracfin/`, hors du dépôt.
 
 ## Ajouter un outil
 
@@ -55,7 +85,9 @@ Windows, Smart App Control bloque les exécutables compilés localement.
 
 La même construction (`dist/`) tourne dans un navigateur, sans rien installer : le SDK détecte qu'il n'y a pas de
 coque native et utilise les API du navigateur (`sdk/platform/web/`). Rien n'est envoyé sur le réseau, sauf quand tu
-cliques « Actualiser » dans Elastic Search (lecture des API publiques d'annonces).
+cliques « Actualiser » dans Elastic Search (lecture des API publiques d'annonces). Dans la version web, seuls les
+sites qui autorisent CORS répondent (SmartRecruiters, Lever, Ashby, Recruitee) : les autres (Workday, Eightfold,
+Talentsoft, Phenom…) passent par la commande `http_fetch` de Fabric, absente du navigateur seul.
 
 - **Chrome et Edge** : les documents sont lus et écrits directement sur le disque. Pour les images et les sources
   Verilog rangées à côté d'un document SPEC, le navigateur demande l'accès à son dossier. Les polices de la machine

@@ -1,4 +1,4 @@
-import { blockNaturalSize, blockProps, fitBlock, portHit, portPlaces, type Side } from "../../core/blocks/blocks.ts";
+import { blockNaturalSize, blockProps, fitBlock, nameHidden, portHit, portPlaces, type Side } from "../../core/blocks/blocks.ts";
 import { newPort } from "../../core/blocks/catalog.ts";
 import type { Id, SpecObject } from "../../core/model/types.ts";
 import { edit, flash, fonts, sel, sync, workspace } from "../app/context.ts";
@@ -39,11 +39,16 @@ export function renamePortInline(id: Id, portId: string): void {
   });
 }
 
-/** Renomme le bloc sur place (son nom, écrit en bas du bloc). */
+/** Renomme le bloc sur place : son nom, écrit en bas ; dans un petit bloc qui ne montre que son symbole, le symbole. */
 export function renameBlockInline(id: Id): void {
   const o = sync.doc?.objects[id];
   if (!o || o.type !== "block" || !sync.editable) return;
-  const p = blockProps(o), r = rectOf(o, 0, o.h - 6.5, o.w, 5);
+  const p = blockProps(o);
+  if (nameHidden(o)) {
+    openInline({ rect: rectOf(o, 0, o.h / 2 - 2.5, o.w, 5), value: p.glyph!, placeholder: "symbole", onCommit: v => { if (v.trim()) edit(d => { const t = d.objects[id]!; t.props = { ...t.props, glyph: v.trim() }; }); } });
+    return;
+  }
+  const r = rectOf(o, 0, o.h - 6.5, o.w, 5);
   openInline({ rect: r, value: p.title, placeholder: p.preset === "tf" ? "numérateur, Maj+Entrée, dénominateur" : "nom (Maj+Entrée : nouvelle ligne)", multiline: true, onCommit: v => edit(d => {
     // Un bloc à sa taille confortable le reste : il s'élargit pour un nom (ou une fonction de transfert) plus long.
     const t = d.objects[id]!, n = blockNaturalSize(t, fonts!), roomy = t.w >= n.w - 1e-6 && t.h >= n.h - 1e-6;

@@ -9,7 +9,7 @@
 // Le serveur lit et écrit les fichiers de la machine : il n'écoute que sur 127.0.0.1 et refuse toute requête qui ne
 // vient pas de ses propres pages (voir `allowed`).
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -26,10 +26,12 @@ const base = web ? "/fabric/" : "/";
 const port = Number(process.argv.slice(2).find(a => /^\d+$/.test(a)) ?? (app ? 5180 : web ? 5181 : 5179));
 const url = `http://localhost:${port}`;
 const { readFaceInfo, fontFiles, systemFontDirs } = await import("../tools/spec/src/export/fontScan.ts");
+const { bankCommands } = await import("../tools/tracfin/server/bank.ts");
+const { replace, writeAtomic } = await import("./atomic.ts");
+/** Réglages de l'application, hors du dépôt. */
+const appData = join(process.env.APPDATA ?? join(homedir(), ".config"), "com.fabric.launcher");
 
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".wasm": "application/wasm", ".woff": "font/woff", ".map": "application/json", ".png": "image/png" };
-
-const writeAtomic = (p, data) => { mkdirSync(dirname(p), { recursive: true }); const tmp = p + ".fabric-tmp"; writeFileSync(tmp, data); renameSync(tmp, p); };
 
 /* ---------- VS Code ---------- */
 
@@ -104,6 +106,23 @@ function dialog({ save, options = {} }) {
 
 /* ---------- Commandes natives (équivalent de src-tauri) ---------- */
 
+/** Hôtes d'offres d'emploi joignables par `http_fetch` : la même liste que la coque Tauri (src-tauri/src/http.rs). */
+const JOB_HOSTS = JSON.parse(readFileSync(new URL("../src-tauri/job-hosts.json", import.meta.url), "utf8"));
+
+/** Requête d'Elastic Search vers un site carrières sans CORS. HTTPS, hôtes permis seulement, sans redirection. */
+async function jobFetch({ url, method, body }) {
+  const u = new URL(url);
+  if (u.protocol !== "https:" || u.username || u.password || u.port || !JOB_HOSTS.some(h => u.hostname === h || u.hostname.endsWith(`.${h}`))) {
+    throw new Error(`hôte non autorisé : ${u.hostname}`);
+  }
+  const post = method === "POST";
+  const r = await fetch(u, {
+    method: post ? "POST" : "GET", body: post ? body ?? "" : undefined, redirect: "manual", signal: AbortSignal.timeout(30_000),
+    headers: { "user-agent": "Mozilla/5.0 (Fabric)", accept: post ? "application/json" : "application/json, text/html;q=0.9, */*;q=0.8", ...(post ? { "content-type": "application/json" } : {}) }
+  });
+  return { status: r.status, body: await r.text() };
+}
+
 const commands = {
   read_text: ({ path }) => readFileSync(path, "utf8"),
   write_text: ({ path, text }) => writeAtomic(path, text),
@@ -111,7 +130,7 @@ const commands = {
   mkdir: ({ path }) => void mkdirSync(path, { recursive: true }),
   rename: ({ from, to }) => {
     if (existsSync(to) && from.toLowerCase() !== to.toLowerCase()) throw new Error(`${to} : existe déjà`);
-    renameSync(from, to);
+    replace(from, to);
   },
   list_dir: ({ path }) => { try { return readdirSync(path, { withFileTypes: true }).map(e => ({ name: e.name, dir: e.isDirectory() })).sort((a, b) => a.name.localeCompare(b.name)); } catch { return []; } },
   mtimes: ({ paths }) => paths.map(p => { try { return statSync(p).mtimeMs; } catch { return null; } }),
@@ -123,8 +142,11 @@ const commands = {
   reveal_path: ({ path }) => { if (app) spawn("explorer.exe", ["/select,", resolve(path)], { detached: true }).unref(); else console.log("[montrer]", path); },
   vscode_open: ({ path }) => code([resolve(path)]),
   vscode_install: ({ id }) => installExtension(id),
-  app_data_dir: () => join(process.env.APPDATA ?? join(homedir(), ".config"), "com.fabric.launcher"),
+  app_data_dir: () => appData,
+  // Outil Tracfin : avec `--data=` (essais), la banque a ses propres réglages et ne touche pas aux vrais.
+  ...bankCommands(join(process.argv.some(a => a.startsWith("--data=")) ? dataDir : appData, "tracfin-bank.json")),
   data_dir: () => dataDir,
+  http_fetch: jobFetch,
   ...(app ? { dialog } : {})
 };
 
@@ -236,18 +258,39 @@ const server = createServer(async (req, res) => {
   }
 });
 
+/**
+ * Correcteur orthographique du profil Edge de Fabric : français et anglais. Edge réécrit ses préférences en
+ * quittant : on ne les touche que s'il ne tourne pas sur ce profil (pas de fichier « lockfile »).
+ */
+function spellFrEn(profile) {
+  const prefs = join(profile, "Default", "Preferences");
+  if (existsSync(join(profile, "lockfile")) || !existsSync(prefs)) return;
+  try {
+    const p = JSON.parse(readFileSync(prefs, "utf8"));
+    const dicts = p.spellcheck?.dictionaries ?? [];
+    if (dicts.includes("fr") && dicts.includes("en-US") && p.browser?.enable_spellchecking !== false) return;
+    p.spellcheck = { ...p.spellcheck, dictionaries: [...new Set([...dicts, "fr", "en-US"])] };
+    p.browser = { ...p.browser, enable_spellchecking: true };
+    const langs = (p.intl?.selected_languages ?? p.intl?.accept_languages ?? "fr,fr-FR").split(",");
+    p.intl = { ...p.intl, selected_languages: [...new Set([...langs, "fr", "en", "en-US"])].join(",") };
+    writeFileSync(prefs, JSON.stringify(p));
+  } catch (e) { console.log(`Correcteur : préférences d'Edge non modifiées (${e.message}).`); }
+}
+
 /** Fenêtre Edge « application », dans un profil à part (rien n'est partagé avec la navigation habituelle). */
-function openWindow() {
+// `detached` : indispensable quand ce processus s'arrête aussitôt, sinon Windows ferme Edge avec lui.
+function openWindow({ detached = false } = {}) {
   const edge = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles]
     .filter(Boolean).map(d => join(d, "Microsoft", "Edge", "Application", "msedge.exe")).find(p => existsSync(p));
   if (!edge) { console.log(`Edge introuvable : ouvre ${url} dans ton navigateur.`); return null; }
   const profile = join(process.env.LOCALAPPDATA ?? homedir(), "Fabric", "edge");
+  spellFrEn(profile);
   return spawn(edge, [`--app=${url}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
-    "--disable-popup-blocking", "--disable-background-mode", "--window-size=820,660"], { stdio: "ignore" });
+    "--disable-popup-blocking", "--disable-background-mode", "--window-size=820,660"], { stdio: "ignore", detached });
 }
 
 server.on("error", e => {
-  if (app && e.code === "EADDRINUSE") { console.log("Fabric tourne déjà : ouverture d'une fenêtre."); openWindow()?.unref(); }
+  if (app && e.code === "EADDRINUSE") { console.log("Fabric tourne déjà : ouverture d'une fenêtre."); openWindow({ detached: true })?.unref(); }
   else { console.error(e.message); process.exitCode = 1; }
 });
 

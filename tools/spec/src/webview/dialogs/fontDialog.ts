@@ -2,7 +2,7 @@ import { DEFAULT_FAMILIES, type Family } from "../../core/text/fonts.ts";
 import { closePopover, popover } from "./pageSetup.ts";
 
 /**
- * Fenêtre « Polices du document » (J12) : famille du texte et famille du code, parmi IBM Plex (embarquée) et les
+ * Fenêtre « Polices du document » (J12) : famille du texte et famille du code, parmi Google Sans et IBM Plex Mono (embarquées) et les
  * polices de la machine ou du dossier `fonts/` du document. Le choix est enregistré dans le document (`meta.fonts`) :
  * il s'applique à l'écran, au PDF, au SVG et au PNG.
  */
@@ -27,7 +27,7 @@ export function openFontDialog(anchor: HTMLElement, current: Record<Family, stri
       <div class="fd-prev fd-${k}" style="font-family:'${esc(c[k])}','SPEC ${k === "sans" ? "Sans" : "Mono"}'">${k === "sans" ? "Bascule D — horloge 50 MHz, état IDLE" : "always @(posedge clk) q <= d;"}</div>`;
   const draw = () => {
     el.innerHTML = `<h6>Polices du document</h6>
-      <p class="cd-sub" title="Polices de la machine et du dossier fonts/ du document. Polices variables exclues. Absente ailleurs : IBM Plex la remplace.">${list ? `${list.length} familles disponibles` : "Recherche…"}</p>
+      <p class="cd-sub" title="Polices de la machine et du dossier fonts/ du document. Polices variables exclues. Absente ailleurs : la police embarquée la remplace.">${list ? `${list.length} familles disponibles` : "Recherche…"}</p>
       ${row("sans", "Texte")}${row("mono", "Code")}
       <div class="actions"><button data-go="cancel">Annuler</button><button class="p" data-go="ok">Appliquer</button></div>`;
   };

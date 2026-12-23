@@ -74,8 +74,13 @@ export class DocSync {
     return this.pending !== null;
   }
 
+  /** Texte déjà connu (écho de notre propre écriture, enregistrement sous un autre nom) ? */
+  knows(text: string): boolean {
+    return text === this.lastText;
+  }
+
   receive(text: string, fileName: string): void {
-    if (text === this.lastText) return;
+    if (this.knows(text)) return;
     this.cancelPending();
     this.lastText = text;
     const r = parseDocument(text);

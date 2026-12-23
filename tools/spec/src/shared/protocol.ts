@@ -18,7 +18,7 @@ export type HostMessage =
   | { type: "library"; libraries: LibraryEntry[] }
   /** Familles de polices disponibles (machine + dossier `fonts/` du document), polices variables exclues. */
   | { type: "fontList"; families: { name: string; mono: boolean; faces: number }[] }
-  /** Octets (base64) des 10 clés de police pour un couple de familles ; `missing` : remplacées par IBM Plex. */
+  /** Octets (base64) des 10 clés de police pour un couple de familles ; `missing` : remplacées par la police embarquée. */
   | { type: "fonts"; key: string; fonts: FontPayload; missing: string[] }
   /** Fichier Verilog choisi pour l'import (J13) : chemin relatif au document (séparateur /) et texte. */
   | { type: "verilogFile"; file: string; text: string }

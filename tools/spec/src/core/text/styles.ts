@@ -55,8 +55,10 @@ export const CALLOUT_BOX = { padX: 3, padY: 1.6, bar: 0.8, gap: 0.8, titleSize: 
 export const HIGHLIGHT_COLOR = "#FEF08A";
 export const SCRIPT = { scale: 0.7, supShift: -0.33, subShift: 0.12 };
 export const DECO = { thickness: 0.06, underlineAt: 0.12, strikeAt: -0.3, hlTop: -0.95, hlBottom: 0.3 };
-/** Une tabulation vaut quatre espaces (éditeur et moteur). */
+/** Dans le code, une tabulation vaut quatre espaces (éditeur et moteur). */
 export const TAB = "    ";
+/** Hors du code, une tabulation avance jusqu'au prochain taquet : un tous les TAB_STOP mm depuis le début de la ligne. */
+export const TAB_STOP = 10;
 
 const r = (n: number) => +n.toFixed(4);
 
@@ -110,7 +112,7 @@ export function editorCss(scope = ".spec-rt"): string {
   return [
     `${scope}{font-family:${CSS_STACK.sans};font-size:${p.size}pt;line-height:${r(lineHeightMm(p))}mm;color:${p.color};`
       + `white-space:pre-wrap;overflow-wrap:break-word;word-wrap:break-word;word-break:normal;line-break:auto;hyphens:none;`
-      + `letter-spacing:0;word-spacing:0;text-indent:0;tab-size:4;text-rendering:geometricPrecision;${CSS_FONT_RULES}outline:none}`,
+      + `letter-spacing:0;word-spacing:0;text-indent:0;tab-size:${TAB_STOP}mm;text-rendering:geometricPrecision;${CSS_FONT_RULES}outline:none}`,
     block("p", p),
     block("h1", BLOCK_STYLES.h1),
     block("h2", BLOCK_STYLES.h2),

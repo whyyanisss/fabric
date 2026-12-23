@@ -7,7 +7,7 @@ import { CSS_FAMILY, CSS_FONT_RULES, FONT_FACES, type FontKey, type FontSet } fr
  * Export SVG (jalon J10) : généré depuis la MÊME liste d'affichage que l'écran et le PDF — ni capture, ni canevas.
  * - unités physiques (`width="210mm"`), repère en mm ;
  * - une page entière, ou une sélection d'objets (cadrée sur leur encombrement, avec une marge) ;
- * - texte conservé (polices IBM Plex embarquées en `@font-face`, seulement les styles utilisés) ou converti en
+ * - texte conservé (polices embarquées en `@font-face`, seulement les styles utilisés) ou converti en
  *   TRACÉS (contours de glyphes) : rendu identique partout, et base de l'export PNG.
  * Aucun élément d'interface (sélection, poignées, grille) n'existe dans la scène : il ne peut pas fuir à l'export.
  */

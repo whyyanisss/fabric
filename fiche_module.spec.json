@@ -1,0 +1,1213 @@
+{
+  "format": "spec",
+  "version": 1,
+  "meta": {
+    "title": "fiche_module",
+    "author": "",
+    "created": "2026-12-04T14:46:11.765Z",
+    "modified": "2026-12-04T14:46:11.765Z"
+  },
+  "settings": {
+    "units": "mm",
+    "grid": {
+      "size": 5,
+      "subdivisions": 5,
+      "snap": true,
+      "visible": true
+    },
+    "defaultPage": {
+      "size": "A4",
+      "orientation": "portrait",
+      "margins": [
+        15,
+        15,
+        15,
+        15
+      ]
+    }
+  },
+  "styles": {},
+  "components": {},
+  "pages": [
+    {
+      "id": "p_luu63t66s0",
+      "name": "Fiche",
+      "kind": "page",
+      "format": "A4",
+      "orientation": "portrait",
+      "size": {
+        "w": 210,
+        "h": 297
+      },
+      "margins": [
+        15,
+        15,
+        15,
+        15
+      ],
+      "order": [
+        "o_n7tb21a6k0",
+        "o_toy1zopbvd",
+        "o_o0zh0bc4rg",
+        "o_dvj09gm1x3",
+        "o_g1sldhf852",
+        "o_zaxoc7c4my",
+        "o_u9ggh5oaqx",
+        "o_98u30c6hnu",
+        "o_bu2s3r20yg",
+        "o_6eg2t0urit",
+        "o_xkd49n0kde"
+      ]
+    }
+  ],
+  "objects": {
+    "o_n7tb21a6k0": {
+      "id": "o_n7tb21a6k0",
+      "page": "p_luu63t66s0",
+      "type": "text",
+      "x": 15,
+      "y": 15,
+      "w": 180,
+      "h": 14.91,
+      "rot": 0,
+      "locked": false,
+      "hidden": false,
+      "group": null,
+      "props": {
+        "content": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "heading",
+              "attrs": {
+                "level": 1
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Module fiche_module"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Rôle du module en une ou deux phrases : ce qu'il reçoit, ce qu'il produit, ses contraintes principales."
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "style": {}
+    },
+    "o_toy1zopbvd": {
+      "id": "o_toy1zopbvd",
+      "page": "p_luu63t66s0",
+      "type": "text",
+      "x": 15,
+      "y": 37.91,
+      "w": 180,
+      "h": 6.42,
+      "rot": 0,
+      "locked": false,
+      "hidden": false,
+      "group": null,
+      "props": {
+        "content": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "heading",
+              "attrs": {
+                "level": 2
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Interface"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "style": {}
+    },
+    "o_o0zh0bc4rg": {
+      "id": "o_o0zh0bc4rg",
+      "page": "p_luu63t66s0",
+      "type": "block",
+      "x": 20,
+      "y": 60,
+      "w": 15,
+      "h": 10,
+      "rot": 0,
+      "locked": false,
+      "hidden": false,
+      "group": null,
+      "props": {
+        "title": "din",
+        "category": "io",
+        "form": "input",
+        "compact": true,
+        "ports": [
+          {
+            "id": "pt_an8hupy35w",
+            "name": "y",
+            "dir": "out",
+            "width": 8,
+            "side": "right"
+          }
+        ],
+        "preset": "input",
+        "variant": "solid"
+      },
+      "style": {}
+    },
+    "o_dvj09gm1x3": {
+      "id": "o_dvj09gm1x3",
+      "page": "p_luu63t66s0",
+      "type": "block",
+      "x": 70,
+      "y": 50,
+      "w": 40,
+      "h": 20,
+      "rot": 0,
+      "locked": false,
+      "hidden": false,
+      "group": null,
+      "props": {
+        "title": "fiche_module",
+        "category": "custom",
+        "form": "rect",
+        "ports": [
+          {
+            "id": "pt_6p19p3xnu4",
+            "name": "in",
+            "dir": "in",
+            "width": 1,
+            "side": "left"
+          },
+          {
+            "id": "pt_z6rz0r8kqf",
+            "name": "out",
+            "dir": "out",
+            "width": 1,
+            "side": "right"
+          }
+        ],
+        "preset": "custom",
+        "variant": "solid"
+      },
+      "style": {}
+    },
+    "o_g1sldhf852": {
+      "id": "o_g1sldhf852",
+      "page": "p_luu63t66s0",
+      "type": "block",
+      "x": 140,
+      "y": 60,
+      "w": 20,
+      "h": 10,
+      "rot": 0,
+      "locked": false,
+      "hidden": false,
+      "group": null,
+      "props": {
+        "title": "dout",
+        "category": "io",
+        "form": "output",
+        "compact": true,
+        "ports": [
+          {
+            "id": "pt_4kxwc02d63",
+            "name": "a",
+            "dir": "in",
+            "width": 8,
+            "side": "left"
+          }
+        ],
+        "preset": "output",
+        "variant": "solid"
+      },
+      "style": {
+        "color": "#DB2777"
+      }
+    },
+    "o_zaxoc7c4my": {
+      "id": "o_zaxoc7c4my",
+      "page": "p_luu63t66s0",
+      "type": "connector",
+      "x": 35,
+      "y": 65,
+      "w": 35,
+      "h": 0,
+      "rot": 0,
+      "locked": false,
+      "hidden": false,
+      "group": null,
+      "props": {
+        "from": {
+          "obj": "o_o0zh0bc4rg",
+          "port": "pt_an8hupy35w"
+        },
+        "to": {
+          "obj": "o_dvj09gm1x3",
+          "port": "pt_6p19p3xnu4"
+        },
+        "route": "orthogonal",
+        "heads": {
+          "start": "none",
+          "end": "arrow"
+        },
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            35,
+            0
+          ]
+        ],
+        "bus": 8
+      },
+      "style": {}
+    },
+    "o_u9ggh5oaqx": {
+      "id": "o_u9ggh5oaqx",
+      "page": "p_luu63t66s0",
+      "type": "connector",
+      "x": 110,
+      "y": 65,
+      "w": 30,
+      "h": 0,
+      "rot": 0,
+      "locked": false,
+      "hidden": false,
+      "group": null,
+      "props": {
+        "from": {
+          "obj": "o_dvj09gm1x3",
+          "port": "pt_z6rz0r8kqf"
+        },
+        "to": {
+          "obj": "o_g1sldhf852",
+          "port": "pt_4kxwc02d63"
+        },
+        "route": "orthogonal",
+        "heads": {
+          "start": "none",
+          "end": "arrow"
+        },
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            30,
+            0
+          ]
+        ]
+      },
+      "style": {}
+    },
+    "o_98u30c6hnu": {
+      "id": "o_98u30c6hnu",
+      "page": "p_luu63t66s0",
+      "type": "text",
+      "x": 15,
+      "y": 87.91,
+      "w": 180,
+      "h": 6.42,
+      "rot": 0,
+      "locked": false,
+      "hidden": false,
+      "group": null,
+      "props": {
+        "content": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "heading",
+              "attrs": {
+                "level": 2
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Entrées / sorties"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "style": {}
+    },
+    "o_bu2s3r20yg": {
+      "id": "o_bu2s3r20yg",
+      "page": "p_luu63t66s0",
+      "type": "table",
+      "x": 15,
+      "y": 97.91,
+      "w": 160,
+      "h": 34.02,
+      "rot": 0,
+      "locked": false,
+      "hidden": false,
+      "group": null,
+      "props": {
+        "cols": [
+          32,
+          18,
+          18,
+          92
+        ],
+        "headerRows": 1,
+        "borders": "all",
+        "template": "io",
+        "zebra": true,
+        "cells": [
+          [
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Signal",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Sens",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Largeur",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Description",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          [
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "clk",
+                        "marks": [
+                          {
+                            "type": "code"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "in"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "1"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Horloge système, front montant"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          [
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "rst_n",
+                        "marks": [
+                          {
+                            "type": "code"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "in"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "1"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Reset asynchrone, actif bas"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          [
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "data",
+                        "marks": [
+                          {
+                            "type": "code"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "in"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "8"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Octet à émettre"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          [
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "tx",
+                        "marks": [
+                          {
+                            "type": "code"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "out"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "1"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Ligne série (repos à 1)"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        ]
+      },
+      "style": {}
+    },
+    "o_6eg2t0urit": {
+      "id": "o_6eg2t0urit",
+      "page": "p_luu63t66s0",
+      "type": "text",
+      "x": 15,
+      "y": 141.92,
+      "w": 180,
+      "h": 6.42,
+      "rot": 0,
+      "locked": false,
+      "hidden": false,
+      "group": null,
+      "props": {
+        "content": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "heading",
+              "attrs": {
+                "level": 2
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Registres"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "style": {}
+    },
+    "o_xkd49n0kde": {
+      "id": "o_xkd49n0kde",
+      "page": "p_luu63t66s0",
+      "type": "table",
+      "x": 15,
+      "y": 151.92,
+      "w": 160,
+      "h": 27.21,
+      "rot": 0,
+      "locked": false,
+      "hidden": false,
+      "group": null,
+      "props": {
+        "cols": [
+          22,
+          28,
+          16,
+          22,
+          72
+        ],
+        "headerRows": 1,
+        "borders": "all",
+        "template": "regmap",
+        "zebra": true,
+        "cells": [
+          [
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Adresse",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Nom",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Accès",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Reset",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Description",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          [
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "0x00",
+                        "marks": [
+                          {
+                            "type": "code"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "CTRL",
+                        "marks": [
+                          {
+                            "type": "code"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "RW"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "0x00",
+                        "marks": [
+                          {
+                            "type": "code"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Contrôle : bit 0 = activation"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          [
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "0x04",
+                        "marks": [
+                          {
+                            "type": "code"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "STATUS",
+                        "marks": [
+                          {
+                            "type": "code"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "RO"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "0x01",
+                        "marks": [
+                          {
+                            "type": "code"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "État : bit 0 = prêt"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          [
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "0x08",
+                        "marks": [
+                          {
+                            "type": "code"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "DATA",
+                        "marks": [
+                          {
+                            "type": "code"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "RW"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "0x00",
+                        "marks": [
+                          {
+                            "type": "code"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "text": {
+                "type": "doc",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Donnée à émettre"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        ]
+      },
+      "style": {}
+    }
+  },
+  "groups": {},
+  "assets": {}
+}

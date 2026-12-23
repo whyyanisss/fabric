@@ -7,6 +7,8 @@ import { fileName, props, sel, setFileName, sync, workspace } from "./context.ts
 import { applyFonts, onFontList } from "../features/docFonts.ts";
 import { onAssetData, onAssetSaved } from "../features/images.ts";
 import { closeEditor, editor } from "../features/text.ts";
+import { dropMath, mathHistory } from "../features/mathEdit.ts";
+import { dropTree, treeHistory } from "../features/treeEdit.ts";
 import { onVerilogFile, sourceTexts } from "../features/verilog.ts";
 import { redo, undo } from "../features/objects.ts";
 import { setDefaults } from "../features/defaults.ts";
@@ -35,6 +37,7 @@ export function install(): void {
     if (m?.type === "undo" || m?.type === "redo") {
       // Ctrl+Z / Ctrl+Y relayés par VS Code. Dans un champ du panneau : annulation du champ ; dans l'éditeur de
       // texte riche : déjà traitée par lui (son propre historique) ; sinon : historique du document.
+      if (mathHistory(m.type) || treeHistory(m.type)) return; // formule en cours de saisie : son propre historique
       const a = document.activeElement;
       if (a?.matches("input,textarea")) document.execCommand(m.type);
       else if (!editor && !a?.closest("[contenteditable]")) { if (m.type === "undo") undo(); else redo(); }
@@ -54,8 +57,13 @@ export function install(): void {
     if (m?.type === "load") {
       const first = !fileName;
       setFileName(m.fileName);
-      if (editor) closeEditor(false); // une modification externe l'emporte
-      sel.cancel();
+      if (!sync.knows(m.text)) {
+        // Une modification externe l'emporte sur la saisie en cours.
+        if (editor) closeEditor(false);
+        dropMath();
+        dropTree();
+        sel.cancel();
+      }
       sync.receive(m.text, m.fileName);
       if (first) requestAnimationFrame(() => { const p = sync.doc?.pages[0]; if (p) workspace.centerHorizontally(p.id); });
     }

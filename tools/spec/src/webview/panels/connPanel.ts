@@ -54,7 +54,7 @@ export function connectorSections(doc: SpecDocument | null, objs: SpecObject[], 
       ${c.label ? `<label class="pp-line"><span>Position de l'étiquette</span><input data-ct type="range" min="0" max="100" step="5" value="${Math.round((c.labelT ?? 0.5) * 100)}"${dis}></label>` : ""}`;
   }
   if (!arc) s += `<div class="pp-seg" role="group" aria-label="Tracé">${ROUTES.map(([v, l, t]) => `<button data-cr="${v}" class="${c.route === v ? "on" : ""}" title="${t}"${dis}>${l}</button>`).join("")}</div>`;
-  s += `<div class="pp-grid2"><label><span>Début</span>${sel('data-ch="start"', HEADS, c.heads?.start ?? "none")}</label><label><span>Fin</span>${sel('data-ch="end"', HEADS, c.heads?.end ?? "none")}</label></div>
+  s += `<div class="pp-grid2 heads"><label><span>Début</span>${sel('data-ch="start"', HEADS, c.heads?.start ?? "none")}</label><label><span>Fin</span>${sel('data-ch="end"', HEADS, c.heads?.end ?? "none")}</label></div>
     <div class="pp-grid2"><label><span>Pointes</span>${sel('data-s="headScale"', HEAD_SIZES, String(st.headScale ?? 1))}</label>
     ${single ? `<button data-cx="reverse" class="pp-add" title="Échanger le départ et l'arrivée (pointes comprises)"${dis}>⇄ Inverser</button>` : ""}</div>`;
   if (single && !arc) {
@@ -68,7 +68,7 @@ export function connectorSections(doc: SpecDocument | null, objs: SpecObject[], 
     </div>`;
   if (c.route === "orthogonal" || c.route === "straight") s += `<div class="pp-field"><span>Angles</span><div class="pp-seg" role="group" aria-label="Angles">${([["", "Vifs"], ["round", "Arrondis"], ["smooth", "Lissés"]] as const).map(([v, l]) => `<button data-ccor="${v}" class="${(c.corners ?? "") === v ? "on" : ""}"${dis}>${l}</button>`).join("")}</div></div>`;
   if (c.route === "orthogonal" || c.route === "straight") s += `<label class="pp-chk2" title="Petit pont là où ce fil croise un fil placé dessous"><input type="checkbox" data-cj${c.noJumps ? "" : " checked"}${dis}> Sauts aux croisements</label>`;
-  if (single && (c.waypoints?.length || c.ctrl || (c.route === "orthogonal" && c.points.length > 3))) s += `<button data-cx="straighten" class="pp-add"${dis} title="Oublier le tracé actuel et les coudes déplacés à la main : routage automatique">⇉ Redresser (tracé automatique)</button>`;
+  if (single && (c.waypoints?.length || c.ctrl || (c.route === "orthogonal" && c.points.length > 3))) s += `<button data-cx="straighten" class="pp-add"${dis} title="Oublier le tracé actuel et les coudes déplacés à la main : routage automatique">⇉ Redresser le tracé</button>`;
   return s + `</section>`;
 }
 

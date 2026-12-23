@@ -160,7 +160,7 @@ function splitter(handle: HTMLElement, drawer: HTMLElement): void {
 
 async function main(): Promise<void> {
   const doc = await openDocument({
-    tool: "mips", toolName: "Atelier MIPS32", suffix: ".asm", label: "Fichier assembleur", also: [".s", ".txt"],
+    tool: "mips", suffix: ".asm", label: "Fichier assembleur", also: [".s", ".txt"],
     create: async () => ({ text: "", name: "programme" })
   });
   if (!doc) return;

@@ -57,8 +57,12 @@ async function boot(): Promise<void> {
   document.body.dataset.version = __SPEC_VERSION__;
 
   await import("../webview/main.ts");
-  const { sync } = await import("../webview/app/context.ts");
-  host.flush = () => sync.flush();
+  const { commitPending, commitTyping } = await import("../webview/features/pending.ts");
+  host.flush = commitPending;
+  host.flushTyping = commitTyping;
+  // Texte et code en cours de saisie : ils n'entrent dans le document qu'à l'enregistrement, la frappe le déclenche.
+  addEventListener("input", () => host.autosave.touch(), true);
+  addEventListener("blur", () => void host.autosave.run());
 
   // Raccourcis de fenêtre (VS Code les fournissait). Capture : prioritaires sur l'éditeur.
   addEventListener("keydown", e => {

@@ -4,12 +4,12 @@ import { fonts as nativeFonts, fs, path, toBase64, type FaceFile } from "../../.
 
 /**
  * Polices côté application de bureau (remplace export/fontFiles.ts et export/fontScan.ts, qui lisent le disque
- * avec Node) : IBM Plex embarquée (servie avec l'outil), polices de la machine fournies par la plateforme.
+ * avec Node) : polices embarquées (servies avec l'outil), polices de la machine fournies par la plateforme.
  */
 
 export interface FamilyInfo { name: string; faces: FaceFile[]; mono: boolean }
 
-/* ---------- IBM Plex embarquée ---------- */
+/* ---------- Polices embarquées ---------- */
 
 let plex: Promise<Record<FontKey, Uint8Array>> | null = null;
 
@@ -89,8 +89,8 @@ function readFont(p: string): Promise<Uint8Array> {
 }
 
 /**
- * Octets des polices d'un document : IBM Plex, remplacée famille par famille par celles qu'il choisit.
- * `missing` : familles demandées mais introuvables sur cette machine (IBM Plex est gardée à leur place).
+ * Octets des polices d'un document : polices embarquées, remplacées famille par famille par celles qu'il choisit.
+ * `missing` : familles demandées mais introuvables sur cette machine (la police embarquée est gardée à leur place).
  */
 export async function documentFonts(doc: Pick<SpecDocument, "meta">, docDir: string): Promise<{ bytes: Record<FontKey, Uint8Array>; missing: string[]; key: string }> {
   const fam = docFamilies(doc), bytes = { ...(await plexBytes()) }, missing: string[] = [];

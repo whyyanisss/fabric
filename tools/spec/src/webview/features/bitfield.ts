@@ -55,7 +55,7 @@ export function bitfieldEdit(op: BitfieldEdit): void {
 
 let inline: { el: HTMLInputElement; id: string; hi: number; lo: number } | null = null;
 
-function closeInline(commit: boolean): void {
+export function closeBitInline(commit: boolean): void {
   const cur = inline;
   if (!cur) return;
   inline = null;
@@ -72,7 +72,7 @@ function closeInline(commit: boolean): void {
 
 /** Ouvre un champ de saisie posé sur les bits a..b (une case) ; `seed` : texte de départ. */
 export function editBitfieldInline(id: string, a: number, b: number, seed?: string): void {
-  closeInline(true);
+  closeBitInline(true);
   const o = sync.doc?.objects[id];
   if (!o || o.type !== "bitfield" || !fonts || !sync.editable) return;
   const hi = Math.max(a, b), lo = Math.min(a, b), p = bitfieldProps(o);
@@ -92,19 +92,19 @@ export function editBitfieldInline(id: string, a: number, b: number, seed?: stri
   el.placeholder = `[${hi === lo ? hi : `${hi}:${lo}`}]`;
   el.addEventListener("keydown", e => {
     e.stopPropagation();
-    if (e.key === "Enter") { e.preventDefault(); closeInline(true); }
-    else if (e.key === "Escape") { e.preventDefault(); closeInline(false); }
+    if (e.key === "Enter") { e.preventDefault(); closeBitInline(true); }
+    else if (e.key === "Escape") { e.preventDefault(); closeBitInline(false); }
     else if (e.key === "Tab") {
       // Nommer d'affilée : case suivante (Maj : précédente), dans l'ordre du dessin.
       e.preventDefault();
-      closeInline(true);
+      closeBitInline(true);
       const t = sync.doc?.objects[id];
       if (!t) return;
       const list = pieces(bitfieldProps(t)), i = list.findIndex(x => x.msb >= hi && x.lsb <= hi), next = list[i + (e.shiftKey ? -1 : 1)];
       if (next) editBitfieldInline(id, next.msb, next.lsb);
     }
   });
-  el.addEventListener("blur", () => { if (inline?.el === el) closeInline(true); });
+  el.addEventListener("blur", () => { if (inline?.el === el) closeBitInline(true); });
   document.body.appendChild(el);
   inline = { el, id, hi, lo };
   // Après le geste en cours (sinon le relâchement du pointeur reprend le focus).

@@ -19,7 +19,7 @@ function inlines(c: RtInline[] | undefined): string {
   return (c ?? []).map(n => {
     if (n.type === "hard_break") return "  \n";
     if (n.type === "math") return `$${n.attrs.tex}$`;
-    let s = n.text;
+    let s = n.text.replace(/\t/g, "\u2003"); // une tabulation en tête ferait un bloc de code
     const marks = (n.marks ?? []).map(m => m.type).filter(t => MARK_WRAP[t]).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
     // Les espaces en bordure sortent de la marque (« ** gras** » ne s'écrit pas).
     const lead = /^\s*/.exec(s)![0], trail = /\s*$/.exec(s.slice(lead.length))![0], core = s.slice(lead.length, s.length - trail.length);

@@ -1,0 +1,14 @@
+{
+  "id": "tracfin",
+  "name": "Tracfin",
+  "version": "0.1.0",
+  "description": "Budget personnel : comptes bancaires (Enable Banking, lecture seule), salaire estimé depuis Kelio, objectif financier. Tout reste sur la machine.",
+  "summary": "Comptes, salaire Kelio et objectif.",
+  "color": "#0F766E",
+  "icon": "icon.svg",
+  "fileTypes": [{ "suffix": ".tracfin.json", "label": "Tracfin" }],
+  "actions": [{ "id": "new", "label": "Nouveau suivi" }],
+  "single": "mon tracfin",
+  "window": { "width": 1200, "height": 820 },
+  "build": "build.mjs"
+}

@@ -1,11 +1,11 @@
 import { contentPages } from "../../core/docs/docfields.ts";
 import { openGrid, openPageSetup } from "../dialogs/pageSetup.ts";
-import { showProps } from "./chrome.ts";
+import { togglePages, toggleProps } from "../features/layout.ts";
 import { $, currentPage, sel, sync, vscode, workspace } from "./context.ts";
 import { updateComponents } from "../features/componentOps.ts";
 import { openFonts } from "../features/docFonts.ts";
 import { exportPdf } from "../features/export.ts";
-import { openBlockMenu, openDocumentMenu, openInsertMenu, openShapeMenu, openZoomMenu } from "../features/menus.ts";
+import { openBlockMenu, openDocumentMenu, openInsertMenu, openQuickAdd, openShapeMenu, openZoomMenu } from "../features/menus.ts";
 import { redo, undo } from "../features/objects.ts";
 import { goRelative, gridCtx, setupCtx } from "../features/pages.ts";
 import { closeEditor } from "../features/text.ts";
@@ -13,26 +13,22 @@ import { staleBlocks, syncVerilog } from "../features/verilog.ts";
 import { fit, setZoom, stepZoom } from "../features/zoom.ts";
 import { toggleAutoHelp, toggleHelp } from "../features/help.ts";
 import { insertToc } from "../features/toc.ts";
-import { editFileTree } from "../features/filetree.ts";
 
 /** Boutons de l'interface (`data-a`) et champ du numéro de page. */
 
 export const actions: Record<string, (el: HTMLElement) => void> = {
-  toggleProps: () => showProps(document.body.classList.contains("noprops")),
+  toggleProps: () => toggleProps(),
   help: () => toggleHelp(),
   toc: () => insertToc(null),
   autoHelp: el => toggleAutoHelp(el),
-  togglePanel: el => {
-    const hidden = document.body.classList.toggle("nopanel");
-    el.setAttribute("aria-pressed", String(!hidden));
-    requestAnimationFrame(() => workspace.refresh());
-  },
+  togglePanel: () => togglePages(),
   undo,
   redo,
   toolSelect: () => sel.setTool("select"),
   toolText: () => sel.setTool(sel.tool === "text" ? "select" : "text"),
   toolConnector: () => sel.setTool(sel.tool === "connector" ? "select" : "connector"),
   toolState: () => sel.setTool(sel.tool === "state" ? "select" : "state"),
+  quickAdd: el => openQuickAdd(el),
   insertMenu: el => openInsertMenu(el),
   documentMenu: el => openDocumentMenu(el),
   zoomMenu: el => openZoomMenu(el),
@@ -58,7 +54,6 @@ export const actions: Record<string, (el: HTMLElement) => void> = {
   nextPage: () => goRelative(1),
   exportPdf,
   repair: () => { sync.repair(); },
-  treeWindow: () => { const o = sync.doc?.objects[sel.ids[0] ?? ""]; if (o) editFileTree(o); },
   viewJson: () => { closeEditor(true); sync.flush(); vscode.postMessage({ type: "command", command: "viewJson" }); }
 };
 

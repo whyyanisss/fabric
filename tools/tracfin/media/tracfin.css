@@ -1,0 +1,35 @@
+/* Tracfin : des onglets à gauche, une colonne de contenu. Le reste vient du thème commun. */
+:root{--logo-a:var(--c-io);--logo-b:var(--c-mem)}
+#app{grid-template-columns:176px minmax(0,1fr)}
+#nav{grid-column:1;grid-row:2;display:flex;flex-direction:column;gap:2px;padding:10px 8px;border-right:1px solid var(--line);background:var(--chrome)}
+#nav button{border:0;background:none;text-align:left;padding:7px 10px;color:var(--mut)}
+#nav button[aria-pressed=true]{background:var(--hover);color:var(--fg)}
+#main{grid-column:2;grid-row:2;overflow-y:auto;min-height:0}
+/* Les carpes passent autour des chiffres, pas dessous. */
+#main>div{max-width:920px;min-height:100%;margin:0 auto;padding:22px 30px 40px;background:color-mix(in srgb,var(--bg) 90%,transparent)}
+h2{font:600 17px var(--sans);margin:0 0 12px}
+h3{font:600 10px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:26px 0 8px}
+.hint{color:var(--mut)}
+.warn{color:var(--c-mem)}
+.figures{display:flex;flex-wrap:wrap;gap:12px 40px}
+.figure small{display:block;color:var(--mut);font-size:11px}
+.figure b{font:600 24px var(--sans);font-variant-numeric:tabular-nums}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.row input[type=search]{flex:0 1 320px}
+.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 14px}
+.field{display:flex;flex-direction:column;justify-content:flex-end;gap:3px}
+.field span{color:var(--mut);font-size:11px}
+.field input,.field select{width:100%;font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line2);border-radius:8px;padding:5px 8px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{text-align:left;color:var(--mut);font-weight:400;font-size:11px}
+td,th{padding:4px 8px 4px 0;border-bottom:1px solid var(--line)}
+td.n,th.n{text-align:right;white-space:nowrap}
+td.lbl{overflow-wrap:anywhere}
+.in{color:var(--ok)}
+#main a{color:var(--c-io)}
+.bar{display:block;height:6px;border-radius:3px;background:var(--c-mem);min-width:2px}
+.link{border:0;background:none;padding:0;text-align:left}
+.link:hover{background:none;text-decoration:underline}
+tr.total td{font-weight:600;border-bottom:0}
+td.bars{width:45%}
+progress{width:100%;height:10px;accent-color:var(--c-io)}

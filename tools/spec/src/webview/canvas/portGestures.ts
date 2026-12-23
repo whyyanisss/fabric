@@ -1,6 +1,7 @@
-import { blockProps, portRange } from "../../core/blocks/blocks.ts";
+import { blockProps, portPlaces, portRange } from "../../core/blocks/blocks.ts";
 import { alignTargets, portSnap, sideFraction } from "../../core/blocks/align.ts";
-import type { Id } from "../../core/model/types.ts";
+import { dragSide } from "../../core/blocks/portOrder.ts";
+import type { Id, SpecObject } from "../../core/model/types.ts";
 import { flowPartAt } from "../../core/docs/docfields.ts";
 import type { Gesture } from "./gesture.ts";
 import type { Interaction } from "./interact.ts";
@@ -8,7 +9,7 @@ import type { Attach } from "./wires.ts";
 
 /**
  * Alt+glisser un port d'un bloc : il coulisse le long de son côté (pas de 2,5 mm ; Maj : libre), ou passe sur un
- * autre côté si on l'y emmène. Près de la position qui rendrait son fil droit, il s'y colle (aimant de 2 mm). Le reste
+ * autre côté si on l'y emmène franchement. Près de la position qui rendrait son fil droit, il s'y colle (aimant de 2 mm). Le reste
  * du bloc ne bouge pas.
  */
 
@@ -18,9 +19,36 @@ export function portMoveDown(ix: Interaction, port: Attach, pageId: Id): boolean
   const o = port.obj ? ix.ctx.doc()?.objects[port.obj] : undefined;
   const end = port.end as { obj: string; port?: string };
   if (!o || o.type !== "block" || o.locked || o.rot || !end.port) return false;
+  if (blockProps(o).symbol) { ix.ctx.flash("Les bornes de ce symbole sont fixes : tournez-le (R) ou retournez-le (X)."); ix.g = null; return true; }
   ix.g = { kind: "portmove", pageId, id: o.id, port: end.port, v: null, side: null };
   ix.select([o.id]);
   return true;
+}
+
+/** Bloc tel qu'il sera au lâcher : le port tenu est à sa nouvelle place. */
+function movedBlock(o: SpecObject, g: PortMove): SpecObject {
+  const { v, side } = g;
+  if (v === null || !side) return o;
+  return { ...o, props: { ...o.props, ports: blockProps(o).ports.map(p => (p.id === g.port ? { ...p, side, t: sideFraction(o, side, v) } : p)) } };
+}
+
+const SIDE_NAME = { left: "gauche", right: "droite", top: "haut", bottom: "bas" };
+
+/** Repère du geste : côté visé surligné, point là où le port va se poser, et son nom à l'extérieur du bloc. */
+export function portMoveOverlay(ix: Interaction, g: PortMove, px: (v: number) => number): string {
+  const o = ix.ctx.doc()?.objects[g.id];
+  if (!o) return "";
+  const pl = portPlaces(movedBlock(o, g)).find(q => q.port.id === g.port);
+  if (!pl) return "";
+  const { side, name } = pl.port, x = o.x + pl.x, y = o.y + pl.y;
+  const x0 = o.x + (side === "right" ? o.w : 0), y0 = o.y + (side === "bottom" ? o.h : 0);
+  const x1 = o.x + (side === "left" ? 0 : o.w), y1 = o.y + (side === "top" ? 0 : o.h);
+  const label = [name, SIDE_NAME[side]].filter(Boolean).join(" · ").replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`);
+  const w = px((name.length + SIDE_NAME[side].length + 3) * 6.8 + 12), h = px(18), gap = px(14);
+  const tx = pl.nx < 0 ? x - gap - w : pl.nx > 0 ? x + gap : x - w / 2, ty = pl.ny < 0 ? y - gap - h : pl.ny > 0 ? y + gap : y - h / 2;
+  return `<line class="port-side" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke-width="${px(4)}"/>`
+    + `<circle class="port-land" cx="${x}" cy="${y}" r="${px(6)}" stroke-width="${px(2)}"/>`
+    + `<g class="sel-dim"><rect x="${tx}" y="${ty}" width="${w}" height="${h}" rx="${px(3)}"/><text x="${tx + w / 2}" y="${ty + h * 0.68}" font-size="${px(11)}" text-anchor="middle">${label}</text></g>`;
 }
 
 /** Clic sur la suite d'un texte de cours (page de suite) : le texte d'origine est sélectionné (case « Suite sur les pages suivantes »…). */
@@ -38,9 +66,7 @@ export function portMoveMove(ix: Interaction, g: PortMove, clientX: number, clie
   const pt = blockProps(o).ports.find(p => p.id === g.port);
   if (!pt) return;
   const at = ix.ctx.workspace.toPage(g.pageId, clientX, clientY), u = at.x - o.x, w = at.y - o.y;
-  // Côté le plus proche du pointeur : glisser le port au-delà d'un coin le fait passer sur un autre côté.
-  const dist: [typeof pt.side, number][] = [["left", Math.abs(u)], ["right", Math.abs(o.w - u)], ["top", Math.abs(w)], ["bottom", Math.abs(o.h - w)]];
-  const side = dist.sort((a, b) => a[1] - b[1])[0]![0], vertical = side === "left" || side === "right";
+  const side = dragSide(o, pt.side, u, w), vertical = side === "left" || side === "right";
   let v = vertical ? w : u;
   if (!free) v = Math.round(v / 2.5) * 2.5;
   const target = side === pt.side ? alignTargets(doc, o.id).get(pt.id) : undefined;
@@ -50,7 +76,7 @@ export function portMoveMove(ix: Interaction, g: PortMove, clientX: number, clie
   if (v === g.v && side === (g.side ?? pt.side)) return;
   g.v = v;
   g.side = side;
-  const tmp = { ...o, props: { ...o.props, ports: blockProps(o).ports.map(p => (p.id === pt.id ? { ...p, side, t: sideFraction(o, side, v) } : p)) } };
+  const tmp = movedBlock(o, g);
   ix.ctx.workspace.preview(tmp);
   ix.previewWires(new Map([[o.id, tmp]]));
   ix.draw();

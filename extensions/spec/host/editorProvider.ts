@@ -61,8 +61,8 @@ function fontIndex(docDir: string): Map<string, FamilyInfo> {
 }
 
 /**
- * Octets des polices d'un document : IBM Plex embarquée, remplacée famille par famille par celles qu'il choisit.
- * `missing` : familles demandées mais introuvables sur cette machine (IBM Plex est utilisée à leur place).
+ * Octets des polices d'un document : polices embarquées, remplacées famille par famille par celles qu'il choisit.
+ * `missing` : familles demandées mais introuvables sur cette machine (la police embarquée est utilisée à leur place).
  */
 export function documentFonts(extensionPath: string, doc: SpecDocument, docDir: string): { bytes: Record<FontKey, Uint8Array>; missing: string[]; key: string } {
   const fam = docFamilies(doc), bytes = { ...fonts(extensionPath).bytes }, missing: string[] = [];

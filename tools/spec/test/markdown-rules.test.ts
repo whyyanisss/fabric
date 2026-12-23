@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { schema } from "../src/webview/editor/schema.ts";
-import { markdownRules } from "../src/webview/editor/textEditor.ts";
+import { finishMathPair, markdownRules, mathPair, openMathPair } from "../src/webview/editor/textEditor.ts";
 
 /** Tape `text` caractère par caractère dans un paragraphe vide, comme le ferait l'utilisateur. */
 function type(text: string): unknown {
@@ -44,4 +44,23 @@ test("**gras**, *italique*, `code`, ~~barré~~, ==surligné==", () => {
 
 test("une étoile seule ou une multiplication n'est pas une marque", () => {
   assert.deepEqual(marks(type("2 * 3 * 4")), [["2 * 3 * 4", []]]);
+});
+
+test("/formule : la paire `$…$` est fermée d'avance, composée en sortant, ôtée si elle reste vide", () => {
+  const math = { load: async () => {}, ready: () => () => ({ w: 1, h: 1, baseline: 1, d: "M0 0" }) };
+  const make = () => {
+    const view: any = { state: EditorState.create({ doc: schema.node("doc", null, [schema.node("paragraph")]), plugins: [mathPair(math)] }), dispatch(tr: any) { view.state = view.state.apply(tr); } };
+    view.dispatch(view.state.tr.setSelection(TextSelection.atStart(view.state.doc)));
+    openMathPair(view, math);
+    return view;
+  };
+  const v = make();
+  assert.equal(v.state.doc.textContent, "$$");
+  v.dispatch(v.state.tr.insertText("x^2"));
+  assert.equal(v.state.doc.textContent, "$x^2$");
+  finishMathPair(v, math);
+  assert.equal(v.state.doc.firstChild.firstChild.attrs.tex, "x^2");
+  const e = make();
+  finishMathPair(e, math);
+  assert.equal(e.state.doc.textContent, "");
 });

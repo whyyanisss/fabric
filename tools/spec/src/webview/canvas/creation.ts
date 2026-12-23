@@ -12,6 +12,7 @@ import { instantiate } from "../../core/library/library.ts";
 import { SAMPLE_CODE, layoutCode } from "../../core/code/code.ts";
 import { nextLabel, type CaptionKind } from "../../core/docs/docfields.ts";
 import { createState } from "../../core/fsm/fsm.ts";
+import { EMPTY } from "../../core/math/tree.ts";
 import { createTable } from "../../core/tables/tables.ts";
 
 import type { Interaction } from "./interact.ts";
@@ -162,18 +163,18 @@ export function createAsmPipeAt(ix: Interaction, g: Extract<Gesture, { kind: "cr
   });
 }
 
-/** Arborescence : posée au clic avec un exemple, modifiée sur la page ou dans le panneau. */
+/** Arborescence : posée au clic avec un seul dossier, et aussitôt en saisie sur la page. */
 export function createFileTreeAt(ix: Interaction, g: Extract<Gesture, { kind: "create" }>): void {
   const fonts = ix.ctx.fonts(), page = ix.ctx.doc()?.pages.find(p => p.id === g.pageId);
   ix.setTool("select");
   if (!fonts || !page) return;
-  const o = createFileTree(page.id, g.x0, g.y0, fonts);
+  const o = createFileTree(page.id, g.x0, g.y0, fonts, [{ name: "projet", depth: 0, folder: true }]);
   ix.ctx.withDefaults(o);
   fitFileTree(o, fonts);
   o.x = Math.max(0, Math.min(o.x, page.size.w - o.w));
   ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === page.id)!.order.push(o.id); });
   ix.select([o.id]);
-  ix.ctx.flash("Arborescence posée : double-clic sur une ligne pour la renommer.");
+  ix.ctx.editTree(o.id);
 }
 
 /** Champs de bits d'exemple posés au clic (champs modifiables dans le panneau). */
@@ -203,17 +204,17 @@ export function createDocObjectAt(ix: Interaction, g: Extract<Gesture, { kind: "
   ix.ctx.flash(kind === "caption" ? "Légende créée." : "Sommaire créé.");
 }
 
-/** Formule TeX posée au clic (composée par MathJax, tracés enregistrés dans l'objet), modifiée dans le panneau. */
+/** Formule posée au clic, vide, et aussitôt en saisie sur la page. */
 export function createMathAt(ix: Interaction, g: Extract<Gesture, { kind: "create" }>): void {
   ix.setTool("select");
-  const o: SpecObject = { id: newId("o"), page: g.pageId, type: "math", x: g.x0, y: g.y0, w: 10, h: 5, rot: 0, locked: false, hidden: false, group: null, props: { tex: String.raw`f(x) = \frac{1}{1 + x^2}`, display: true }, style: {} };
+  const o: SpecObject = { id: newId("o"), page: g.pageId, type: "math", x: g.x0, y: g.y0, w: 10, h: 5, rot: 0, locked: false, hidden: false, group: null, props: { tex: EMPTY, display: true }, style: {} };
   // MathJax est chargé à la première formule (quelques dixièmes de seconde la première fois).
   void ix.ctx.math().then(retypeset => {
     ix.ctx.withDefaults(o);
     retypeset(o);
     ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === g.pageId)!.order.push(o.id); });
     ix.select([o.id]);
-    ix.ctx.flash("Formule créée : modifie-la dans le panneau de droite.");
+    ix.ctx.editMath(o.id);
   }).catch(err => ix.ctx.flash(String((err as Error).message)));
 }
 
@@ -238,4 +239,22 @@ export function createStateAt(ix: Interaction, g: Extract<Gesture, { kind: "crea
   ix.ctx.edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === g.pageId)!.order.push(o.id); });
   ix.select([o.id]);
   ix.ctx.flash(`État ${String(o.props.name)} créé.`);
+}
+
+/** Pose l'objet d'un geste de création (relâcher de l'outil, ou ajout rapide sous la souris). */
+export function createFromGesture(ix: Interaction, g: Extract<Gesture, { kind: "create" }>): void {
+  if (g.tool === "text") createText(ix, g);
+  else if (g.tool.startsWith("block:")) createBlockAt(ix, g);
+  else if (g.tool === "state") createStateAt(ix, g, g.shift);
+  else if (g.tool.startsWith("table:")) createTableAt(ix, g);
+  else if (g.tool.startsWith("comp:")) createComponentAt(ix, g);
+  else if (g.tool === "code") createCodeAt(ix, g);
+  else if (g.tool === "timing") createTimingAt(ix, g);
+  else if (g.tool === "asmpipe") createAsmPipeAt(ix, g);
+  else if (g.tool === "filetree") createFileTreeAt(ix, g);
+  else if (g.tool === "bitfield") createBitfieldAt(ix, g);
+  else if (g.tool.startsWith("caption:") || g.tool.startsWith("toc:")) createDocObjectAt(ix, g);
+  else if (g.tool === "math") createMathAt(ix, g);
+  else if (g.tool === "plot") createPlotAt(ix, g);
+  else createShape(ix, g);
 }

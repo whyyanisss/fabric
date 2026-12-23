@@ -178,9 +178,9 @@ Les trois idées à connaître pour l'examen.
       const p2 = insertPage(doc, 1).id;
       renamePage(doc, p2, "Architecture");
       b.text(p2, 15, 15, 180, [h(2, "Schéma bloc")]);
-      const cpu = b.block(p2, "processor", 20, 35), ram = b.block(p2, "ram", 110, 30), uart = b.block(p2, "uart", 110, 90);
+      const cpu = b.block(p2, "processor", 20, 35), ram = b.block(p2, "ram", 110, 30), itf = b.block(p2, "custom", 110, 90, "Interface");
       b.wire(p2, cpu, "mem", ram, "din", "bus mémoire");
-      b.wire(p2, cpu, "dbg", uart, "valid");
+      b.wire(p2, cpu, "dbg", itf, "in");
       const p3 = insertPage(doc, 2).id;
       renamePage(doc, p3, "Révisions");
       b.text(p3, 15, 15, 180, [h(2, "Historique des révisions")]);

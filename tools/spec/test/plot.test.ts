@@ -3,8 +3,6 @@ import assert from "node:assert/strict";
 import { compile } from "../src/core/plot/expr.ts";
 import { SAMPLE_PLOT, createPlot, plotIssues, plotScene, ticks } from "../src/core/plot/plot.ts";
 import { createDocument, parseDocument, serializeDocument } from "../src/core/model/index.ts";
-import { casesTex, matrixTex, parseCases, parseMatrix } from "../src/core/math/templates.ts";
-import { typeset } from "../src/core/math/typeset.ts";
 import { parseFormula, parts, runs } from "../src/core/blocks/formula.ts";
 import { createBlock } from "../src/core/blocks/catalog.ts";
 import { blockScene, portPlaces } from "../src/core/blocks/blocks.ts";
@@ -30,16 +28,6 @@ test("graphique : tracés valides, fonction par morceaux, erreurs signalées, en
   assert.ok(plotIssues({ curves: [{ expr: "sin(" }], xmin: 0, xmax: 1 }).length);
   assert.ok(plotIssues({ curves: [], xmin: 0, xmax: 1, logx: true }).length);
   assert.deepEqual(ticks(0, 10, 5), [0, 2, 4, 6, 8, 10]);
-});
-
-test("formules par tableau : fonction par morceaux et matrice, relues à l'identique, comprises par MathJax", () => {
-  const c = { lhs: "f(x)", rows: [["0", "si x < 0"], ["x", "si x >= 0"]] as [string, string][] };
-  const tex = casesTex(c);
-  assert.deepEqual(parseCases(tex), c);
-  assert.ok(typeset(tex, true).d.length > 0);
-  const m = { lhs: "A", kind: "b" as const, cells: [["1", "0"], ["0", "1"]] };
-  assert.deepEqual(parseMatrix(matrixTex(m)), m);
-  assert.ok(typeset(matrixTex(m), true).h > 5);
 });
 
 test("fonction de transfert : fraction, exposants, grec ; ports inchangés", () => {

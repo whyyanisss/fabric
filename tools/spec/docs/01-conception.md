@@ -334,7 +334,7 @@ Aucune sortie ne passe par le canevas affiché : les poignées, la grille et la 
 
 **Deux variantes de bloc** (réglage par bloc ou par document) :
 - **Plein** (identité Venturi) : aplat de la couleur, texte en contraste automatique.
-- **Document** (économie d'encre) : bandeau de titre plein + corps teinté à 8 % + bordure 0,35 mm de la couleur.
+- **Document** (économie d'encre) : noir et blanc, sans couleur : corps blanc, coins vifs, bordure noire de 0,35 mm.
 
 **Typographie**
 - Interface : IBM Plex Mono 12 px (identité Venturi, chiffres tabulaires pour les coordonnées).

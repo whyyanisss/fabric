@@ -8,7 +8,7 @@
  */
 
 import { $, HINT, post, setFonts, sync } from "./app/context.ts";
-import { render, showProps, updateToolButtons } from "./app/chrome.ts";
+import { render, updateToolButtons } from "./app/chrome.ts";
 import { normalize } from "./app/document.ts";
 import * as actions from "./app/actions.ts";
 import * as input from "./app/input.ts";
@@ -17,16 +17,20 @@ import * as debug from "./app/debug.ts";
 import * as clipboard from "./features/clipboard.ts";
 import * as images from "./features/images.ts";
 import * as quickbar from "./features/quickbar.ts";
+import * as treeEdit from "./features/treeEdit.ts";
+import * as autoScroll from "./features/autoScroll.ts";
 import * as help from "./features/help.ts";
+import * as layout from "./features/layout.ts";
 import * as notes from "./features/notes.ts";
+import * as mathEdit from "./features/mathEdit.ts";
 import { installPanelResize } from "./features/resize.ts";
 import { loadFonts } from "./services/fontLoader.ts";
 
-for (const m of [actions, input, messages, debug, clipboard, images, quickbar, help, notes]) m.install();
+for (const m of [actions, input, messages, debug, clipboard, images, autoScroll, quickbar, help, notes, mathEdit, treeEdit]) m.install();
 installPanelResize();
+layout.install(); // après les largeurs gardées des panneaux
 
 $("#st-hint").textContent = HINT;
-try { if (localStorage.getItem("spec.props") === "0") showProps(false); } catch { /* stockage indisponible */ }
 updateToolButtons();
 document.getElementById("boot")?.remove();
 post({ type: "ready" });

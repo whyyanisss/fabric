@@ -47,6 +47,8 @@ test("grille : un bloc posé sur la grille a tous ses ports sur la grille (pas d
       // Côtés gauche/droit : la hauteur est sur la grille ; haut/bas : l'abscisse.
       // Bloc de 5 mm (entrée / sortie, cercle) : son port unique est au milieu (2,5 mm), hors grille.
       if ((pl.nx && o.h === PITCH) || (!pl.nx && o.w === PITCH)) continue;
+      // Bloc simple de 10 mm : ses deux ports d'un côté sont à 2,5 et 7,5 mm.
+      if ((pl.nx ? o.h : o.w) === 2 * PITCH && blockProps(o).ports.filter(q => q.side === pl.port.side).length === 2) continue;
       if (pl.nx) assert.ok(onGrid(o.y + pl.y), `${pr.id}.${pl.port.name} y=${o.y + pl.y}`);
       else assert.ok(onGrid(o.x + pl.x), `${pr.id}.${pl.port.name} x=${o.x + pl.x}`);
     }
@@ -112,8 +114,7 @@ test("scène : tracés M/L/C/Z, noms de ports et exposant de largeur de bus ; va
   for (const t of ["RAM", "1024 × 32", "clk", "addr", "dout"]) assert.ok(texts.includes(t), t);
   const doc = blockScene({ ...o, props: { ...o.props, variant: "document" } }, FONTS);
   assert.notDeepEqual(doc.paths.map(p => p.fill), solid.paths.map(p => p.fill));
-  // Titre sombre sur le corps clair en variante document, blanc sur l'aplat.
-  assert.equal(doc.fragments.find(f => f.text === "RAM")!.color, "#1F2937");
+  assert.equal(doc.fragments.find(f => f.text === "RAM")!.color, "#000000");
   assert.equal(solid.fragments.find(f => f.text === "RAM")!.color, "#FFFFFF");
   // Texte blanc sur TOUS les aplats, même clairs (décalage ambre, comparaison cyan).
   for (const id of ["shl", "eq", "const", "input", "output"]) {
@@ -125,6 +126,20 @@ test("scène : tracés M/L/C/Z, noms de ports et exposant de largeur de bus ; va
   const it = objectItem(o, FONTS)!;
   assert.equal(it.kind, "block");
   assert.equal(it.h, o.h);
+});
+
+test("variante document : noir et blanc seulement, coins vifs, même avec une couleur réglée", () => {
+  for (const pr of BLOCK_PRESETS) {
+    const o = createBlock(pr.id, "", 0, 0, FONTS, { variant: "document" });
+    if (blockProps(o).symbol) continue; // symboles analogiques : sans variante
+    for (const category of [blockProps(o).category, "subsystem"]) {
+      const s = blockScene({ ...o, props: { ...o.props, category }, style: { ...o.style, color: "#DC2626" } }, FONTS);
+      const colors = [...s.paths.flatMap(p => [p.fill, p.stroke]), ...s.fragments.map(f => f.color)];
+      for (const c of colors) assert.ok(c === null || c === "#000000" || c === "#FFFFFF", `${pr.id} : ${c}`);
+      assert.ok(s.paths.every(p => p.opacity === 1 && p.fillOpacity === 1), pr.id);
+    }
+    if (blockProps(o).form === "rect" && !blockProps(o).gate) assert.doesNotMatch(blockScene(o, FONTS).paths[0]!.d, /C/, pr.id);
+  }
 });
 
 test("validation des blocs", () => {
@@ -148,7 +163,7 @@ test("validation des blocs", () => {
 });
 
 test("PDF : blocs exportés, titres et noms de ports en texte réel", async () => {
-  const objs = [createBlock("uart", "", 20, 20, FONTS), createBlock("fifo", "", 110, 20, FONTS, { variant: "document" }), createBlock("mux2", "", 20, 80, FONTS)];
+  const objs = [createBlock("ram", "", 20, 20, FONTS), createBlock("fifo", "", 110, 20, FONTS, { variant: "document" }), createBlock("mux2", "", 20, 80, FONTS)];
   const bytes = await exportPdf(docWith(objs), FONT_BYTES, { date: new Date(NOW) });
   assert.ok(bytes.length < 80_000);
   if (spawnSync("pdftotext", ["-v"], { stdio: "ignore" }).error) return;
@@ -157,7 +172,7 @@ test("PDF : blocs exportés, titres et noms de ports en texte réel", async () =
     const file = join(dir, "b.pdf");
     writeFileSync(file, bytes);
     const txt = execFileSync("pdftotext", ["-enc", "UTF-8", file, "-"], { encoding: "utf8" });
-    for (const w of ["UART TX", "115 200 bauds", "wr_clk", "empty", "m1", "sel"]) assert.ok(txt.includes(w), `« ${w} » extrait du PDF`);
+    for (const w of ["RAM", "1024 × 32", "wr_clk", "empty", "m1", "sel"]) assert.ok(txt.includes(w), `« ${w} » extrait du PDF`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -228,4 +243,31 @@ test("nom sur plusieurs lignes : une ligne de texte par ligne, centré, bloc ass
   assert.ok(Math.abs(cx(lines[0]!) - cx(lines[1]!)) < 0.01, "lignes centrées sur le même axe");
   o.props = { ...o.props, title: "a\nb\nc\nd\ne" };
   assert.ok(blockNaturalSize(o, FONTS).h >= 20, "cinq lignes : hauteur suffisante");
+});
+
+test("blocs simples : 10 × 10 mm, symbole seul, nom affiché dès 20 mm de haut", () => {
+  for (const id of ["add", "mul", "gate", "eq", "shl", "slice", "concat", "reg", "mux2", "adc", "vco"]) {
+    const o = createBlock(id, "", 0, 0, FONTS);
+    assert.deepEqual([o.w, o.h], [10, 10], id);
+    for (const f of blockScene(o, FONTS).fragments.filter(f => f.color !== "#475569")) assert.ok(f.x >= 0 && f.x + (FONTS[f.font].advance(f.text) / FONTS[f.font].unitsPerEm) * f.size <= o.w + 1e-6, `${id} : ${f.text}`);
+  }
+  const o = createBlock("add", "", 0, 0, FONTS), texts = (h: number) => blockScene({ ...o, h }, FONTS).fragments.map(f => f.text);
+  assert.ok(!texts(10).includes("a1") && texts(20).includes("a1"));
+});
+
+test("taille du texte : les ports et leurs noms ne changent pas", () => {
+  const o = createBlock("ram", "", 0, 0, FONTS), big = { ...o, style: { ...o.style, textScale: 2 } };
+  const names = (x: typeof o) => blockScene(x, FONTS).fragments.filter(f => f.color === "#475569");
+  assert.equal(names(o).length, 5);
+  assert.deepEqual(names(big), names(o));
+  assert.equal(blockNaturalSize(big, FONTS).h, o.h);
+});
+
+test("blocs détaillés : leur nature en grand, le détail dessous, sans indice de trop", () => {
+  for (const [id, glyph, title] of [["alu", "ALU", "32 bits"], ["ram", "RAM", "1024 × 32"], ["counter", "Compteur", "modulo 256"]] as const) {
+    const o = createBlock(id, "", 0, 0, FONTS), f = blockScene(o, FONTS).fragments, at = (t: string) => f.find(x => x.text === t)!;
+    assert.ok(at(glyph).size > at(title).size && at(glyph).y < at(title).y, id);
+    assert.ok(!f.some(x => x.text === "32" || x.text === "8"), id);
+  }
+  assert.ok(!BLOCK_PRESETS.some(p => p.id === "uart"));
 });

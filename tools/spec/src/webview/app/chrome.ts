@@ -10,9 +10,9 @@ import { checkFonts } from "../features/docFonts.ts";
 import { checkAssets } from "../features/images.ts";
 import { closeEditor } from "../features/text.ts";
 import { checkSources, staleBlocks } from "../features/verilog.ts";
-import { zoom } from "../features/zoom.ts";
+import { fitOnce, zoom } from "../features/zoom.ts";
 
-/** Bandeaux et barre d'outils : rendu global, chrome de la page courante, boutons d'outils, bandeau de mise à jour, panneau de droite. */
+/** Bandeaux et barre d'outils : rendu global, chrome de la page courante, boutons d'outils, bandeau de mise à jour. */
 
 /** Dernière forme choisie : affichée sur le bouton des formes. */
 let lastShape = SHAPE_PRESETS[0]!;
@@ -26,7 +26,7 @@ export function render(): void {
   const lock = $("#lock");
   document.body.classList.toggle("locked", st.kind === "locked");
   const ready = sync.editable && !!fonts;
-  for (const a of ["toolText", "insertMenu", "toolState", "toolConnector", "blocks", "shapes", "exportPdf", "pageSetup", "grid", "documentMenu"]) $<HTMLButtonElement>(`[data-a="${a}"]`).disabled = !ready;
+  for (const a of ["toolText", "insertMenu", "quickAdd", "toolState", "toolConnector", "blocks", "shapes", "exportPdf", "pageSetup", "grid", "documentMenu"]) $<HTMLButtonElement>(`[data-a="${a}"]`).disabled = !ready;
   $<HTMLButtonElement>('[data-a="undo"]').disabled = !sync.canUndo;
   $<HTMLButtonElement>('[data-a="redo"]').disabled = !sync.canRedo;
 
@@ -70,6 +70,7 @@ export function render(): void {
   updatePageChrome();
   renderSyncLabel();
   $("#zl").textContent = `${Math.round(zoom * 100)} %`;
+  fitOnce();
 }
 
 /** État sur le disque annoncé par l'hôte ; null : il ne l'annonce pas (VS Code). */
@@ -132,14 +133,4 @@ export function renderUpdateBanner(): void {
     const one = stale[0]!, src = sourceOf(one)!;
     el.innerHTML = `<span>⟳ ${stale.length === 1 ? `Le bloc « ${String(one.props.title)} » ne correspond plus à <code>${src.file}</code>` : `${stale.length} blocs ne correspondent plus à leur source Verilog`} : ports ajoutés, retirés ou élargis.</span><button data-a="verilogShow">Voir</button><button data-a="verilogSyncAll" class="p">Mettre à jour</button>`;
   }
-}
-
-/* ---------- Panneau de droite ---------- */
-
-/** Affiche ou masque le panneau Document / Propriétés (choix gardé d'une ouverture à l'autre). */
-export function showProps(show: boolean): void {
-  document.body.classList.toggle("noprops", !show);
-  $("#propsbtn").setAttribute("aria-pressed", String(show));
-  try { localStorage.setItem("spec.props", show ? "1" : "0"); } catch { /* stockage indisponible */ }
-  requestAnimationFrame(() => workspace.refresh());
 }
