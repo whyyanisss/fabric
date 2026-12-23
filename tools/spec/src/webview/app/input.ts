@@ -1,5 +1,6 @@
 import { cropping } from "../features/crop.ts";
 import { pdfDoubleClick } from "../features/pdf.ts";
+import { openSpace } from "../features/space.ts";
 import { selectPlainLine } from "../editor/line.ts";
 import { blockProps } from "../../core/blocks/blocks.ts";
 import { editTree, treeDoubleClick, treeEditing, treePointerDown } from "../features/treeEdit.ts";
@@ -353,6 +354,7 @@ export function install(): void {
     else if (mod && e.key === "-") stepZoom(-1);
     else if ((e.key === "Delete" || e.key === "Backspace") && sel.cell && ed) { runTableOp("clear"); flash("Cellules vidées"); }
     else if ((e.key === "Delete" || e.key === "Backspace") && hasSel && ed) deleteSelection();
+    else if (mod && e.key === "Enter" && ed) openSpace(e.shiftKey ? -1 : 1, e.repeat);
     else if (e.key === "Enter" && hasSel) editSelection();
     else if (e.key === "Tab" && sel.cell) sel.moveCell(0, e.shiftKey ? -1 : 1, false);
     else if (e.key === "Tab") cycle(e.shiftKey ? -1 : 1);

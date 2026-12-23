@@ -65,6 +65,8 @@ export interface TextEditorOptions {
   cell?: "cell" | "title";
   /** Commande « / » ▸ Tableau : le tableau est ancré dans le texte en cours d'édition. */
   onTable?(): void;
+  /** Ctrl+Entrée (Maj : refermer) : ouvrir de l'espace dans la page, sous la ligne du curseur (`clientY`). */
+  onSpace?(dir: 1 | -1, clientY: number): void;
   /** Image collée dans le texte (Ctrl+V d'une capture d'écran). */
   onImage?(file: File): void;
   /** Tout le contenu sélectionné à l'ouverture (cellule atteinte par Tab : la frappe le remplace). */
@@ -119,7 +121,7 @@ export class TextEditor {
     const doc = withSpare(docFromJSON(o.content));
     this.written = JSON.stringify(withoutSpare(doc).toJSON());
     this.view = new EditorView(this.root, {
-      state: EditorState.create({ doc, plugins: [history(), calloutSpare(), mathPair(o.math), markdownRules(o.math), pasteImages(o.onImage), slashMenu(slashItems(o)), keymap(editorKeys(() => this.close(true), this.k, o.onTab ? back => { this.close(true); o.onTab!(back); } : undefined, o.cell)), keymap(baseKeymap)] }),
+      state: EditorState.create({ doc, plugins: [history(), calloutSpare(), mathPair(o.math), markdownRules(o.math), pasteImages(o.onImage), slashMenu(slashItems(o)), keymap(editorKeys(() => this.close(true), this.k, o.onTab ? back => { this.close(true); o.onTab!(back); } : undefined, o.cell, o.onSpace && (dir => { o.onSpace!(dir, this.view.coordsAtPos(this.view.state.selection.head).bottom); return true; }))), keymap(baseKeymap)] }),
       attributes: { class: `spec-rt${o.lead ? " lead" : ""}`, spellcheck: "true" }, // correcteur du navigateur : langues de son profil
       dispatchTransaction: (tr: Transaction) => {
         this.view.updateState(this.view.state.apply(tr));
@@ -740,7 +742,7 @@ export const cellNewline = (kind: "cell" | "title"): Command => (state, dispatch
   return (kind === "title" || nested ? newBlock : hardBreak)(state, dispatch, view);
 };
 
-function editorKeys(close: () => void, k: number, tab?: (back: boolean) => void, cell?: "cell" | "title"): Record<string, Command> {
+function editorKeys(close: () => void, k: number, tab?: (back: boolean) => void, cell?: "cell" | "title", space?: (dir: 1 | -1) => boolean): Record<string, Command> {
   return {
     "Mod-z": undo,
     "Mod-y": redo,
@@ -767,7 +769,8 @@ function editorKeys(close: () => void, k: number, tab?: (back: boolean) => void,
     "Shift-Mod-8": COMMANDS.ul!,
     "Shift-Mod-7": COMMANDS.ol!,
     "Shift-Enter": cell ? cellNewline(cell) : hardBreak,
-    "Mod-Enter": leaveCallout,
+    "Mod-Enter": chainCommands(leaveCallout, exitCode, () => space?.(1) ?? false),
+    "Shift-Mod-Enter": () => space?.(-1) ?? false,
     Enter: cell ? () => { close(); return true; } : splitItem,
     // Dans une liste, Tab indente ; dans une cellule de tableau (hors liste), il passe à la cellule suivante.
     Tab: chainCommands(arrowTab, sinkListItem(N.list_item!), tab ? () => { tab(false); return true; } : chainCommands(insertTab, tabText), () => true),

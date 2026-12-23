@@ -12,6 +12,7 @@ import { INLINE_MATH_PT } from "../../core/text/richtext.ts";
 import { CSS_FAMILY } from "../../core/text/fonts.ts";
 import { TextEditor, type MathHooks } from "../editor/textEditor.ts";
 import { insertTableInText } from "./embed.ts";
+import { spaceAt } from "./space.ts";
 import { sendImageFile } from "./images.ts";
 import { PX_PER_MM } from "../canvas/workspace.ts";
 import { render } from "../app/chrome.ts";
@@ -153,6 +154,7 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
   }, true);
   editor = new TextEditor({
     math: mathHooks, onTable: () => insertTableInText(), onImage: f => void sendImageFile(f, { pageId: o.page, x: o.x, y: o.y, text: o.id }), host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
+    onSpace: (dir, clientY) => { const pageId = atPage?.id ?? o.page; spaceAt(pageId, workspace.toPage(pageId, 0, clientY).y, dir); },
     onSave: json => { if (sync.doc?.objects[id]) write(json); },
     onLate: (json, raw) => {
       const t = sync.doc?.objects[id];
