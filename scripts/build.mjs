@@ -11,7 +11,6 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { darkIcon } from "./dark-icon.mjs";
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(rootDir, "dist");
@@ -45,13 +44,12 @@ const builds = [
   { ...common, entryPoints: [join(rootDir, "sdk/arrows.ts")], outfile: join(dist, "arrows.js"), format: "iife", platform: "browser" }
 ];
 
-/* Icône de la fenêtre. */
+/* Icône de la fenêtre : la même dans les deux thèmes, son fond est déjà noir. */
 copyFileSync(join(rootDir, "src-tauri/icons/128x128@2x.png"), join(dist, "icon.png"));
-writeFileSync(join(dist, "icon-dark.png"), darkIcon(readFileSync(join(dist, "icon.png"))));
 // Edge garde les icônes en cache par adresse : elle change avec l'image.
-const iconVersion = createHash("sha1").update(readFileSync(join(dist, "icon.png"))).update(readFileSync(join(dist, "icon-dark.png"))).digest("hex").slice(0, 8);
+const iconVersion = createHash("sha1").update(readFileSync(join(dist, "icon.png"))).digest("hex").slice(0, 8);
 /** Icône et apparence commune, ajoutées en tête de chaque page. */
-const addIcon = (file, up) => writeFileSync(file, readFileSync(file, "utf8").replace("<head>", `<head>\n<link rel="icon" type="image/png" href="${up}icon.png?v=${iconVersion}" data-dark="${up}icon-dark.png?v=${iconVersion}">\n<link rel="stylesheet" href="${up}motion.css">\n<script src="${up}look.js"></script>\n<script src="${up}tasks.js"></script>\n<script src="${up}palette.js"></script>\n<script src="${up}arrows.js"></script>`));
+const addIcon = (file, up) => writeFileSync(file, readFileSync(file, "utf8").replace("<head>", `<head>\n<link rel="icon" type="image/png" href="${up}icon.png?v=${iconVersion}">\n<link rel="stylesheet" href="${up}motion.css">\n<script src="${up}look.js"></script>\n<script src="${up}tasks.js"></script>\n<script src="${up}palette.js"></script>\n<script src="${up}arrows.js"></script>`));
 addIcon(join(dist, "index.html"), "");
 
 /* ---------- Outils ---------- */

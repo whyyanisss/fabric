@@ -12,10 +12,16 @@ import { plainDoc, type RtDoc } from "./richtext.ts";
 /** Contenu d'un objet texte ; un contenu absent donne un paragraphe vide. */
 export const textContent = (o: SpecObject): RtDoc => (o.props.content as RtDoc | undefined) ?? plainDoc();
 
-/** Style propre à une zone de texte (J15) : police supplémentaire, corps (pt) et couleur du texte courant. */
-export interface TextBoxStyle { font?: ExtraFamily; textSize?: number; textColor?: string }
+/** Style propre à une zone de texte (J15) : police supplémentaire, corps (pt), couleur et interligne (multiple du corps) du texte courant. */
+export interface TextBoxStyle { font?: ExtraFamily; textSize?: number; textColor?: string; lineHeight?: number }
 export const TEXT_SIZE = 10.5;
 export const textBoxStyle = (o: { style: Record<string, unknown> }) => o.style as TextBoxStyle;
+
+/** Interligne propre à la zone, s'il est utilisable. */
+export const textLead = (o: { style: Record<string, unknown> }): number | undefined => {
+  const v = o.style.lineHeight;
+  return typeof v === "number" && v >= 0.8 && v <= 4 ? v : undefined;
+};
 
 export const isFlow = (o: { type: string; props: Record<string, unknown> }): boolean => o.type === "text" && o.props.flow === true;
 export const flowBreakList = (o: { props: Record<string, unknown> }): FlowBreak[] => (o.props.breaks as FlowBreak[] | undefined) ?? [];
@@ -47,10 +53,10 @@ const cache = new WeakMap<object, { fonts: FontSet; key: string; layout: TextLay
 
 export function layoutTextFull(o: SpecObject, fonts: FontSet): TextLayout {
   const st = textBoxStyle(o), k = (st.textSize ?? TEXT_SIZE) / TEXT_SIZE, content = o.props.content as object | undefined;
-  const key = `${o.w}|${k}|${st.font ?? ""}|${st.textColor ?? ""}|${fontEpoch.n}`;
+  const key = `${o.w}|${k}|${st.font ?? ""}|${st.textColor ?? ""}|${textLead(o) ?? ""}|${fontEpoch.n}`;
   const hit = content ? cache.get(content) : undefined;
   if (hit && hit.fonts === fonts && hit.key === key) return hit.layout;
-  const l = scaleLayout(layoutRichText(textContent(o), o.w / k, fonts, { embedK: k, ...(st.font ? { family: st.font } : {}), ...(st.textColor ? { color: st.textColor } : {}) }), k);
+  const l = scaleLayout(layoutRichText(textContent(o), o.w / k, fonts, { embedK: k, ...(st.font ? { family: st.font } : {}), ...(st.textColor ? { color: st.textColor } : {}), ...(textLead(o) ? { lead: textLead(o)! } : {}) }), k);
   if (content) cache.set(content, { fonts, key, layout: l });
   return l;
 }

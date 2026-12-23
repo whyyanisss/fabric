@@ -1,10 +1,11 @@
 import { textScale } from "../core/text/styles.ts";
 import {
-  PDFDocument, PDFHexString, PDFName, PDFNull, PDFNumber, rgb, type PDFRef, LineCapStyle, pushGraphicsState, popGraphicsState, concatTransformationMatrix,
-  type PDFFont, type PDFPage, type PDFImage
+  PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNull, PDFNumber, rgb, type PDFRef, LineCapStyle, pushGraphicsState, popGraphicsState, concatTransformationMatrix, rectangle, clip, endPath,
+  type PDFFont, type PDFPage, type PDFImage, type PDFEmbeddedPage
 } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
-import { missingImagePaths } from "../core/images/image.ts";
+import { PDF_MIME, type PdfRef } from "../core/images/pdfPage.ts";
+import { missingImagePaths, wholeImage } from "../core/images/image.ts";
 import type { Page, SpecDocument } from "../core/model/types.ts";
 import { pageScene, toPage, type SceneItem } from "../core/scene/scene.ts";
 import { TOC_LINE, contentPages, fieldValues, tocTargets } from "../core/docs/docfields.ts";
@@ -106,13 +107,26 @@ export async function exportPdf(doc: SpecDocument, fontBytes: Record<FontKey, Ui
     return im;
   };
 
+  // Pages de PDF reprises : les originales, en vectoriel ; à défaut (PDF chiffré, page annotée), leur image.
+  const originals = new Map<string, Promise<Map<number, Original>>>();
+  const original = async (ref: PdfRef): Promise<Original | null> => {
+    let o = originals.get(ref.asset);
+    if (!o) {
+      const wanted = new Set(Object.values(doc.objects).map(x => x.props.pdf as PdfRef | undefined).filter(r => r?.asset === ref.asset).map(r => r!.page));
+      const a = opts.asset?.(ref.asset);
+      o = a?.mime === PDF_MIME ? embedOriginals(pdf, a.bytes, [...wanted]).catch(() => new Map()) : Promise.resolve(new Map());
+      originals.set(ref.asset, o);
+    }
+    return (await o).get(ref.page) ?? null;
+  };
+
   // Pages du document seulement : les pages modèles sont dessinées sous chaque page qui les utilise.
   const values = fieldValues(doc), kept = new Map<string, PDFPage>();
   for (const [i, page] of contentPages(doc).entries()) {
     if (opts.pages && !opts.pages.includes(i + 1)) continue;
     const p: PDFPage = pdf.addPage([page.size.w * MM_PT, page.size.h * MM_PT]);
     kept.set(page.id, p);
-    for (const item of pageScene(doc, page, metrics, values)) await drawItem(p, page.size.h, item, font, image);
+    for (const item of pageScene(doc, page, metrics, values)) await drawItem(p, page.size.h, item, font, image, original);
   }
   addOutline(pdf, doc, kept);
   addTocLinks(pdf, doc, kept);
@@ -213,13 +227,54 @@ export function itemMatrix(it: SceneItem, pageH: number): [number, number, numbe
   return [ax - ox, ay - oy, bx - ox, by - oy, ox, oy];
 }
 
+interface Original { page: PDFEmbeddedPage; w: number; h: number; rot: number }
+
+/** Pages d'un PDF incorporées telles quelles, ensemble (polices partagées). Absentes : celles que cela changerait. */
+async function embedOriginals(pdf: PDFDocument, bytes: Uint8Array, pages: number[]): Promise<Map<number, Original>> {
+  const src = await PDFDocument.load(bytes), out = new Map<number, Original>();
+  // Calques masqués : ils réapparaîtraient.
+  const layers = src.catalog.lookupMaybe(PDFName.of("OCProperties"), PDFDict)?.lookupMaybe(PDFName.of("D"), PDFDict);
+  if ((layers?.lookupMaybe(PDFName.of("OFF"), PDFArray)?.size() ?? 0) > 0 || layers?.has(PDFName.of("BaseState"))) return out;
+  const kept = pages.filter(n => {
+    const p = src.getPages()[n - 1];
+    if (!p?.node.Contents()) return false;
+    // Une page incorporée perd ses annotations (surlignages, champs) ; les liens, eux, ne se voient pas.
+    const notes = p.node.Annots();
+    for (let i = 0; i < (notes?.size() ?? 0); i++) if (notes!.lookupMaybe(i, PDFDict)?.lookupMaybe(PDFName.of("Subtype"), PDFName) !== PDFName.of("Link")) return false;
+    return true;
+  });
+  const boxes = kept.map(n => {
+    const p = src.getPages()[n - 1]!, c = p.getCropBox(), m = p.getMediaBox();
+    return { left: Math.max(c.x, m.x), bottom: Math.max(c.y, m.y), right: Math.min(c.x + c.width, m.x + m.width), top: Math.min(c.y + c.height, m.y + m.height) };
+  });
+  const done = kept.length ? await pdf.embedPages(kept.map(n => src.getPages()[n - 1]!), boxes) : [];
+  kept.forEach((n, i) => out.set(n, { page: done[i]!, w: boxes[i]!.right - boxes[i]!.left, h: boxes[i]!.top - boxes[i]!.bottom, rot: ((src.getPages()[n - 1]!.getRotation().angle % 360) + 360) % 360 }));
+  return out;
+}
+
+/** Page d'origine dans le rectangle `f` (mm), tournée comme elle s'affiche (/Rotate, sens horaire). */
+function drawOriginal(p: PDFPage, o: Original, f: { x: number; y: number; w: number; h: number }, opacity: number): void {
+  const X = f.x * MM_PT, Y = -(f.y + f.h) * MM_PT, W = f.w * MM_PT, H = f.h * MM_PT, { w, h } = o;
+  const m: [number, number, number, number, number, number] = o.rot === 90 ? [0, -H / w, W / h, 0, X, Y + H] : o.rot === 180 ? [-W / w, 0, 0, -H / h, X + W, Y + H]
+    : o.rot === 270 ? [0, H / w, -W / h, 0, X + W, Y] : [W / w, 0, 0, H / h, X, Y];
+  p.pushOperators(pushGraphicsState(), concatTransformationMatrix(...m));
+  p.drawPage(o.page, { x: 0, y: 0, opacity });
+  p.pushOperators(popGraphicsState());
+}
+
 async function drawItem(p: PDFPage, pageH: number, it: SceneItem, font: (k: FontKey) => Promise<PDFFont>,
-  image: (id: string, w: number, h: number) => Promise<PDFImage | null> = async () => null): Promise<void> {
+  image: (id: string, w: number, h: number) => Promise<PDFImage | null> = async () => null,
+  original: (ref: PdfRef) => Promise<Original | null> = async () => null): Promise<void> {
   p.pushOperators(pushGraphicsState(), concatTransformationMatrix(...itemMatrix(it, pageH)));
   // Repère de l'objet : x vers la droite, y vers le HAUT (en points) ; une image occupe [y, y+h] mm vers le bas.
   for (const im of it.images ?? []) {
-    const img = await image(im.asset, im.w, im.h);
-    if (img) p.drawImage(img, { x: im.x * MM_PT, y: -(im.y + im.h) * MM_PT, width: im.w * MM_PT, height: im.h * MM_PT, opacity: im.opacity });
+    const f = wholeImage(im), page = im.pdf ? await original(im.pdf) : null, img = page ? null : await image(im.asset, f.w, f.h);
+    if (page || img) {
+      if (im.crop) p.pushOperators(pushGraphicsState(), rectangle(im.x * MM_PT, -(im.y + im.h) * MM_PT, im.w * MM_PT, im.h * MM_PT), clip(), endPath());
+      if (page) drawOriginal(p, page, f, im.opacity);
+      else if (img) p.drawImage(img, { x: f.x * MM_PT, y: -(f.y + f.h) * MM_PT, width: f.w * MM_PT, height: f.h * MM_PT, opacity: im.opacity });
+      if (im.crop) p.pushOperators(popGraphicsState());
+    }
     else for (const path of missingImagePaths(im.w, im.h)) p.drawSvgPath(path.d, { x: im.x * MM_PT, y: -im.y * MM_PT, scale: MM_PT, ...(path.fill ? { color: color(path.fill) } : {}), borderColor: color(path.stroke!), borderWidth: path.width });
   }
   for (const path of it.paths) {

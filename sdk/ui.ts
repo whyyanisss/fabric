@@ -59,7 +59,7 @@ export interface ToastHandle { close(): void; update(message: string): void }
 let host: HTMLElement | null = null;
 
 /** Notification en bas à droite. Fermée seule après quelques secondes, sauf `sticky` ou si elle porte des actions. */
-export function toast(message: string, opts: { kind?: ToastKind; actions?: ToastAction[]; sticky?: boolean; ms?: number } = {}): ToastHandle {
+export function toast(message: string, opts: { kind?: ToastKind; actions?: ToastAction[]; sticky?: boolean; ms?: number; /** Sans ✕ : seules ses actions la ferment. */ pinned?: boolean } = {}): ToastHandle {
   style();
   if (!host || !host.isConnected) { host = el("div", { class: "fx-toasts" }); document.body.append(host); }
   const t = el("div", { class: `fx-toast ${opts.kind ?? "info"}`, role: "status" });
@@ -73,10 +73,10 @@ export function toast(message: string, opts: { kind?: ToastKind; actions?: Toast
   }
   const x = el("button", { class: "fx-x", title: "Fermer" }, "✕");
   x.onclick = close;
-  t.append(x);
+  if (!opts.pinned) t.append(x);
   host.append(t);
   const ms = opts.ms ?? (opts.kind === "error" ? 9000 : opts.actions?.length ? 12000 : 4500);
-  if (!opts.sticky) setTimeout(close, ms);
+  if (!opts.sticky && !opts.pinned) setTimeout(close, ms);
   return { close, update: (m: string) => { msg.textContent = m; } };
 }
 
@@ -181,6 +181,22 @@ export function pick(o: { title: string; items: { id: string; label: string; des
     row.append(cancel);
     box.append(row);
   });
+}
+
+/** Contenu quelconque avec un seul bouton ; `closed` dit si c'est lui qui a fermé (false : Échap, clic à côté, `close()`). */
+export function showNode(title: string, content: Node, button = "Fermer"): { closed: Promise<boolean>; close(): void } {
+  let close = () => {};
+  const closed = modal((box, done) => {
+    close = () => done(null);
+    const body = el("div", { class: "fx-body" });
+    body.append(content);
+    const row = el("div", { class: "fx-actions" });
+    const ok = el("button", { class: "primary" }, button);
+    ok.onclick = () => done("ok");
+    row.append(ok);
+    box.append(el("h2", {}, title), body, row);
+  }).then(v => v === "ok");
+  return { closed, close: () => close() };
 }
 
 /** Texte en lecture seule (ex. JSON d'un document), avec un bouton Copier. */

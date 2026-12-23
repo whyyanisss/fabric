@@ -1,4 +1,4 @@
-import { missingImagePaths } from "../core/images/image.ts";
+import { imageSvg, missingImagePaths } from "../core/images/image.ts";
 import type { Id, Page, SpecDocument } from "../core/model/types.ts";
 import { objectBounds, objectItem, pageScene, type SceneItem } from "../core/scene/scene.ts";
 import { CSS_FAMILY, CSS_FONT_RULES, FONT_FACES, type FontKey, type FontSet } from "../core/text/fonts.ts";
@@ -35,7 +35,7 @@ function itemSvg(it: SceneItem, opts: SvgOptions, used: Set<FontKey>): string {
   for (const im of it.images ?? []) {
     const href = opts.assetHref?.(im.asset) ?? null;
     s += href
-      ? `<image x="${n(im.x)}" y="${n(im.y)}" width="${n(im.w)}" height="${n(im.h)}" preserveAspectRatio="none" href="${href}"${im.opacity < 1 ? ` opacity="${im.opacity}"` : ""}/>`
+      ? imageSvg(im, href)
       : missingImagePaths(im.w, im.h).map(p => `<path d="${p.d}" fill="${p.fill ?? "none"}" stroke="${p.stroke}" stroke-width="${p.width}"/>`).join("");
   }
   for (const p of it.paths) {

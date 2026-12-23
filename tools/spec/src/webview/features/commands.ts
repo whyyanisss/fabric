@@ -5,6 +5,8 @@ import { arrangeDiagram, canArrange, selectSimilar } from "./arrange.ts";
 import { openCheck } from "./check.ts";
 import { exportPdf } from "./export.ts";
 import { openFind } from "./find.ts";
+import { hasPhone, requestPhonePhotos } from "./images.ts";
+import { hasPdf, requestPdf } from "./pdf.ts";
 import { copyMarkdown, makeRevisionSheet, pasteMarkdown } from "./notes.ts";
 import { deleteSelection, selectAll, toggleLock } from "./objects.ts";
 import { insertPageAt } from "./pages.ts";
@@ -35,6 +37,8 @@ function commands(): Command[] {
   add(ed, "exporter", "PDF, SVG, PNG, Markdown", exportPdf);
   add(true, "copier en Markdown", "tout le document", () => void copyMarkdown());
   add(ed, "coller du Markdown", "comme texte", () => void pasteMarkdown());
+  add(ed && hasPhone(), "photo du téléphone", "QR code à scanner", () => requestPhonePhotos(null));
+  add(ed && hasPdf(), "reprendre un PDF", "TD, sujet : ses pages, modifiables", requestPdf);
   add(ed, "nouvelle page", "après la page courante", () => { const i = sync.doc!.pages.findIndex(p => p.id === currentPage()?.id); insertPageAt(i + 1); });
   add(ed, "page de garde", "modèles", openCoverPicker);
   add(ed, "polices du document", "texte et code", openFonts);

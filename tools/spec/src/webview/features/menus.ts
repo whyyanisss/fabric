@@ -16,7 +16,8 @@ import { showMenu, type MenuItem } from "../dialogs/menu.ts";
 import { actions } from "../app/actions.ts";
 import { $, currentPage, flash, pointer, sel, sync, vscode, workspace } from "../app/context.ts";
 import { openFonts } from "./docFonts.ts";
-import { requestImage } from "./images.ts";
+import { hasPhone, requestImage, requestPhonePhotos } from "./images.ts";
+import { hasPdf, requestPdf } from "./pdf.ts";
 import { gridCtx, newMaster, setupCtx } from "./pages.ts";
 import { openCoverPicker } from "./cover.ts";
 import { openTables } from "./tables.ts";
@@ -90,6 +91,8 @@ export function openQuickAdd(el?: HTMLElement): void {
     { label: "Tableau : choisir la taille…", icon: icon("table"), hint: "G", keywords: "lignes colonnes grille", run: () => openTables() },
     ...TABLE_TEMPLATES.map(t => item(`table:${t.id}`, t.label, `tableau ${t.keywords}`, "Tableau", icon("table"))),
     { label: "Image…", icon: icon("image"), hint: "PNG, JPEG, SVG", keywords: "photo figure", run: () => requestImage(at) },
+    ...(hasPhone() ? [{ label: "Photo du téléphone", icon: icon("image"), keywords: "iphone image qr", run: () => requestPhonePhotos(at) }] : []),
+    ...(hasPdf() ? [{ label: "Pages d'un PDF…", icon: icon("image"), keywords: "td sujet importer reprendre modifier", run: () => requestPdf() }] : []),
     item("math", "Formule", "equation maths tex latex", "M", icon("math")),
     item("plot", "Graphique (courbes)", "courbe fonction axes plot", "", icon("plot")),
     item("code", "Bloc de code", "verilog programme source", "K", icon("code")),
@@ -130,6 +133,8 @@ export function openInsertMenu(el: HTMLElement = $("#tool-insert")): void {
     insertField: f => insertFieldAnywhere(f),
     tables: () => openTables(el),
     image: () => requestImage(null),
+    ...(hasPdf() ? { pdf: () => requestPdf() } : {}),
+    ...(hasPhone() ? { phone: () => requestPhonePhotos(null) } : {}),
     flowText: () => addText(undefined, true, true),
     tableInText: () => insertTableInText(),
     anchor: () => anchorSelection(),

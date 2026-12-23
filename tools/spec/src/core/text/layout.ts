@@ -119,6 +119,8 @@ export interface LayoutOptions {
   family?: Family;
   /** Réduction du texte (corps choisi) : la hauteur des repères d'objets, en mm de page, est divisée par ce facteur. */
   embedK?: number;
+  /** Interligne des paragraphes (multiple du corps), à la place de celui du style. */
+  lead?: number;
 }
 
 /** Mise en page réduite ou agrandie d'un facteur k (corps de texte choisi, cellules de tableau). */
@@ -392,8 +394,9 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
 
   /* ----- Blocs et conteneurs ----- */
 
+  const paragraph: BlockStyle = opts.lead ? { ...BLOCK_STYLES.paragraph, lineHeight: opts.lead } : BLOCK_STYLES.paragraph;
   const blockStyle = (b: RtBlock): BlockStyle =>
-    b.type === "heading" ? BLOCK_STYLES[(["h1", "h2", "h3", "h4"] as const)[b.attrs.level - 1]!] : b.type === "code_block" ? BLOCK_STYLES.code : BLOCK_STYLES.paragraph;
+    b.type === "heading" ? BLOCK_STYLES[(["h1", "h2", "h3", "h4"] as const)[b.attrs.level - 1]!] : b.type === "code_block" ? BLOCK_STYLES.code : paragraph;
 
   const spaceBefore = (b: RtBlock): number => (b.type === "rule" ? RULE.space : b.type === "bullet_list" || b.type === "ordered_list" ? LIST.spaceBefore : blockStyle(b).spaceBefore);
 
@@ -454,7 +457,7 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
           const linesBefore = out.lines.length;
           const h = container(li.content, cx, y, cw, ordered ? depth : depth + 1);
           // Le marqueur est aligné sur la PREMIÈRE ligne de l'élément, au style paragraphe (comme ::before).
-          const p = BLOCK_STYLES.paragraph, s: Style = { font: pickFont(opts.family ?? "sans", 400, false), size: p.size * PT_MM, color: opts.color ?? p.color, shift: 0 };
+          const p = paragraph, s: Style = { font: pickFont(opts.family ?? "sans", 400, false), size: p.size * PT_MM, color: opts.color ?? p.color, shift: 0 };
           const base = baselineOffsetMm(p.size, lineHeightMm(p), asc, desc);
           const firstTop = out.lines[linesBefore]?.top ?? y;
           if (task !== null) {

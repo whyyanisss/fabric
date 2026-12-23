@@ -1,12 +1,14 @@
 import type { HostMessage, WebviewMessage } from "../shared/protocol.ts";
 import { parseDocument } from "../core/model/document.ts";
 import { extOf, isImageMime } from "../core/images/image.ts";
+import { PDF_MIME } from "../core/images/pdfPage.ts";
 import type { SpecDocument } from "../core/model/types.ts";
 import {
   addRecent, files, fs, fromBase64, keepVersion, openDialog, path, saveDialog, sha1Hex, shell, toBase64, ui, watchFiles, win
 } from "../../../../sdk/index.ts";
 import { documentFonts, fontIndex, packFonts } from "./fonts.ts";
 import { LibraryService } from "./library.ts";
+import { receivePhotos } from "./phone.ts";
 import { Autosave } from "../../../../sdk/autosave.ts";
 import { readDefaults, watchDefaults, writeDefault } from "./defaults.ts";
 import { assetDataUrl, exportImage, exportJson, exportNotebook, exportPdf, type DocRef } from "./exports.ts";
@@ -112,6 +114,16 @@ export class SpecHost {
       case "saveAsset":
       case "loadAssets":
         await this.assets(msg);
+        break;
+      case "importPdf":
+        await this.importPdf(msg.name, msg.data);
+        break;
+      case "pdfText":
+        await this.pdfText(msg.path, msg.page);
+        break;
+      case "phonePhotos":
+        // Sans attendre : les messages suivants (enregistrer la photo reçue) passent par la même file.
+        void receivePhotos(p => this.post({ type: "photo", ...p }));
         break;
       case "pickVerilog": {
         // Le bloc garde le chemin de la source par rapport au document : il faut voir son dossier.
@@ -389,11 +401,46 @@ export class SpecHost {
     }
     const bytes = fromBase64(msg.data), mime = msg.mime;
     if (!isImageMime(mime)) { ui.toast("Seules les images PNG, JPEG et SVG sont prises en charge.", { kind: "warn" }); return; }
+    if (!(await files.ensureFolder(this.file))) { ui.toast("Image non insérée : elle se range à côté du document, dont le dossier doit être autorisé.", { kind: "warn" }); return; }
+    this.post({ type: "assetSaved", req: msg.req, asset: await this.store(bytes, mime), dataUrl: `data:${mime};base64,${toBase64(bytes)}` });
+  }
+
+  /** Range un fichier à côté du document (dossier déjà autorisé). */
+  private async store(bytes: Uint8Array, mime: string): Promise<{ id: string; mime: string; path: string }> {
     const hash = (await sha1Hex(bytes)).slice(0, 16);
     const rel = `${this.name.replace(/\.spec\.json$/i, "")}.assets/${hash}.${extOf(mime)}`;
     const abs = path.resolve(this.dir, rel);
-    if (!(await files.ensureFolder(this.file))) { ui.toast("Image non insérée : elle se range à côté du document, dont le dossier doit être autorisé.", { kind: "warn" }); return; }
     if (!(await fs.exists(abs))) await fs.writeBytes(abs, bytes);
-    this.post({ type: "assetSaved", req: msg.req, asset: { id: `a_${hash}`, mime, path: rel }, dataUrl: `data:${mime};base64,${toBase64(bytes)}` });
+    return { id: `a_${hash}`, mime, path: rel };
+  }
+
+  /* ---------- PDF repris ---------- */
+
+  private async importPdf(name: string, bytes: Uint8Array): Promise<void> {
+    if (!(await files.ensureFolder(this.file))) { ui.toast("PDF non repris : ses pages se rangent à côté du document, dont le dossier doit être autorisé.", { kind: "warn" }); return; }
+    const t = ui.toast(`${name}…`, { sticky: true });
+    try {
+      const { pdfImages } = await import("./pdfImport.ts");
+      const pages: Extract<HostMessage, { type: "pdfPages" }>["pages"] = [];
+      for await (const p of pdfImages(bytes)) {
+        t.update(`${name} : page ${p.page} / ${p.pages}`);
+        pages.push({ asset: await this.store(fromBase64(p.dataUrl.slice(p.dataUrl.indexOf(",") + 1)), "image/png"), dataUrl: p.dataUrl, w: p.w, h: p.h });
+      }
+      this.post({ type: "pdfPages", name, source: await this.store(bytes, PDF_MIME), pages });
+    } catch (e) {
+      ui.toast(`${name} non repris : ${(e as Error).message ?? e}`, { kind: "error" });
+    } finally { t.close(); }
+  }
+
+  private async pdfText(rel: string, page: number): Promise<void> {
+    try {
+      const { pdfText } = await import("./pdfImport.ts");
+      const abs = path.resolve(this.dir, rel);
+      const text = await pdfText(abs, () => fs.readBytes(abs), page, async () => [...(await fontIndex(this.dir)).values()].map(f => f.name));
+      this.post({ type: "pdfText", path: rel, page, text });
+    } catch (e) {
+      this.post({ type: "pdfText", path: rel, page, text: null });
+      ui.toast(`Texte du PDF illisible : ${(e as Error).message ?? e}`, { kind: "error" });
+    }
   }
 }

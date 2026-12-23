@@ -514,6 +514,16 @@ svg.overlay .contact{stroke:var(--sel);fill:none;opacity:.8}
 #quickbar button.danger:hover{background:#B91C1C}
 
 /* Formule en cours de saisie : curseur, case active et sélection posés sur le dessin ; palette au-dessus */
+/* Recadrage d'une image : l'image entière, estompée hors du cadre. */
+.crop-layer{position:absolute;z-index:6;background:#fff;touch-action:none;user-select:none}
+.crop-layer img{position:absolute;inset:0;width:100%;height:100%;max-width:none;pointer-events:none}
+.crop-layer .dim{opacity:.3}
+.crop-layer .win{position:absolute;box-sizing:border-box;outline:1.5px solid var(--sel);cursor:move}
+.crop-layer i{position:absolute;width:12px;height:12px;box-sizing:border-box;margin:-6px;border:1.5px solid var(--sel);border-radius:2px;background:#fff}
+.crop-layer i[data-h*=n]{top:0}.crop-layer i[data-h*=s]{top:100%}.crop-layer i[data-h=e],.crop-layer i[data-h=w]{top:50%;cursor:ew-resize}
+.crop-layer i[data-h*=w]{left:0}.crop-layer i[data-h*=e]{left:100%}.crop-layer i[data-h=n],.crop-layer i[data-h=s]{left:50%;cursor:ns-resize}
+.crop-layer i[data-h=nw],.crop-layer i[data-h=se]{cursor:nwse-resize}.crop-layer i[data-h=ne],.crop-layer i[data-h=sw]{cursor:nesw-resize}
+body.cropping svg.overlay,body.cropping #quickbar{visibility:hidden}
 .math-layer{position:absolute;z-index:6;width:0;height:0;pointer-events:none}
 .math-layer i{position:absolute;box-sizing:border-box}
 .math-layer .slot{border-radius:1px;background:var(--sel);opacity:.08}

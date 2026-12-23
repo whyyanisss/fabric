@@ -73,6 +73,9 @@ export const textScale = (o: { style: Record<string, unknown> }): number => {
 
 export const lineHeightMm = (s: BlockStyle): number => r(s.size * PT_MM * s.lineHeight);
 
+/** Interligne propre à une zone de texte, pour le CSS de l'éditeur (classe `lead`). */
+export const leadCss = (lead: number | undefined): string => (lead ? `;--spec-lead:${lineHeightMm({ ...BLOCK_STYLES.paragraph, lineHeight: lead })}mm` : "");
+
 /** Aspect donné à quelques mots : titre 1 à 4, ou texte courant (0). */
 export const lookStyle = (level: 0 | 1 | 2 | 3 | 4): BlockStyle => (level ? BLOCK_STYLES[`h${level}`] : BLOCK_STYLES.paragraph);
 /** Mots d'un corps choisi (pt) : police et graisse de leur bloc, interligne resserré. */
@@ -121,6 +124,8 @@ export function editorCss(scope = ".spec-rt"): string {
       + `white-space:pre-wrap;overflow-wrap:break-word;word-wrap:break-word;word-break:normal;line-break:auto;hyphens:none;`
       + `letter-spacing:0;word-spacing:0;text-indent:0;tab-size:${TAB_STOP}mm;text-rendering:geometricPrecision;${CSS_FONT_RULES}outline:none}`,
     block("p", p),
+    // Interligne propre à la zone de texte (`style.lineHeight`).
+    `${scope}.lead p,${scope}.lead li::before{line-height:var(--spec-lead)}`,
     block("h1", BLOCK_STYLES.h1),
     block("h2", BLOCK_STYLES.h2),
     block("h3", BLOCK_STYLES.h3),

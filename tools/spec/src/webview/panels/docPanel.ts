@@ -23,6 +23,10 @@ export interface DocMenuContext {
   insertField(field: string): void;
   tables(): void;
   image(): void;
+  /** Absent dans VS Code. */
+  pdf?(): void;
+  /** Absent quand Fabric ne sait pas recevoir de photos. */
+  phone?(): void;
   flowText(): void;
   tableInText(): void;
   anchor(): void;
@@ -51,6 +55,8 @@ export function insertMenuItems(c: DocMenuContext): (MenuItem | "-")[] {
   return [
     { label: "Tableau…", icon: icon("table"), hint: "G", keywords: "lignes colonnes grille", checked: c.tool.startsWith("table:"), run: () => c.tables() },
     { label: "Image…", icon: icon("image"), keywords: "photo figure png jpeg jpg svg", run: () => c.image() },
+    ...(c.pdf ? [{ label: "Pages d'un PDF…", icon: icon("image"), keywords: "td sujet importer reprendre modifier", run: () => c.pdf!() }] : []),
+    ...(c.phone ? [{ label: "Photo du téléphone", icon: icon("image"), keywords: "iphone image qr", run: () => c.phone!() }] : []),
     tool("math", "Formule", "math", "equation maths tex latex", "M"),
     tool("code", "Bloc de code", "code", "verilog vhdl python programme source", "K"),
     tool("plot", "Graphique", "plot", "courbe courbes fonction axes plot"),

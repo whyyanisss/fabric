@@ -5,6 +5,7 @@ import type { WebviewMessage } from "../shared/protocol.ts";
 import type { SvgOptions } from "../export/svg.ts";
 import { fs, path, saveDialog, saveSeries, shell, toBase64, ui } from "../../../../sdk/index.ts";
 import { documentFonts } from "./fonts.ts";
+import { PDF_MIME } from "../core/images/pdfPage.ts";
 
 /**
  * Exports PDF / SVG / PNG / JSON. Le moteur (pdf-lib, fontkit, resvg : ~1,5 Mo) est un morceau séparé du paquet,
@@ -135,7 +136,7 @@ export async function exportImage(ref: DocRef, msg: Extract<WebviewMessage, { ty
     const { metrics, outline, bytes: fb } = await layout(x, doc, ref.dir);
     const png = msg.format === "png";
     const hrefs = new Map<string, string | null>();
-    await Promise.all(Object.entries(doc.assets).map(async ([id, a]) => hrefs.set(id, await assetDataUrl(ref.dir, a.path))));
+    await Promise.all(Object.entries(doc.assets).filter(([, a]) => a.mime !== PDF_MIME).map(async ([id, a]) => hrefs.set(id, await assetDataUrl(ref.dir, a.path))));
     const assetHref = (id: string) => hrefs.get(id) ?? null;
     const opts: SvgOptions = png || msg.textMode === "paths"
       ? { textMode: "paths", outline, background: png && msg.transparent ? null : "#FFFFFF", assetHref }

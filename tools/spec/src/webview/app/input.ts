@@ -1,3 +1,5 @@
+import { cropping } from "../features/crop.ts";
+import { pdfDoubleClick } from "../features/pdf.ts";
 import { selectPlainLine } from "../editor/line.ts";
 import { blockProps } from "../../core/blocks/blocks.ts";
 import { editTree, treeDoubleClick, treeEditing, treePointerDown } from "../features/treeEdit.ts";
@@ -65,9 +67,10 @@ let lastEdge = { id: "", t: 0 };
 export function install(): void {
   ws.addEventListener("dblclick", e => {
     if (inField(e.target)) return; // double-clic dans le code : choisir un mot, pas rouvrir l'éditeur
-    if (mathDoubleClick() || treeDoubleClick()) return;
+    if (cropping() || mathDoubleClick() || treeDoubleClick()) return;
     // La capture du pointeur (geste de sélection) fait viser #ws : on retrouve l'objet sous le curseur.
     const under = document.elementFromPoint(e.clientX, e.clientY) ?? (e.target as Element);
+    if (pdfDoubleClick(under, e.clientX, e.clientY)) return;
     // Champs de bits : double-clic sur une frontière = fusion des deux cases ; sur une case = la renommer sur place.
     const bfe = under.closest?.("[data-handle^='bfe:']")?.getAttribute("data-handle");
     if (bfe && sel.ids.length === 1 && sync.editable) { mergeBitfieldEdge(sel.ids[0]!, Number(bfe.slice(4))); return; }
@@ -99,7 +102,7 @@ export function install(): void {
       edit(d => { const o = d.objects[id]; if (!o) return; const w = [...(connectorProps(o).waypoints ?? [])]; w.splice(i, 1); setProps(d, [id], w.length ? { waypoints: w } : { waypoints: undefined, points: [] }); });
       return;
     }
-    const g = under.closest?.("svg.page g.obj.text, svg.page g.obj.shape, svg.page g.obj.block, svg.page g.obj.connector, svg.page g.obj.state, svg.page g.obj.table, svg.page g.obj.code, svg.page g.obj.math, svg.page g.obj.caption, svg.page g.obj.timing, svg.page g.obj.bitfield, svg.page g.obj.asmpipe, svg.page g.obj.filetree, svg.page g.obj.plot");
+    const g = under.closest?.("svg.page g.obj.text, svg.page g.obj.shape, svg.page g.obj.block, svg.page g.obj.connector, svg.page g.obj.state, svg.page g.obj.table, svg.page g.obj.code, svg.page g.obj.math, svg.page g.obj.caption, svg.page g.obj.timing, svg.page g.obj.bitfield, svg.page g.obj.asmpipe, svg.page g.obj.filetree, svg.page g.obj.plot, svg.page g.obj.image");
     const id = g?.getAttribute("data-id");
     if (!id && sync.editable && fonts) {
       // Suite d'un texte de cours : on modifie le texte d'origine, calé sur la page où l'on a cliqué.
@@ -109,7 +112,7 @@ export function install(): void {
     }
     if (!id || !sync.editable) return;
     if (g!.classList.contains("math")) { sel.select([id]); editMath(id, { x: e.clientX, y: e.clientY }); return; }
-    if (g!.classList.contains("code") || g!.classList.contains("caption") || g!.classList.contains("timing") || g!.classList.contains("bitfield") || g!.classList.contains("asmpipe") || g!.classList.contains("filetree") || g!.classList.contains("plot")) { sel.select([id]); editSelection(); return; }
+    if (g!.classList.contains("code") || g!.classList.contains("caption") || g!.classList.contains("timing") || g!.classList.contains("bitfield") || g!.classList.contains("asmpipe") || g!.classList.contains("filetree") || g!.classList.contains("plot") || g!.classList.contains("image")) { sel.select([id]); editSelection(); return; }
     if (g!.classList.contains("table")) {
       // Double-clic : édition de la cellule visée.
       const t = sync.doc!.objects[id]!, pt = workspace.toPage(t.page, e.clientX, e.clientY);
@@ -298,7 +301,7 @@ export function install(): void {
       ws.scrollTop = pan.t - (e.clientY - pan.y);
       return;
     }
-    if (!mathEditing() && !treeEditing()) sel.move(e); // en saisie dans une formule ou une arborescence : pas d'accroches de fils sous le pointeur
+    if (!mathEditing() && !treeEditing() && !cropping()) sel.move(e); // en saisie dans une formule ou une arborescence : pas d'accroches de fils sous le pointeur
   });
   ws.addEventListener("pointerup", e => {
     if (pan) { pan = null; return; }

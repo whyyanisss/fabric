@@ -13,7 +13,7 @@ import { selectLine } from "./line.ts";
 import { schema } from "./schema.ts";
 import { toolbar, togglePop } from "./toolbar.ts";
 import { clearFormat, look, partial, runs, setColor, setHighlight, setLook, setSize, stepSize, wordSize } from "./words.ts";
-import { TAB } from "../../core/text/styles.ts";
+import { TAB, leadCss } from "../../core/text/styles.ts";
 import { expandTabs, toNextStop } from "../../core/code/indent.ts";
 import type { Align, RtDoc, RtMathRender } from "../../core/text/richtext.ts";
 
@@ -55,6 +55,8 @@ export interface TextEditorOptions {
   textScale?: number;
   /** Police CSS du texte courant (zone de texte en police supplémentaire, J15). */
   family?: string;
+  /** Interligne des paragraphes (multiple du corps), s'il n'est pas celui du style. */
+  lead?: number;
   /** Fond de la surcouche (cellule d'en-tête foncée, cellule colorée). */
   background?: string;
   /** Tab / Maj+Tab : valider puis passer à la cellule suivante / précédente (tableaux). */
@@ -71,6 +73,8 @@ export interface TextEditorOptions {
   onClose(content: RtDoc | null): void;
   /** Contenu à écrire sans fermer : le fichier est enregistré pendant la saisie. */
   onSave(content: RtDoc): void;
+  /** Formules composées après la fermeture (MathJax n'était pas encore chargé) ; `raw` : le contenu rendu à la fermeture. */
+  onLate?(content: RtDoc, raw: RtDoc): void;
 }
 
 export class TextEditor {
@@ -106,7 +110,7 @@ export class TextEditor {
     this.root = document.createElement("div");
     this.root.className = `spec-edit${o.align ? " label" : ""}${o.align === "center" ? " align-center" : o.align === "right" ? " align-right" : ""}`;
     const z = (o.scale / PX_PER_MM) * (o.textScale ?? 1);
-    this.root.style.cssText = `left:${(o.x - pv.x) * o.scale}px;top:${(o.y - pv.y) * o.scale}px;width:${o.w}mm;transform:scale(${z});--z:${z};--tk:${o.textScale ?? 1}${o.color ? `;--label-color:${o.color}` : ""}${o.background ? `;background:${o.background}` : ""}${o.family ? `;--spec-sans:"${o.family}"` : ""}`;
+    this.root.style.cssText = `left:${(o.x - pv.x) * o.scale}px;top:${(o.y - pv.y) * o.scale}px;width:${o.w}mm;transform:scale(${z});--z:${z};--tk:${o.textScale ?? 1}${o.color ? `;--label-color:${o.color}` : ""}${o.background ? `;background:${o.background}` : ""}${o.family ? `;--spec-sans:"${o.family}"` : ""}${leadCss(o.lead)}`;
     this.bar = toolbar();
     // La barre de format reste horizontale : elle est placée hors du cadre tourné, au-dessus de la surcouche.
     this.frame.append(this.root);
@@ -116,7 +120,7 @@ export class TextEditor {
     this.written = JSON.stringify(withoutSpare(doc).toJSON());
     this.view = new EditorView(this.root, {
       state: EditorState.create({ doc, plugins: [history(), calloutSpare(), mathPair(o.math), markdownRules(o.math), pasteImages(o.onImage), slashMenu(slashItems(o)), keymap(editorKeys(() => this.close(true), this.k, o.onTab ? back => { this.close(true); o.onTab!(back); } : undefined, o.cell)), keymap(baseKeymap)] }),
-      attributes: { class: "spec-rt", spellcheck: "true" }, // correcteur du navigateur : langues de son profil
+      attributes: { class: `spec-rt${o.lead ? " lead" : ""}`, spellcheck: "true" }, // correcteur du navigateur : langues de son profil
       dispatchTransaction: (tr: Transaction) => {
         this.view.updateState(this.view.state.apply(tr));
         if (tr.docChanged) togglePop(this.bar);
@@ -195,12 +199,19 @@ export class TextEditor {
     this.closed = true;
     this.off();
     finishMathPair(this.view, this.opts.math);
+    const { math } = this.opts, ts = math?.ready(), composed = ts && composeMath(this.view.state, ts);
+    if (composed) this.view.dispatch(composed);
+    const last = this.view.state;
     const json = withoutSpare(this.view.state.doc).toJSON() as RtDoc;
     const changed = JSON.stringify(json) !== this.written;
     this.view.destroy();
     this.frame.remove();
     this.bar.remove();
     this.opts.onClose(commit && changed ? json : null);
+    if (commit && math && !ts && this.opts.onLate && last.doc.textContent.includes("$")) void math.load().then(() => {
+      const t = math.ready(), tr = t && composeMath(last, t);
+      if (tr) this.opts.onLate!(withoutSpare(tr.doc).toJSON() as RtDoc, json);
+    }).catch(() => { /* chargement impossible : le code reste du texte */ });
     return true;
   }
 
@@ -414,6 +425,27 @@ function typesetInline(view: EditorView, start: number, end: number, tex: string
   return true;
 }
 
+/** `$…$` : ni espace contre les `$`, ni chiffre après le fermant (« 5 $ et 6 $ », « $5/$6 » ne sont pas des formules). */
+const MATH_SOURCE = /(?<!\\)\$([^$\s\0](?:[^$\0]*[^$\s\0])?)\$(?!\d)/g;
+
+/** Compose les `$…$` restés en code (collés, ou écrits avant l'arrivée de MathJax), hors code ; null s'il n'y en a pas. */
+export function composeMath(state: EditorState, ts: (tex: string) => RtMathRender): Transaction | null {
+  const tr = state.tr;
+  state.doc.descendants((n, pos) => {
+    if (!n.isTextblock) return true;
+    if (n.type === N.code_block) return false;
+    for (const m of n.textBetween(0, n.content.size, undefined, "\0").matchAll(MATH_SOURCE)) {
+      const from = pos + 1 + m.index, to = from + m[0].length;
+      if (state.doc.rangeHasMark(from, to, M.code!)) continue;
+      let render: RtMathRender;
+      try { render = ts(m[1]!); } catch { continue; } // TeX invalide : le texte reste tel quel
+      tr.replaceWith(tr.mapping.map(from), tr.mapping.map(to), N.math!.create({ tex: m[1]!, render }, undefined, state.doc.resolve(from + 1).marks()));
+    }
+    return false;
+  });
+  return tr.docChanged ? tr : null;
+}
+
 /**
  * « / » ▸ Formule : la paire `$…$` est ouverte ET fermée, le curseur au milieu. En sortir (Entrée, Tab, →, `$`, un clic
  * ailleurs, la fin de l'édition) compose la formule ; une paire restée vide disparaît. Une formule composée se rouvre
@@ -472,7 +504,27 @@ export function mathPair(math?: MathHooks): Plugin<Pair | null> {
     props: {
       handleTextInput(view, _from, _to, text) {
         const p = pairKey.getState(view.state);
-        return !!p && text === "$" && leave(view, p);
+        if (!p || text !== "$") return false;
+        return p.close === p.open + 1 || leave(view, p); // `$` retapé dans la paire encore vide : déjà là
+      },
+      handlePaste(view, event) {
+        const text = event.clipboardData?.getData("text/plain") ?? "";
+        if (!text.includes("$") || !math) return false;
+        if (pairKey.getState(view.state)) {
+          // Dans la paire : la formule collée perd ses propres `$`.
+          const m = /^\s*(\$\$?)([^$]+)\1\s*$/.exec(text);
+          if (!m) return false;
+          view.dispatch(view.state.tr.insertText(m[2]!.trim().replace(/\s+/g, " ")).scrollIntoView());
+          return true;
+        }
+        // Ailleurs : le collage se fait normalement, puis ses formules sont composées.
+        void math.load().then(() => {
+          const ts = math.ready();
+          if (!ts || view.isDestroyed || pairKey.getState(view.state)) return;
+          const tr = composeMath(view.state, ts);
+          if (tr) view.dispatch(tr);
+        }).catch(() => { /* chargement impossible : le code reste du texte */ });
+        return false;
       },
       handleClickOn(view, _pos, node, nodePos) {
         return node.type === N.math && !pairKey.getState(view.state) && reopenMath(view, nodePos, true, math);

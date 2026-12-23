@@ -16,7 +16,8 @@ import { stateScene } from "../fsm/fsm.ts";
 import { tableScene } from "../tables/tables.ts";
 import { codeScene } from "../code/code.ts";
 import { mathScene } from "../math/math.ts";
-import { imageProps, type SceneImage } from "../images/image.ts";
+import { imageProps, wholeImage, type SceneImage } from "../images/image.ts";
+import { erasedPaths } from "../images/pdfPage.ts";
 import { bindFields, captionScene, fieldValues, flowObjects, hasFields, masterOf, tocScene, type Values } from "../docs/docfields.ts";
 
 /**
@@ -120,7 +121,7 @@ export function objectItem(o: SpecObject, fonts: FontSet): SceneItem | null {
   }
   if (o.type === "image") {
     const p = imageProps(o);
-    return { kind: "image", id: o.id, x: o.x, y: o.y, w: o.w, h: o.h, rot: o.rot, linear: false, paths: [], fragments: [], images: [{ asset: p.asset, x: 0, y: 0, w: o.w, h: o.h, opacity: p.opacity ?? 1 }] };
+    return { kind: "image", id: o.id, x: o.x, y: o.y, w: o.w, h: o.h, rot: o.rot, linear: false, paths: erasedPaths(p.erased, o.w, o.h, wholeImage({ asset: p.asset, x: 0, y: 0, w: o.w, h: o.h, opacity: 1, ...(p.crop ? { crop: p.crop } : {}) })), fragments: [], images: [{ asset: p.asset, x: 0, y: 0, w: o.w, h: o.h, opacity: p.opacity ?? 1, ...(p.crop ? { crop: p.crop } : {}), ...(p.pdf ? { pdf: p.pdf } : {}) }] };
   }
   if (o.type === "code") {
     const c = codeScene(o, fonts);

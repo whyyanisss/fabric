@@ -1,7 +1,7 @@
 import { createDocument, serializeDocument } from "../core/model/document.ts";
 import { DOCUMENT_TEMPLATES } from "../core/library/docTemplates.ts";
 import type { WebviewMessage } from "../shared/protocol.ts";
-import { addRecent, fs, listTools, newPath, openDialog, openTool, path, ui, win } from "../../../../sdk/index.ts";
+import { addRecent, fs, listTools, newPath, openDialog, openTool, path, platform, ui, win } from "../../../../sdk/index.ts";
 import { packFonts, plexBytes } from "./fonts.ts";
 import { SpecHost } from "./host.ts";
 
@@ -55,6 +55,8 @@ async function boot(): Promise<void> {
   fontData.textContent = JSON.stringify(packFonts(await plexBytes()));
   document.body.append(fontData);
   document.body.dataset.version = __SPEC_VERSION__;
+  document.body.dataset.pdf = "";
+  if (await platform.phone.available()) document.body.dataset.phone = "";
 
   await import("../webview/main.ts");
   const { commitPending, commitTyping } = await import("../webview/features/pending.ts");

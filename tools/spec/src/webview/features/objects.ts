@@ -1,3 +1,4 @@
+import { cropImage } from "./crop.ts";
 import { editAsmPipe } from "./asmpipe.ts";
 import { editTree } from "./treeEdit.ts";
 import { editMath } from "./mathEdit.ts";
@@ -90,6 +91,7 @@ export function editSelection(): void {
   if (objs.length === 1 && objs[0]!.type === "asmpipe") { editAsmPipe(objs[0]!); return; } // pipeline : sa fenêtre
   if (objs.length === 1 && objs[0]!.type === "filetree") { editTree(objs[0]!.id); return; } // arborescence : sur la page
   if (objs.length === 1 && objs[0]!.type === "math") { editMath(objs[0]!.id); return; } // formule : sur la page
+  if (objs.length === 1 && objs[0]!.type === "image") { cropImage(objs[0]!.id); return; } // image : son cadre, sur la page
   if (objs.length === 1 && objs[0]!.type === "plot") { props.focusTitle(); return; } // dans le panneau
   if (objs.length === 1 && objs[0]!.type === "code") { editCode(objs[0]!.id); return; }
   if (objs.length === 1 && objs[0]!.type === "table") {

@@ -27,11 +27,12 @@ import * as present from "./features/present.ts";
 import * as commands from "./features/commands.ts";
 import * as emptyHint from "./features/emptyHint.ts";
 import * as objectList from "./panels/objectList.ts";
+import * as crop from "./features/crop.ts";
 import * as mathEdit from "./features/mathEdit.ts";
 import { installPanelResize } from "./features/resize.ts";
 import { loadFonts } from "./services/fontLoader.ts";
 
-for (const m of [present, actions, input, messages, debug, clipboard, images, autoScroll, quickbar, help, find, check, commands, emptyHint, objectList, mathEdit, treeEdit]) m.install();
+for (const m of [present, actions, input, messages, debug, clipboard, images, autoScroll, quickbar, help, find, check, commands, emptyHint, objectList, mathEdit, treeEdit, crop]) m.install();
 installPanelResize();
 layout.install(); // après les largeurs gardées des panneaux
 

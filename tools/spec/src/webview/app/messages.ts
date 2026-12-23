@@ -5,7 +5,8 @@ import type { HostMessage } from "../../shared/protocol.ts";
 import { renderUpdateBanner, setFileState } from "./chrome.ts";
 import { fileName, props, sel, setFileName, sync, workspace } from "./context.ts";
 import { applyFonts, onFontList } from "../features/docFonts.ts";
-import { onAssetData, onAssetSaved } from "../features/images.ts";
+import { onAssetData, onAssetSaved, onPhoto } from "../features/images.ts";
+import { onPdfPages, onPdfText } from "../features/pdf.ts";
 import { closeEditor, editor } from "../features/text.ts";
 import { dropMath, mathHistory } from "../features/mathEdit.ts";
 import { dropTree, treeHistory } from "../features/treeEdit.ts";
@@ -47,6 +48,9 @@ export function install(): void {
     if (m?.type === "mathCode") { onMathCode(m.code); return; }
     if (m?.type === "clipboardImage") { onClipboardImage(m.data); return; }
     if (m?.type === "assetSaved") { void onAssetSaved(m); return; }
+    if (m?.type === "photo") { onPhoto(m); return; }
+    if (m?.type === "pdfPages") { onPdfPages(m); return; }
+    if (m?.type === "pdfText") { onPdfText(m); return; }
     if (m?.type === "assetData") { onAssetData(m.data); return; }
     if (m?.type === "sources") {
       for (const [k, v] of Object.entries(m.texts)) sourceTexts.set(k, v);

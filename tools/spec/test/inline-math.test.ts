@@ -4,7 +4,7 @@ import { EditorState, TextSelection } from "prosemirror-state";
 import { layoutRichText, mathPaths, plainText, validateRichText, INLINE_MATH_PT, type RtDoc, type RtMathRender } from "../src/core/text/index.ts";
 import { typeset } from "../src/core/math/typeset.ts";
 import { schema } from "../src/webview/editor/schema.ts";
-import { markdownRules } from "../src/webview/editor/textEditor.ts";
+import { composeMath, markdownRules } from "../src/webview/editor/textEditor.ts";
 import { FONTS } from "./fonts.ts";
 
 const render = (tex: string): RtMathRender => typeset(tex, false, INLINE_MATH_PT);
@@ -101,4 +101,15 @@ test("le schéma de l'éditeur accepte un repère d'objet ancré au premier nive
   const inList = { type: "doc", content: [{ type: "bullet_list", content: [{ type: "list_item", content: [{ type: "embed", attrs: { ref: "o_1", h: 20 } }] }] }] };
   assert.ok(validateRichText(inList).length > 0);
   assert.throws(() => schema.nodeFromJSON(inList).check());
+});
+
+test("`$…$` resté en code (collé) : composé, sauf dans du code, un prix ou un TeX invalide", () => {
+  const p = (...c: any[]) => schema.node("paragraph", null, c), t = (s: string, code = false) => schema.text(s, code ? [schema.marks.code!.create()] : []);
+  const run = (...c: any[]) => {
+    const tr = composeMath(EditorState.create({ doc: schema.node("doc", null, [p(...c)]) }), render);
+    return tr && kinds(JSON.parse(JSON.stringify(tr.doc.toJSON())));
+  };
+  assert.deepEqual(run(t("a $\\frac{1}{2}$ b $x^2$ c")), ["a ", "math:\\frac{1}{2}", " b ", "math:x^2", " c"]);
+  assert.equal(run(t("$x$", true)), null);
+  for (const s of ["5 $ et 6 $", "de $5/$6", "$\\frac{$", "\\$x$"]) assert.equal(run(t(s)), null, s);
 });

@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { emptyBin } from "./bin.ts";
+import { phoneCommands } from "./phone.ts";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 
@@ -138,6 +139,8 @@ const commands = {
   data_dir: () => dataDir,
   empty_bin: () => emptyBin(dataDir),
   http_fetch: jobFetch,
+  // Banc d'essai : la page du téléphone reste sur cette machine (pas de demande du pare-feu).
+  ...phoneCommands(app ? {} : { host: "127.0.0.1" }),
   ...(app ? { dialog } : {})
 };
 
@@ -232,7 +235,7 @@ const server = createServer(async (req, res) => {
       }
       const fn = Object.hasOwn(commands, cmd) ? commands[cmd] : undefined;
       if (!fn) { res.writeHead(404).end(`commande inconnue : ${cmd}`); return; }
-      const out = await fn(body.length ? JSON.parse(body.toString("utf8")) : {});
+      const out = await fn(body.length ? JSON.parse(body.toString("utf8")) : {}, res);
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(out ?? null));
       return;
     }

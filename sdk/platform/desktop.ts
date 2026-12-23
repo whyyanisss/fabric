@@ -7,7 +7,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import * as path from "../path.ts";
-import type { FaceFile, Platform, SaveOptions } from "./types.ts";
+import type { FaceFile, PhoneSession, Platform, SaveOptions } from "./types.ts";
 
 /** Application de bureau : commandes Rust de `src-tauri` (simulées par Node avec `npm start`). */
 
@@ -77,6 +77,12 @@ export const desktop: Platform = {
   fonts: {
     systemDirs: () => invoke<string[]>("system_font_dirs"),
     scan: dirs => invoke<FaceFile[]>("scan_fonts", { dirs })
+  },
+  phone: {
+    available: () => invoke<boolean>("phone_available").catch(() => false),
+    start: () => invoke<PhoneSession>("phone_start"),
+    next: id => invoke<{ open: boolean; photos: { mime: string; data: string }[] }>("phone_next", { id }),
+    stop: id => invoke<void>("phone_stop", { id })
   },
   bus: {
     emit: name => emit(name),

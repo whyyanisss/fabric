@@ -23,6 +23,14 @@ export default async function build({ esbuild, toolDir, outDir, rootDir, common,
   copyFileSync(join(nm, "@resvg/resvg-wasm/index_bg.wasm"), join(outDir, "resvg.wasm"));
   copyFileSync(join(toolDir, "media/spec.css"), join(outDir, "spec.css"));
   copyFileSync(join(toolDir, "src/desktop/theme.css"), join(outDir, "theme.css"));
+  // pdf.js : son fil d'exécution, les polices de base et les décodeurs d'images (PDF scannés), lus au premier PDF.
+  const pdfjs = join(nm, "pdfjs-dist");
+  // Réglage : pdf.js recolle au texte voisin un indice décalé de moins d'un quart de ligne ; on veut le garder à part.
+  const worker = readFileSync(join(pdfjs, "legacy/build/pdf.worker.mjs"), "utf8"), shift = "const VERTICAL_SHIFT_RATIO = 0.25;";
+  if (!worker.includes(shift)) throw new Error("pdf.js a changé : VERTICAL_SHIFT_RATIO introuvable dans pdf.worker.mjs.");
+  writeFileSync(join(outDir, "pdf.worker.js"), (await esbuild.transform(worker.replace(shift, shift.replace("0.25", "0.02")), { minify: true, format: "esm", legalComments: "none" })).code);
+  cpSync(join(pdfjs, "standard_fonts"), join(outDir, "pdf/fonts"), { recursive: true });
+  cpSync(join(pdfjs, "wasm"), join(outDir, "pdf/wasm"), { recursive: true, filter: f => !/quickjs|QUICKJS/.test(f) });
   cpSync(join(toolDir, "media/fonts"), join(outDir, "fonts"), { recursive: true });
   cpSync(join(toolDir, "library"), join(outDir, "library"), { recursive: true });
   writeFileSync(join(outDir, "index.html"), `<!DOCTYPE html>

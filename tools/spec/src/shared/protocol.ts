@@ -1,5 +1,6 @@
 import type { FontPayload } from "../core/text/fonts.ts";
 import type { DefaultStyle, Defaults } from "../core/model/defaults.ts";
+import type { PdfBlock } from "../core/images/pdfPage.ts";
 import type { ComponentDef, LibraryEntry } from "../core/library/library.ts";
 
 /**
@@ -28,6 +29,12 @@ export type HostMessage =
   | { type: "assetSaved"; req: number; asset: { id: string; mime: string; path: string }; dataUrl: string }
   /** Données (URL data:) des images du document ; null : fichier introuvable. */
   | { type: "assetData"; data: Record<string, string | null> }
+  /** Photo envoyée par le téléphone (base64), en réponse à `phonePhotos` (Fabric seulement) ; `docked` : QR code replié. */
+  | { type: "photo"; mime: string; data: string; docked: boolean }
+  /** PDF repris (Fabric seulement) : ses pages en images, tailles en mm ; `source` : le PDF, rangé à côté du document. */
+  | { type: "pdfPages"; name: string; source: { id: string; mime: string; path: string }; pages: { asset: { id: string; mime: string; path: string }; dataUrl: string; w: number; h: number }[] }
+  /** Paragraphes d'une page de PDF, en réponse à `pdfText` ; null : illisible. */
+  | { type: "pdfText"; path: string; page: number; text: { blocks: PdfBlock[]; w: number } | null }
   /** Code du paquet MathJax (dist/mathjax.js), envoyé à la première formule. */
   | { type: "mathCode"; code: string }
   /** PNG (base64) demandé par « Copier comme image » (`exportImage` avec `copy`) ; null : rendu impossible. */
@@ -65,6 +72,12 @@ export type WebviewMessage =
   | { type: "needMath" }
   /** Enregistrer une image collée ou glissée (base64), ou en choisir une sur le disque. */
   | { type: "saveAsset"; req: number; mime: string; data: string }
+  /** Afficher le QR code d'envoi de photos depuis le téléphone (Fabric seulement). */
+  | { type: "phonePhotos" }
+  /** Reprendre un PDF choisi ou glissé (Fabric seulement ; même page que l'hôte : les octets passent tels quels). */
+  | { type: "importPdf"; name: string; data: Uint8Array }
+  /** Texte d'une page d'un PDF du document (chemin relatif), pour le modifier. */
+  | { type: "pdfText"; path: string; page: number }
   /** Lire les images du document (chemins relatifs). */
   | { type: "loadAssets"; paths: string[] }
   /** Lire (et surveiller) les sources Verilog liées aux blocs du document. */

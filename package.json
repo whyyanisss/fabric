@@ -39,6 +39,7 @@
     "esbuild": "^0.28.2",
     "mathjax-full": "^3.2.1",
     "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
     "prismjs": "^1.30.0",
     "prosemirror-commands": "^1.7.2",
     "prosemirror-history": "^1.5.2",
@@ -47,6 +48,7 @@
     "prosemirror-schema-list": "^1.6.1",
     "prosemirror-state": "^1.4.4",
     "prosemirror-view": "^1.44.0",
+    "qrcode-generator": "^2.0.4",
     "typescript": "^7.0.2"
   }
 }

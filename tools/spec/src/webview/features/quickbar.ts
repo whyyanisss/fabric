@@ -11,6 +11,7 @@ import { signalTable } from "./signals.ts";
 import { straightenByPorts, straightenWires } from "./align.ts";
 import { renameBlockInline } from "./blockInline.ts";
 import { bitSel, bitfieldEdit, editBitfieldInline } from "./bitfield.ts";
+import { cropImage } from "./crop.ts";
 import { groupUnderTitle, runTableOp } from "./tables.ts";
 import { alignObjects, distributeObjects } from "../../core/model/objectOps.ts";
 import { gridSpan, tableProps } from "../../core/tables/tables.ts";
@@ -43,6 +44,8 @@ function buttons(objs: SpecObject[]): Btn[] {
       out.push({ icon: "merge", title: "Fusionner avec la case de droite", run: () => bitfieldEdit({ op: "merge", dir: -1 }) });
       out.push({ icon: "reserve", title: "Réserver (Suppr)", run: () => bitfieldEdit({ op: "clear" }) });
     }
+  } else if (one?.type === "image") {
+    out.push({ icon: "crop", title: "Recadrer (double-clic, Entrée)", run: () => cropImage(one.id) });
   } else if (one?.type === "connector") {
     out.push({ icon: "rename", title: "Étiquette (double-clic)", run: editSelection });
     out.push({ icon: "straighten", title: "Redresser ce fil", run: straightenWires });

@@ -46,6 +46,9 @@ export interface FaceFile {
   variable: boolean;
 }
 
+/** Envoi de photos depuis le téléphone, par une page que Fabric sert sur le réseau local. */
+export interface PhoneSession { id: string; url: string; qr: { size: number; d: string } }
+
 export interface ShellAction { label: string; run: () => void }
 
 export interface Platform {
@@ -99,6 +102,14 @@ export interface Platform {
   fonts: {
     systemDirs(): Promise<string[]>;
     scan(dirs: string[]): Promise<FaceFile[]>;
+  };
+  phone: {
+    /** Vrai avec `npm start` seulement : ni la coque Tauri ni le navigateur seul n'ont ce serveur. */
+    available(): Promise<boolean>;
+    start(): Promise<PhoneSession>;
+    /** Photos arrivées depuis l'appel précédent ; attend un moment s'il n'y en a pas. */
+    next(id: string): Promise<{ open: boolean; photos: { mime: string; data: string }[] }>;
+    stop(id: string): Promise<void>;
   };
   /** Signaux entre fenêtres (la fenêtre émettrice le reçoit aussi). */
   bus: {

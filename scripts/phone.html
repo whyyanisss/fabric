@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SPEC</title>
+<style>
+:root{color-scheme:light dark;--bg:#fbfbf9;--grid:#ecece7;--fg:#17171a;--mut:#73737a;--bad:#b4342a}
+@media(prefers-color-scheme:dark){:root{--bg:#17171a;--grid:#212126;--fg:#f1f1ee;--mut:#9a9aa2;--bad:#f08a80}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;padding:max(28px,env(safe-area-inset-top)) 22px max(28px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:22px;
+  color:var(--fg);font:16px/1.4 ui-monospace,Menlo,Consolas,monospace;
+  background:linear-gradient(var(--grid) 1px,transparent 1px) 0 0/26px 26px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/26px 26px,var(--bg)}
+h1{margin:0;font-size:34px;font-weight:500}
+ul{flex:1;margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;align-content:start}
+li{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--grid)}
+li img{width:100%;height:100%;object-fit:cover;display:block;opacity:.4;transition:opacity .2s}
+li.ok img{opacity:1}
+li button{position:absolute;inset:0;width:100%;border:0;background:rgba(0,0,0,.55);color:#fff;font:inherit;font-size:14px}
+p{margin:0;color:var(--bad)}
+p:empty{display:none}
+label{display:block;padding:18px;border-radius:14px;background:var(--fg);color:var(--bg);text-align:center;font-weight:600;font-size:18px}
+input{position:absolute;opacity:0;width:1px;height:1px}
+label:focus-within{outline:3px solid var(--mut);outline-offset:3px}
+/* Tant qu'aucune photo n'est partie, tout l'écran ouvre l'appareil photo. */
+.first ul{display:none}
+.first .shoot{flex:1;display:grid;place-items:center;font-size:24px}
+nav{display:flex;justify-content:space-between}
+nav label,nav button{padding:10px 4px;border:0;background:none;color:var(--fg);font:inherit;font-weight:400;font-size:16px}
+nav button{color:var(--bad)}
+.off label,.off nav{display:none}
+</style>
+</head>
+<body class="first">
+<h1>SPEC</h1>
+<ul id="list" aria-live="polite"></ul>
+<p id="error" role="alert"></p>
+<label class="shoot">Prendre une photo<input id="shoot" type="file" accept="image/*" capture="environment"></label>
+<nav><label>Galerie<input id="file" type="file" accept="image/jpeg,image/png,image/heic,image/heif" multiple></label><button id="stop" type="button">Arrêter</button></nav>
+<script>
+const MAX = 2400; // côté le plus long, en pixels : net sur une page A4 entière
+const list = document.getElementById("list"), error = document.getElementById("error"), inputs = [document.getElementById("shoot"), document.getElementById("file")];
+const SILENT = "SPEC ne répond pas.";
+let sending = 0, misses = 0, stopped = false;
+
+/** Connexion coupée, ici ou dans SPEC. */
+function off() {
+  stopped = true;
+  document.body.classList.remove("first");
+  document.body.classList.add("off");
+  error.textContent = "Connexion arrêtée.";
+}
+
+/** Photo redressée, réduite et convertie en JPEG par le téléphone ; la position GPS ne part pas avec. */
+async function shrink(f) {
+  const url = URL.createObjectURL(f);
+  try {
+    const im = new Image();
+    im.src = url;
+    await im.decode();
+    const k = Math.min(1, MAX / Math.max(im.naturalWidth, im.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(im.naturalWidth * k));
+    c.height = Math.max(1, Math.round(im.naturalHeight * k));
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(im, 0, 0, c.width, c.height);
+    const blob = await new Promise(done => c.toBlob(done, "image/jpeg", .88));
+    c.width = c.height = 0; // Safari garde sinon la mémoire du dessin
+    if (!blob) throw new Error("conversion");
+    return blob;
+  } finally { URL.revokeObjectURL(url); }
+}
+
+async function send(li, blob) {
+  li.querySelector("button")?.remove();
+  try {
+    const r = await fetch(location.pathname, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: blob });
+    if (!r.ok) throw new Error();
+    li.className = "ok";
+    error.textContent = "";
+  } catch {
+    if (stopped) return;
+    error.textContent = SILENT;
+    const b = document.createElement("button");
+    b.textContent = "Renvoyer";
+    b.onclick = () => send(li, blob);
+    li.append(b);
+  }
+}
+
+for (const input of inputs) input.onchange = async () => {
+  const files = [...input.files];
+  input.value = "";
+  if (files.length) document.body.classList.remove("first");
+  sending++;
+  // Une à la fois : la mémoire d'un téléphone ne tient pas dix photos décodées.
+  for (const f of files) {
+    let blob;
+    try { blob = await shrink(f); } catch { error.textContent = `Image illisible : ${f.name}`; continue; }
+    const li = document.createElement("li"), im = document.createElement("img");
+    im.alt = f.name;
+    im.src = URL.createObjectURL(blob);
+    li.append(im);
+    list.append(li);
+    await send(li, blob);
+  }
+  sending--;
+};
+
+const stop = () => { if (!stopped) navigator.sendBeacon(`${location.pathname}/stop`); };
+document.getElementById("stop").onclick = () => { stop(); off(); };
+// Page fermée. Changer d'application ou verrouiller l'iPhone ne passe pas par ici.
+addEventListener("pagehide", stop);
+
+// Arrêté dans SPEC : il répond 410. Un silence n'est qu'une coupure du réseau : on le dit, et ça reprend tout seul.
+setInterval(async () => {
+  if (stopped || sending || document.hidden) return;
+  try {
+    const r = await fetch(location.pathname, { method: "HEAD", signal: AbortSignal.timeout(4000) });
+    if (r.status === 410) { off(); return; }
+    misses = 0;
+    if (error.textContent === SILENT && !document.querySelector("li button")) error.textContent = "";
+  } catch { if (++misses >= 3 && !stopped) error.textContent = SILENT; }
+}, 2000);
+</script>
+</body>
+</html>

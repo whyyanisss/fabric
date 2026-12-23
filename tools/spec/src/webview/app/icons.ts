@@ -33,6 +33,7 @@ const P: Record<string, string> = {
   duplicate: `<rect x="5" y="5" width="8.5" height="8.5" rx="1"/><path d="M3 10.5V3.5a1 1 0 0 1 1-1h6.5"/>`,
   trash: `<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9"/>`,
   scissors: `<circle cx="4.5" cy="11.5" r="2"/><circle cx="11.5" cy="11.5" r="2"/><path d="M6 10 12.5 2.5M10 10 3.5 2.5"/>`,
+  crop: `<path d="M4.5 1.5v10h10M1.5 4.5h10v10"/>`,
   merge: `<path d="M2.5 4v8M13.5 4v8M5 8h6M8.5 5.5 11 8l-2.5 2.5"/>`,
   reserve: `<rect x="2.5" y="3.5" width="11" height="9" rx="1"/><path d="M4.5 12.5l6-9M8 12.5l5-7"/>`,
   reverse: `<path d="M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13"/>`,

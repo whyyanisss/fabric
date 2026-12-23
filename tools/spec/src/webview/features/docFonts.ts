@@ -53,12 +53,45 @@ export function setTextFont(name: string): void {
   if (!ok) flash("3 polices supplémentaires au plus.");
 }
 
+/**
+ * Emplacement d'une police supplémentaire pour une nouvelle zone de texte, et liste à enregistrer avec elle ; null : c'est
+ * la police du document, ou les 3 emplacements servent déjà.
+ */
+export function fontSlot(d: SpecDocument, name: string): { slot: ExtraFamily; extra: string[] } | null {
+  if (name.toLowerCase() === docFamilies(d).sans.toLowerCase()) return null;
+  const extra = [...(d.meta.fonts?.extra ?? [])];
+  let i = extra.findIndex(e => e.toLowerCase() === name.toLowerCase());
+  if (i < 0) {
+    const used = new Set(Object.values(d.objects).filter(o => o.type === "text").map(o => (o.style as { font?: string }).font));
+    i = extra.length < 3 ? extra.length : EXTRA_FAMILIES.findIndex(x => !used.has(x));
+    if (i < 0) return null;
+    extra[i] = name;
+  }
+  return { slot: EXTRA_FAMILIES[i]!, extra };
+}
+
+/**
+ * Polices supplémentaires chargées avant que le document ne les demande : le texte qui les emploie est mesuré juste.
+ * `releaseExtra` une fois le document modifié (ou l'action abandonnée).
+ */
+let ahead: string[] | null = null;
+let loaded: (() => void)[] = [];
+
+export async function loadExtra(extra: string[]): Promise<void> {
+  if (!sync.doc) return;
+  ahead = extra;
+  checkFonts(sync.doc);
+  if (fontsLoaded !== fontsRequested) await Promise.race([new Promise<void>(res => loaded.push(res)), new Promise(res => setTimeout(res, 5000))]);
+}
+export function releaseExtra(): void { ahead = null; }
+
 /** Le document demande d'autres familles que celles chargées : l'hôte envoie leurs octets (message « fonts »). */
 export function checkFonts(doc: SpecDocument): void {
-  const want = docFamilies(doc), key = familiesKey(want);
+  const own = ahead ? { ...doc.meta.fonts, extra: ahead } : doc.meta.fonts;
+  const want = docFamilies({ meta: { ...(own ? { fonts: own } : {}) } }), key = familiesKey(want);
   if (key === fontsRequested) return;
   fontsRequested = key;
-  vscode.postMessage({ type: "needFonts", sans: want.sans, mono: want.mono, extra: doc.meta.fonts?.extra ?? [] });
+  vscode.postMessage({ type: "needFonts", sans: want.sans, mono: want.mono, extra: own?.extra ?? [] });
 }
 
 export function openFonts(): void {
@@ -92,6 +125,7 @@ export async function applyFonts(m: Extract<HostMessage, { type: "fonts" }>): Pr
   // Hauteurs des textes, tableaux, blocs… remesurées avec les nouvelles polices (sans étape d'annulation).
   sync.setNormalizer(normalize);
   render();
+  for (const f of loaded.splice(0)) f();
   if (m.missing.length) flash(`${m.missing.join(", ")} introuvable, ou pas à chasse fixe pour le code : police embarquée utilisée.`);
 }
 

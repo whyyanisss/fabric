@@ -1,7 +1,7 @@
 import { textScale } from "../../core/text/styles.ts";
 import { deleteObjects, newId, type SpecObject } from "../../core/model/index.ts";
 import { TEXT_SIZE, layoutTextObject, textBoxStyle, textContent } from "../../core/scene/scene.ts";
-import { flowBreakList } from "../../core/text/textobject.ts";
+import { flowBreakList, textLead } from "../../core/text/textobject.ts";
 import { suitePageIndex } from "../../core/docs/docfields.ts";
 import { plainDoc, plainText, type RtDoc } from "../../core/text/index.ts";
 import { labelFrame, shapeProps, shapeStyle } from "../../core/shapes/shapes.ts";
@@ -28,6 +28,8 @@ const mathHooks: MathHooks = {
   load: () => loadMath(m => vscode.postMessage(m)).then(() => undefined)
 };
 export let editingId: string | null = null;
+/** Le texte n'a pas changé depuis la fermeture de l'éditeur. */
+const same = (a: unknown, b: RtDoc): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 
 /* ---------- Texte ---------- */
@@ -91,6 +93,10 @@ export function openCellEditor(id: string, r: number, c: number, selectAll = fal
       openCellEditor(id, next[0], next[1], true);
     },
     onSave: json => { if (sync.doc?.objects[id]) write(json); },
+    onLate: (json, raw) => {
+      const t = sync.doc?.objects[id];
+      if (t?.type === "table" && same(tableProps(t).cells[r]?.[c]?.text, raw)) write(json);
+    },
     onClose: json => {
       editor = null;
       editingId = null;
@@ -107,7 +113,7 @@ export function openCellEditor(id: string, r: number, c: number, selectAll = fal
  * `at` : édition d'un texte de cours depuis une de ses pages de suite. La surcouche porte le texte entier, calé pour que
  * la partie de cette page reste où elle est dessinée ; le curseur se place sous le pointeur.
  */
-export function openEditor(id: string, isNew = false, at?: { pageId: string; clientX: number; clientY: number }): HTMLElement | null {
+export function openEditor(id: string, isNew = false, at?: { pageId: string; clientX: number; clientY: number }, closed?: () => void): HTMLElement | null {
   closeEditor(true);
   const doc = sync.doc, o = doc?.objects[id];
   if (!doc || !o || !fonts) return null;
@@ -133,7 +139,7 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
       // Zone de texte : corps, police et couleur propres (J15) ; l'éditeur reproduit la mise en page réduite / agrandie.
       const st = textBoxStyle(o), k = (st.textSize ?? TEXT_SIZE) / TEXT_SIZE;
       const y = atPage ? atPage.margins[0] - (flowBreakList(o)[suitePageIndex(doc, o.id, atPage.id) - 1]?.[0] ?? 0) : o.y;
-      return { x: o.x, y, w: o.w / k, textScale: k, content: textContent(o), color: st.textColor ?? undefined, family: st.font ? CSS_FAMILY[st.font] : undefined, background: "transparent" /* la page (ou la couverture) reste visible dessous */ };
+      return { x: o.x, y, w: o.w / k, textScale: k, content: textContent(o), color: st.textColor ?? undefined, family: st.font ? CSS_FAMILY[st.font] : undefined, lead: textLead(o), background: "transparent" /* la page (ou la couverture) reste visible dessous */ };
     })();
   const write = (json: RtDoc) => sync.update(d => {
     const t = d.objects[id];
@@ -148,6 +154,10 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
   editor = new TextEditor({
     math: mathHooks, onTable: () => insertTableInText(), onImage: f => void sendImageFile(f, { pageId: o.page, x: o.x, y: o.y, text: o.id }), host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
     onSave: json => { if (sync.doc?.objects[id]) write(json); },
+    onLate: (json, raw) => {
+      const t = sync.doc?.objects[id];
+      if (t && same(t.type === "shape" ? shapeProps(t).label : textContent(t), raw)) write(json);
+    },
     onClose: json => {
       editor = null;
       editingId = null;
@@ -157,6 +167,7 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
       else if (cur && json) write(json);
       else render();
       ws.focus({ preventScroll: true });
+      closed?.();
     }
   });
   if (at) editor.placeCaretAt(at.clientX, at.clientY);

@@ -1,6 +1,8 @@
 import type { SpecDocument } from "../../core/model/types.ts";
 import { TEXT_SIZE, layoutTextObject, textBoxStyle, textContent } from "../../core/scene/scene.ts";
 import { CSS_FAMILY, type FontSet } from "../../core/text/fonts.ts";
+import { leadCss } from "../../core/text/styles.ts";
+import { textLead } from "../../core/text/textobject.ts";
 import { renderStatic } from "../editor/textEditor.ts";
 import { PX_PER_MM } from "../canvas/workspace.ts";
 
@@ -37,8 +39,9 @@ export function compareBreaks(d: FidelityDeps, live = false) {
       // Zone de texte en corps ou police propres (J15) : mise en page à la largeur / k, police de la zone.
       const st = textBoxStyle(o), k = (st.textSize ?? TEXT_SIZE) / TEXT_SIZE;
       const box = document.createElement("div");
-      box.style.cssText = `position:absolute;left:-20000px;top:0;width:${o.w / k}mm${st.font ? `;--spec-sans:"${CSS_FAMILY[st.font]}"` : ""}`;
+      box.style.cssText = `position:absolute;left:-20000px;top:0;width:${o.w / k}mm${st.font ? `;--spec-sans:"${CSS_FAMILY[st.font]}"` : ""}${leadCss(textLead(o))}`;
       el = renderStatic(textContent(o));
+      if (textLead(o)) el.classList.add("lead");
       box.append(el);
       document.body.append(box);
       cleanup = () => box.remove();
@@ -66,8 +69,9 @@ export function compareBaselines(d: FidelityDeps) {
     // Même échelle et même police que la zone, comme dans `compareBreaks`.
     const st = textBoxStyle(o), k = (st.textSize ?? TEXT_SIZE) / TEXT_SIZE;
     const box = document.createElement("div");
-    box.style.cssText = `position:absolute;left:-20000px;top:0;width:${o.w / k}mm${st.font ? `;--spec-sans:"${CSS_FAMILY[st.font]}"` : ""}`;
+    box.style.cssText = `position:absolute;left:-20000px;top:0;width:${o.w / k}mm${st.font ? `;--spec-sans:"${CSS_FAMILY[st.font]}"` : ""}${leadCss(textLead(o))}`;
     const el = renderStatic(textContent(o));
+    if (textLead(o)) el.classList.add("lead");
     box.append(el);
     document.body.append(box);
     const top0 = el.getBoundingClientRect().top;

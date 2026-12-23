@@ -2,6 +2,8 @@ import type { HostMessage } from "../../shared/protocol.ts";
 import type { Asset, SpecDocument } from "../../core/model/types.ts";
 import { fontEpoch } from "../../core/text/fonts.ts";
 import { createImage, imageSize, isImageMime } from "../../core/images/image.ts";
+import { PDF_MIME } from "../../core/images/pdfPage.ts";
+import { hasPdf, isPdfFile, sendPdf } from "./pdf.ts";
 import { setAssetResolver } from "../canvas/render.ts";
 import { render } from "../app/chrome.ts";
 import { editingId, editor } from "./text.ts";
@@ -15,11 +17,12 @@ import { currentPage, edit, flash, objects, sel, sync, vscode, workspace, ws } f
 /** Données des images (chemin relatif → URL data:), demandes en cours, images à poser à leur arrivée. */
 export const assetUrls = new Map<string, string | null>();
 export const assetsRequested = new Set<string>();
-export const pendingImages = new Map<number, { pageId: string; x: number; y: number; text?: string } | null>();
+export const pendingImages = new Map<number, { pageId: string; x: number; y: number; text?: string; max?: number } | null>();
 export let imageReq = 0;
 
 export function checkAssets(doc: SpecDocument): void {
-  const paths = Object.values(doc.assets).map(a => a.path).filter(p => !assetUrls.has(p) && !assetsRequested.has(p));
+  // Un PDF repris n'est lu que par l'hôte : ses pages ont leurs images.
+  const paths = Object.values(doc.assets).filter(a => a.mime !== PDF_MIME).map(a => a.path).filter(p => !assetUrls.has(p) && !assetsRequested.has(p));
   if (!paths.length) return;
   for (const p of paths) assetsRequested.add(p);
   vscode.postMessage({ type: "loadAssets", paths });
@@ -53,6 +56,41 @@ export function requestImage(at: { pageId: string; x: number; y: number } | null
   input.addEventListener("cancel", () => input.remove());
   document.body.append(input);
   input.click();
+}
+
+/** Fabric sait recevoir les photos du téléphone (posé par desktop/boot.ts ; ni VS Code, ni la version web). */
+export const hasPhone = () => document.body.dataset.phone !== undefined;
+
+/** Côté le plus long d'une photo du téléphone (mm) : en pleine largeur, une photo en hauteur couvrirait la page. */
+const PHOTO_MM = 100;
+
+/** Où poser la prochaine photo du téléphone ; chacune est décalée de la précédente. */
+let photoAt: { pageId: string; x: number; y: number } | null = null;
+
+function viewCenter(): { pageId: string; x: number; y: number } | null {
+  const r = ws.getBoundingClientRect();
+  return workspace.pageAt(r.left + r.width / 2, r.top + r.height / 2, true);
+}
+/** Centre de la vue à la dernière photo reçue QR code replié : on a peut-être changé d'endroit depuis. */
+let dockedAt = "";
+
+/** Photos du téléphone à poser en `at` ; null : au centre de la vue. L'hôte affiche le QR code. */
+export function requestPhonePhotos(at: { pageId: string; x: number; y: number } | null): void {
+  photoAt = at ?? viewCenter();
+  vscode.postMessage({ type: "phonePhotos" });
+}
+
+export function onPhoto(m: { mime: string; data: string; docked: boolean }): void {
+  if (!sync.editable) return;
+  if (m.docked) {
+    const c = viewCenter(), k = c ? `${c.pageId} ${Math.round(c.x)} ${Math.round(c.y)}` : "";
+    if (k !== dockedAt) { dockedAt = k; photoAt = c; }
+  }
+  const at = photoAt && { ...photoAt, max: PHOTO_MM };
+  if (photoAt) photoAt = { pageId: photoAt.pageId, x: photoAt.x + 8, y: photoAt.y + 8 };
+  const req = ++imageReq;
+  pendingImages.set(req, at);
+  vscode.postMessage({ type: "saveAsset", req, mime: m.mime, data: m.data });
 }
 
 export async function sendImageFile(file: File, at: { pageId: string; x: number; y: number; text?: string } | null): Promise<void> {
@@ -89,7 +127,8 @@ export async function onAssetSaved(m: Extract<HostMessage, { type: "assetSaved" 
   });
   const page = (at0 && sync.doc?.pages.find(p => p.id === at0.pageId)) || currentPage();
   if (!page || !sync.doc) return;
-  const maxW = page.size.w - page.margins[1] - page.margins[3];
+  const inner = page.size.w - page.margins[1] - page.margins[3];
+  const maxW = at0?.max ? Math.min(inner, at0.max * Math.min(1, size.w / size.h)) : inner;
   const { w, h } = imageSize(size.w, size.h, maxW);
   let x: number, y: number;
   if (at0) { x = at0.x - w / 2; y = at0.y - h / 2; }
@@ -116,6 +155,8 @@ export function install(): void {
   setAssetResolver(id => { const a = sync.doc?.assets[id]; return a ? assetUrls.get(a.path) ?? null : null; });
   ws.addEventListener("dragover", e => { if ([...(e.dataTransfer?.items ?? [])].some(i => i.kind === "file")) { e.preventDefault(); e.dataTransfer!.dropEffect = "copy"; } });
   ws.addEventListener("drop", e => {
+    const pdf = hasPdf() && sync.editable ? [...(e.dataTransfer?.files ?? [])].filter(isPdfFile) : [];
+    if (pdf.length) { e.preventDefault(); void (async () => { for (const f of pdf) await sendPdf(f); })(); return; }
     const files = [...(e.dataTransfer?.files ?? [])].filter(f => isImageMime(f.type));
     if (!files.length || !sync.editable) return;
     e.preventDefault();
