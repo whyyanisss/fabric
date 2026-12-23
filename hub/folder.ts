@@ -120,6 +120,12 @@ async function origins(): Promise<Record<string, string>> {
 /** Nombre d'éléments dans la corbeille. */
 export const trashCount = async (): Promise<number> => (await list(path.join(root, TRASH)).catch(() => [])).length;
 
+/** Vide la corbeille pour de bon : plus rien à reprendre. */
+export async function flush(): Promise<void> {
+  try { await files.emptyBin(); }
+  finally { sessionStorage.removeItem(UNDO); await reload(); }
+}
+
 /** Remet un élément de la corbeille à sa place (à défaut, dans `fallback`) ; renvoie son chemin. */
 export async function putBack(e: Entry, fallback: string): Promise<string> {
   const from = (await origins())[e.name] ?? path.join(root, fallback, e.name);

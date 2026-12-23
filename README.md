@@ -12,8 +12,8 @@ SPEC emmène ses images et garde ses liens vers les sources Verilog.
 - **Ctrl+K**, dans un outil : aller à un autre document (nom ou mots du contenu), à un outil ou aux versions, sans repasser
   par le lanceur. Maj+Entrée ouvre dans une nouvelle fenêtre.
 - **Épingler** : clic droit sur un fichier ; il reste en tête de l'accueil.
-- **Corbeille** : la ligne « corbeille » apparaît quand elle contient quelque chose ; Entrée remet un fichier à sa place.
-  Fabric ne la vide pas : pour cela, passe par l'Explorateur.
+- **Bin** (la corbeille) : la ligne « bin » apparaît quand il contient quelque chose ; Entrée remet un fichier à sa place.
+  « flush bin » supprime tout pour de bon, après confirmation. Les fichiers sont dans `data/.corbeille/`.
 - **Versions** : à l'ouverture, puis au plus toutes les dix minutes pendant le travail, Fabric garde une copie du document
   dans `data/.versions/` (40 au plus par fichier). Clic droit ▸ Versions…, ou Ctrl+K puis « versions » : comparer,
   restaurer, ouvrir une copie.

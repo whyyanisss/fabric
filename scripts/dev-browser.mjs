@@ -12,6 +12,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
+import { emptyBin } from "./bin.ts";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 
@@ -135,6 +136,7 @@ const commands = {
   // Outil Tracfin : avec `--data=` (essais), la banque a ses propres réglages et ne touche pas aux vrais.
   ...bankCommands(join(process.argv.some(a => a.startsWith("--data=")) ? dataDir : appData, "tracfin-bank.json")),
   data_dir: () => dataDir,
+  empty_bin: () => emptyBin(dataDir),
   http_fetch: jobFetch,
   ...(app ? { dialog } : {})
 };

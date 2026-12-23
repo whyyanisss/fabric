@@ -25,7 +25,7 @@ interface Item {
   name: string;
   tool?: ToolManifest;
   /** Ligne d'un dossier affiché (retour, nouveau document, nouveau dossier, élément), ou celle des tâches à l'accueil. */
-  row?: "up" | "new" | "mkdir" | "entry" | "tasks" | "trash";
+  row?: "up" | "new" | "mkdir" | "entry" | "tasks" | "trash" | "flush";
   entry?: folder.Entry;
   /** Résultat de recherche hors de la liste affichée ; `rel` est relatif à `data/`. */
   hit?: Found;
@@ -155,7 +155,7 @@ async function go(to: string | null): Promise<void> {
   input().value = "";
   say("");
   await folder.enter(to);
-  // De retour à l'accueil, la ligne « corbeille » suit ce qui vient d'être supprimé ou repris.
+  // De retour à l'accueil, la ligne « bin » suit ce qui vient d'être supprimé ou repris.
   if (to === null) await readDay();
   shown = [];
   index = 0;
@@ -268,8 +268,23 @@ const removeEntry = (e: folder.Entry) => guard(async () => {
   await folder.remove(e);
   render();
   select(Math.min(next + 1, shown.length - 1));
-  say(`« ${e.name} » est à la corbeille. Ctrl+Z pour le reprendre.`);
+  say(`« ${e.name} » est dans le bin. Ctrl+Z pour le reprendre.`);
 });
+
+/** Seule suppression définitive du lanceur : toujours confirmée. « Annuler » en premier : il reçoit le focus, donc Entrée annule. */
+async function flushBin(): Promise<void> {
+  const n = await folder.trashCount();
+  if (!n) { say("Le bin est déjà vide."); return; }
+  const r = await ui.choose({
+    title: "Vider le bin ?",
+    message: `${n > 1 ? `${n} éléments seront supprimés` : "1 élément sera supprimé"} définitivement, versions précédentes comprises. Impossible de revenir en arrière.`,
+    buttons: [{ id: "cancel", label: "Annuler", primary: true }, { id: "flush", label: "Tout supprimer", danger: true }]
+  });
+  if (r !== "flush") return;
+  try { await folder.flush(); }
+  finally { if (folder.inTrash()) await go(null); else { await readDay(); render(); } }
+  say("Le bin est vide.");
+}
 
 const closeMenu = (): boolean => { const m = document.querySelector(".menu"); m?.remove(); return !!m; };
 
@@ -358,7 +373,7 @@ function dragAndDrop(li: HTMLElement, item: Item): void {
 /** Titre : « fabric / spec / projet », chaque partie ramène à son niveau. */
 function drawHead(): void {
   const head = $("#head");
-  const parts = folder.inTrash() ? ["corbeille"] : folder.at?.split("/") ?? [];
+  const parts = folder.inTrash() ? ["bin"] : folder.at?.split("/") ?? [];
   const mark = span("mark", "❯");
   mark.setAttribute("aria-hidden", "true");
   head.replaceChildren(mark, " ");
@@ -392,7 +407,8 @@ function when(at: number): string {
 function folderItems(): Item[] {
   if (folder.inTrash()) return [
     { key: "up", group: "", name: "..", row: "up" },
-    ...[...folder.entries].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).map((e): Item => ({ key: e.path, group: "corbeille", name: e.name, row: "entry", entry: e }))
+    ...(folder.entries.length ? [{ key: "flush", group: "", name: "flush bin", row: "flush" as const }] : []),
+    ...[...folder.entries].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).map((e): Item => ({ key: e.path, group: "bin", name: e.name, row: "entry", entry: e }))
   ];
   return [
     { key: "up", group: "", name: "..", row: "up" },
@@ -432,7 +448,7 @@ function items(): Item[] {
     ...pins,
     ...byLastUse(ready()).map((t): Item => ({ key: t.id, group, name: alias(t), tool: t })),
     { key: "tasks", group, name: "tâches", row: "tasks", where: day.text },
-    ...(trashed ? [{ key: "trash", group, name: "corbeille", row: "trash" as const, where: `${trashed} élément${trashed > 1 ? "s" : ""} à reprendre au besoin` }] : []),
+    ...(trashed ? [{ key: "trash", group, name: "bin", row: "trash" as const, where: `${trashed} élément${trashed > 1 ? "s" : ""} à reprendre au besoin` }] : []),
     // Au repos, les derniers seulement ; dès qu'on tape, tous restent trouvables.
     ...(desktop ? [] : recents.filter(r => !r.pin).slice(0, input().value.trim() ? undefined : RECENTS).map(recent("récents")))
   ];
@@ -465,14 +481,15 @@ function row(item: Item, n: number): HTMLLIElement {
     name.style.gridColumn = "2 / 5";
     li.append(mark, name, span("opt", e.at ? when(e.at) : ""));
     li.oncontextmenu = ev => { ev.preventDefault(); select(n); entryMenu(ev.clientX, ev.clientY, e); };
-  } else if (item.row === "up" || item.row === "mkdir") {
+  } else if (item.row === "up" || item.row === "mkdir" || item.row === "flush") {
     const name = span("name", item.name);
     name.style.gridColumn = "2 / 5";
-    li.append(mark, name, span("opt", item.row === "up" ? "retour" : ""));
+    li.append(mark, name, span("opt", item.row === "up" ? "retour" : item.row === "flush" ? "tout supprimer" : ""));
   } else if (item.row === "tasks") {
     li.append(mark, span("name", item.name), span("meter"), span(day.urgent ? "what urgent" : "what", item.where!), span("opt", "^espace"));
   } else if (item.row === "trash") {
     li.append(mark, span("name", item.name), span("meter"), span("what", item.where!), span("opt"));
+    li.oncontextmenu = ev => { ev.preventDefault(); select(n); popup(ev.clientX, ev.clientY, [["Ouvrir", "↵", () => go(TRASH)], ["Flush bin…", "", flushBin]]); };
   } else if (item.line !== undefined) {
     const text = span("what", item.line);
     text.style.gridColumn = "4 / 6";
@@ -669,6 +686,7 @@ async function run(): Promise<void> {
       if (item?.entry) await openEntry(item.entry);
       else if (item?.file) await openFile(item.file);
       else if (item?.row === "up") await go(folder.parent());
+      else if (item?.row === "flush") await flushBin();
       else if (item?.row === "new") { if (line) await createHere(line); else askName(item); }
       else if (item?.row === "mkdir") {
         const target = await folder.newFolder();
@@ -720,7 +738,7 @@ function keyboard(e: KeyboardEvent): void {
     if (e.key === "F2" && entry) { act(() => startRename(entry)); return; }
     if (e.key === "Delete" && entry) { act(() => removeEntry(entry)); return; }
     if (mod && key === "d" && entry) { act(async () => renderAt(await folder.copy(entry))); return; }
-    if (mod && key === "z") { act(async () => { const back = await folder.restore(); if (back) { renderAt(back); say("Repris de la corbeille."); } }); return; }
+    if (mod && key === "z") { act(async () => { const back = await folder.restore(); if (back) { renderAt(back); say("Repris du bin."); } }); return; }
   }
   if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); field.focus(); field.select(); return; }
   if (mod && e.key.toLowerCase() === "o") { e.preventDefault(); void pickAndOpen(); return; }

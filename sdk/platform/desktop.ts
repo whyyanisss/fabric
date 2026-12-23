@@ -53,6 +53,7 @@ export const desktop: Platform = {
   files: {
     appDir: () => appDataDir(),
     dataDir: () => invoke<string>("data_dir"),
+    emptyBin: () => invoke<void>("empty_bin"),
     location: p => path.dirname(p),
     needsFolder: async () => false,
     ensureFolder: async () => true,

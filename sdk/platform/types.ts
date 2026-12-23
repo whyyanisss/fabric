@@ -76,6 +76,8 @@ export interface Platform {
     appDir(): Promise<string>;
     /** Dossier des documents de l'utilisateur dans Fabric (`data/`, dans les sources de Fabric). */
     dataDir(): Promise<string>;
+    /** Supprime définitivement le contenu du bin de `dataDir` (bureau seulement). */
+    emptyBin(): Promise<void>;
     /** Où se trouve un fichier, en clair (liste des récents). */
     location(path: string): string;
     /** Les fichiers voisins de `path` (images, sources) sont-ils hors de portée sans autorisation ? */
