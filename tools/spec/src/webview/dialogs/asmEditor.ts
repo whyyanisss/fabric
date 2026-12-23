@@ -1,7 +1,7 @@
 import type { FontSet } from "../../core/text/fonts.ts";
 import type { SceneItem } from "../../core/scene/scene.ts";
 import { SAMPLE_ASM, asmPipeScene, createAsmPipe, depthOf, fitAsmPipe, scheduleOf, summary, type AsmPipeProps } from "../../core/asmpipe/asmpipe.ts";
-import { readAsm } from "../../core/asmpipe/schedule.ts";
+import { readAsm } from "../../../../mips/src/core/schedule.ts";
 import { Store } from "../../../../mips/src/app/store.ts";
 import { TableView } from "../../../../mips/src/app/table.ts";
 import { emptyLine, writeSource, type Line } from "../../../../mips/src/core/source.ts";
@@ -37,7 +37,7 @@ const padded = (lines: readonly Line[]): Line[] => {
 
 export function openAsmEditor(opts: AsmEditorOptions): void {
   if (document.querySelector(".ae-back")) return;
-  const p: AsmPipeProps = { depth: 5, ways: 1, arrows: true, stats: true, cell: 8, ...opts.props };
+  const p: AsmPipeProps = { depth: 5, ways: 1, taken: false, delaySlot: true, arrows: false, stats: true, cell: 8, ...opts.props };
   p.dependencies = p.dependencies === "nobypass" ? "nobypass" : "bypass";
   const store = new Store(padded(readAsm(p.source)));
   const source = () => writeSource(store.rows, true).trimEnd();
@@ -53,6 +53,8 @@ export function openAsmEditor(opts: AsmEditorOptions): void {
       ${choices("depth", [["5", "5 étages"], ["7", "7 étages"]], String(p.depth))}
       ${choices("ways", [["1", "Scalaire"], ["2", "Superscalaire ×2"]], String(p.ways))}
       ${choices("dependencies", [["bypass", "Avec bypass"], ["nobypass", "Sans bypass"]], p.dependencies)}
+      ${choices("taken", [["no", "Branchements non pris"], ["yes", "Pris"]], p.taken ? "yes" : "no")}
+      ${check("delaySlot", "Delay slot", p.delaySlot!)}
       ${check("arrows", "Flèches", p.arrows!)}
       ${check("stats", "Cycles et CPI", p.stats!)}
       <label>Case <input type="number" data-set="cell" min="4" max="20" step="0.5" value="${p.cell}"> mm</label>
@@ -175,6 +177,7 @@ export function openAsmEditor(opts: AsmEditorOptions): void {
       const v = b.dataset.v!;
       if (set === "depth") p.depth = v === "7" ? 7 : 5;
       else if (set === "ways") p.ways = v === "2" ? 2 : 1;
+      else if (set === "taken") p.taken = v === "yes";
       else p.dependencies = v === "nobypass" ? "nobypass" : "bypass";
       b.parentElement!.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
       preview();
@@ -185,7 +188,8 @@ export function openAsmEditor(opts: AsmEditorOptions): void {
 
   root.addEventListener("change", e => {
     const t = e.target as HTMLInputElement, set = t.dataset.set;
-    if (set === "arrows") p.arrows = t.checked;
+    if (set === "delaySlot") p.delaySlot = t.checked;
+    else if (set === "arrows") p.arrows = t.checked;
     else if (set === "stats") p.stats = t.checked;
     else if (set === "cell") { p.cell = Math.max(4, Math.min(20, t.valueAsNumber || 8)); t.value = String(p.cell); }
     else return;

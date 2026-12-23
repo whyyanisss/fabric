@@ -196,7 +196,9 @@ Un fichier `*.cell.json` contient les paramètres, les règles utilisées et le 
   machine, console avec saisies ; export `.hex` du code et des données (`$readmemh`).
 - **Pipeline** à 5 étages (IFC, DEC, EXE, MEM, WBK) ou 7 (IFC1, IFC2, DEC, EXE, MEM1, MEM2, WBK) : chronogramme des
   instructions exécutées, suspensions, bypass, annulations, nombre de cycles avec et sans bypass et d'un pipeline à
-  l'autre. Hypothèses du modèle (branchements décidés dans DEC, un seul delay slot, mémoire et multiplication sans
+  l'autre. « Branchements non pris » ou « pris » dessine le code tel qu'il est écrit, sans l'exécuter, comme le bloc
+  « Pipeline assembleur » de SPEC. Les cycles se comptent de l'IFC de la première instruction à celui de la suivante
+  (la cible, pour une boucle) ; en superscalaire, le buffer d'instructions est montré à chaque cycle. Hypothèses du modèle (branchements décidés dans DEC, un seul delay slot, mémoire et multiplication sans
   attente) : en tête de `src/core/pipeline.ts`.
 
 Différences avec l'outil d'origine : un `;` entre guillemets reste dans la chaîne, et un label seul sur sa ligne suit

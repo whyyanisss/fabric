@@ -90,6 +90,18 @@
 .pipeline thead th,.pipeline thead td{position:sticky;top:0;z-index:2;background:var(--chrome);color:var(--mut);font-size:10px}
 .pipeline tbody th{position:sticky;z-index:1;background:var(--surface)}
 .pipeline thead th{z-index:3}
+.pipeline .buffer td{padding:0 2px;color:var(--fg)}
+.pipeline .buffer td.cancelled{color:var(--danger)}
+.pipeline .buffer:last-child>*{border-bottom-color:var(--mut)}
+/* Tiroir trop bas pour garder le buffer en vue : il défile avec les lignes. */
+.pipeline .buffer>*{top:auto!important}
+.pipeline .grid{container-type:size}
+@container (min-height:240px){
+  .pipeline .buffer:nth-child(2)>*{top:20px!important}
+  .pipeline .buffer:nth-child(3)>*{top:40px!important}
+  .pipeline .buffer:nth-child(4)>*{top:60px!important}
+  .pipeline .buffer:nth-child(5)>*{top:80px!important}
+}
 .pipeline .n{left:0;width:44px;min-width:44px;max-width:44px;text-align:right;color:var(--mut)}
 .pipeline .asm{left:44px;width:190px;min-width:190px;max-width:190px;overflow:hidden;text-overflow:ellipsis}
 .pipeline .why{left:234px;width:200px;min-width:200px;max-width:200px;overflow:hidden;text-overflow:ellipsis;color:var(--mut);font-size:10.5px;border-right:1px solid var(--line2)}
@@ -164,3 +176,7 @@
 #app.focus .pipeline table{font-size:13px}
 #app.focus .pipeline th,#app.focus .pipeline td{height:26px}
 #app.focus .pipeline td{min-width:44px}
+#app.focus .pipeline .buffer:nth-child(2)>*{top:26px!important}
+#app.focus .pipeline .buffer:nth-child(3)>*{top:52px!important}
+#app.focus .pipeline .buffer:nth-child(4)>*{top:78px!important}
+#app.focus .pipeline .buffer:nth-child(5)>*{top:104px!important}

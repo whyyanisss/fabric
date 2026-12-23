@@ -199,9 +199,10 @@ async function main(): Promise<void> {
   terminal.onAnswer = text => runner.answer(text);
   const inspector = new Inspector($(".inspector"), runner, store, kind => void exportHex(kind, runner, doc));
   new Reference($("#panel"), mnemonic => table.setMnemonic(mnemonic));
+  const branches = prefs.get("branches");
   const drawer = new Drawer($(".drawer"), store, runner, {
-    value: { depth: prefs.get("depth") === "7" ? 7 : 5, ways: prefs.get("ways") === "2" ? 2 : 1 },
-    changed: ({ depth, ways }) => { prefs.set("depth", String(depth)); prefs.set("ways", String(ways)); }
+    value: { depth: prefs.get("depth") === "7" ? 7 : 5, ways: prefs.get("ways") === "2" ? 2 : 1, branches: branches === "taken" || branches === "nottaken" ? branches : "run" },
+    changed: ({ depth, ways, branches }) => { prefs.set("depth", String(depth)); prefs.set("ways", String(ways)); prefs.set("branches", branches); }
   });
 
   function chrome(): void {
@@ -226,6 +227,7 @@ async function main(): Promise<void> {
       syncDocument();
       drawer.drawPreview();
       runner.sourceChanged();
+      if (drawer.branches !== "run") drawer.drawPipeline();
     }
     if (change === "marks" || change === "cursor") table.marks();
     if (change === "cursor") drawer.highlight();
@@ -244,7 +246,7 @@ async function main(): Promise<void> {
   delay.addEventListener("change", () => {
     runner.delaySlot = delay.checked;
     prefs.set("delay", delay.checked ? "oui" : "non");
-    if (runner.sim) runner.reset();
+    if (runner.sim) runner.reset(); else drawer.drawPipeline();
   });
   aligned.checked = store.aligned;
   aligned.addEventListener("change", () => {

@@ -18,7 +18,7 @@ const KEEP: Record<string, string[]> = {
   code: ["language", "lineNumbers", "size"],
   timing: ["cycleW", "grid", "numbers"],
   filetree: ["theme", "guides", "row"],
-  asmpipe: ["depth", "ways", "dependencies", "arrows", "stats", "cell"],
+  asmpipe: ["depth", "ways", "dependencies", "taken", "delaySlot", "arrows", "stats", "cell"],
   block: ["variant", "hidePortNames"],
   analog: [],
   state: [],
