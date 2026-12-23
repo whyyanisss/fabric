@@ -3,19 +3,13 @@
 import type { Forward, PipelineStats, Slot } from "./pipeline.ts";
 import type { Buffered } from "./ss2.ts";
 
-/** Colonne « dépendances » d'une ligne ; `title` : la version en toutes lettres. */
-export function note(s: Slot): { text: string; title: string } {
-  if (s.flushed) return { text: "annulée", title: "Chargée après un branchement pris, puis annulée" };
-  const parts: string[] = [], titles: string[] = [];
-  if (s.stalls && s.cause) {
-    parts.push(`attend r${s.cause.reg}`);
-    titles.push(`${s.stalls} cycle(s) de suspension : r${s.cause.reg} est produit par l'instruction ${s.cause.producer}`);
-  }
-  for (const f of s.forwards) {
-    parts.push(`r${f.reg} : ${f.from} → ${f.to}`);
-    titles.push(`r${f.reg} : bypass ${f.from} → ${f.to} (instruction ${f.producer})`);
-  }
-  return { text: parts.join(" · "), title: titles.join("\n") };
+/** Ce qui est arrivé à l'instruction, en toutes lettres (infobulle) : annulation, suspension, bypass reçus. */
+export function note(s: Slot): string {
+  if (s.flushed) return "Chargée après un branchement pris, puis annulée";
+  return [
+    ...(s.stalls && s.cause ? [`${s.stalls} cycle(s) de suspension : r${s.cause.reg} est produit par l'instruction ${s.cause.producer}`] : []),
+    ...s.forwards.map(f => `r${f.reg} : bypass ${f.from} → ${f.to} (instruction ${f.producer})`)
+  ].join("\n");
 }
 
 /** Cycle où un bypass est reçu : au début d'EXE, ou dans le dernier cycle de DEC. */

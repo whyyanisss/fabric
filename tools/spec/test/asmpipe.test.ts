@@ -201,7 +201,7 @@ test("buffer : jamais plus de quatre instructions, avec ou sans bypass ni delay 
 test("dessin : l'opcode seul, sans étiquette ni opérandes", () => {
   const o = createAsmPipe("p", 0, 0, FONTS), texts = asmPipeScene(o, FONTS).fragments.map(t => t.text);
   for (const op of ["lw", "addi", "sw", "addiu", "bne", "nop"]) assert.ok(texts.includes(op), op);
-  assert.ok(!texts.some(t => /loop|0\(r4\)/.test(t)));
+  assert.ok(!texts.some(t => /loop|0\(r4\)|dépendances|→|attend/.test(t)));
 });
 
 test("dessin : toutes les coordonnées sont valides et restent dans le bloc", () => {

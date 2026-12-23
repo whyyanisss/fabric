@@ -4,14 +4,14 @@ import { newId } from "../model/ids.ts";
 import type { FontKey, FontSet } from "../text/fonts.ts";
 import type { TextFragment } from "../text/layout.ts";
 import type { ScenePath } from "../shapes/shapes.ts";
-import { bufferAt, note, opcode, PLACES, receivedAt, totals } from "../../../../mips/src/core/chart.ts";
+import { bufferAt, opcode, PLACES, receivedAt, totals } from "../../../../mips/src/core/chart.ts";
 import { cellAt, stageNames, type Depth } from "../../../../mips/src/core/pipeline.ts";
 import { readAsm, schedule, type Schedule } from "../../../../mips/src/core/schedule.ts";
 
 /**
- * Schéma d'exécution d'un code MIPS32 : le chronogramme de l'Atelier MIPS32 (dépendances, une colonne par cycle),
- * dessiné sur la page avec l'opcode seul au lieu de l'instruction entière, pour gagner de la largeur. Le placement et les textes viennent de l'Atelier (schedule.ts, chart.ts) ; les
- * couleurs sont celles de son thème clair.
+ * Schéma d'exécution d'un code MIPS32 : le chronogramme de l'Atelier MIPS32 (une colonne par cycle), dessiné sur
+ * la page avec l'opcode seul au lieu de l'instruction entière, pour gagner de la largeur. Le placement et les textes
+ * viennent de l'Atelier (schedule.ts, chart.ts) ; les couleurs sont celles de son thème clair.
  */
 
 export interface AsmPipeProps {
@@ -53,7 +53,7 @@ export const summary = (p: AsmPipeProps, s: Schedule): string => totals(s, p.way
 const FONT: FontKey = "mono-regular", BOLD: FontKey = "mono-bold";
 /** Un pixel de l'Atelier (cases de 34 × 20) à la taille normale du schéma (cases de 8 mm). */
 const PX = 8 / 34;
-const CODE_SIZE = 11 * PX, WHY_SIZE = 10.5 * PX, HEAD_SIZE = 10 * PX, STATS_SIZE = 11 * PX, PAD = 4 * PX, LINE_W = 0.12, STATS_H = 6;
+const CODE_SIZE = 11 * PX, HEAD_SIZE = 10 * PX, STATS_SIZE = 11 * PX, PAD = 4 * PX, LINE_W = 0.12, STATS_H = 6;
 // Thème clair de l'Atelier (sdk/theme.css), mélanges de mips.css calculés sur fond blanc.
 const INK = "#17171A", MUTED = "#73737A", FAINT = "#B2B2B6", LINE = "#E7E7E4", LINE2 = "#D9D9D5", HEAD = "#FAFAF8", ACCENT = "#B4472F", DANGER = "#B4342A";
 const FILL: Record<string, string> = { IFC: "#CAD7EE", DEC: "#E5D7C2", EXE: "#C8DFD0", MEM: "#DCD5F4", WBK: "#F0F0EE", X: "#EAC6C3" };
@@ -64,16 +64,14 @@ function layout(p: AsmPipeProps, fonts: FontSet) {
   const run = scheduleOf(p), cell = p.cell ?? 8, rowH = Math.max(4.2, cell * 20 / 34);
   const column = (title: string, size: number, texts: string[]) =>
     Math.ceil(Math.max(width(fonts, FONT, HEAD_SIZE, title), ...texts.map(t => width(fonts, FONT, size, t))) + 2 * PAD);
-  const why = run.slots.map(s => note(s).text);
   const numW = column("#", CODE_SIZE, run.slots.map(s => String(s.n)));
-  const codeW = numW + column("opcode", CODE_SIZE, run.slots.map(s => opcode(s.text)));
-  const left = codeW + column("dépendances", WHY_SIZE, why);
+  const left = numW + column("opcode", CODE_SIZE, run.slots.map(s => opcode(s.text)));
   const stats = p.stats !== false && run.instructions ? totals(run, p.ways ?? 1) : [];
   if (run.note) stats.push({ text: `${stats.length ? " · " : ""}${run.note}`, strong: false });
   const top = stats.length ? STATS_H : 0;
   const statsW = stats.reduce((sum, t) => sum + width(fonts, t.strong ? BOLD : FONT, STATS_SIZE, t.text), 2 * PAD);
   const right = left + Math.max(5, run.span) * cell, places = p.ways === 2 && run.slots.length ? PLACES : 0;
-  return { run, why, stats, numW, codeW, left, right, cell, rowH, top, places, w: f(Math.max(right, statsW)), h: f(top + (1 + places + Math.max(1, run.slots.length)) * rowH) };
+  return { run, stats, numW, left, right, cell, rowH, top, places, w: f(Math.max(right, statsW)), h: f(top + (1 + places + Math.max(1, run.slots.length)) * rowH) };
 }
 
 export function fitAsmPipe(o: SpecObject, fonts: FontSet): void {
@@ -104,7 +102,7 @@ function hatch(x: number, y: number, w: number, h: number): string {
 }
 
 export function asmPipeScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; fragments: TextFragment[]; height: number } {
-  const p = asmPipeProps(o), { run, why, stats, numW, codeW, left, right, cell, rowH, top, places, h } = layout(p, fonts);
+  const p = asmPipeProps(o), { run, stats, numW, left, right, cell, rowH, top, places, h } = layout(p, fonts);
   const { slots, span } = run;
   const paths: ScenePath[] = [], fragments: TextFragment[] = [];
   const X = (cycle: number) => left + (cycle - 1) * cell;
@@ -130,7 +128,6 @@ export function asmPipeScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[
   paths.push(fill(rect(0, top, right, rowH), HEAD));
   write("#", FONT, HEAD_SIZE, numW - PAD - width(fonts, FONT, HEAD_SIZE, "#"), top + rowH / 2, MUTED);
   write("opcode", FONT, HEAD_SIZE, numW + PAD, top + rowH / 2, MUTED);
-  write("dépendances", FONT, HEAD_SIZE, codeW + PAD, top + rowH / 2, MUTED);
   for (let c = 1; c <= columns; c++) centered(String(c), FONT, Math.min(HEAD_SIZE, cell * 0.45), X(c) + cell / 2, top + rowH / 2, MUTED);
 
   // Superscalaire : le buffer d'instructions, une ligne par place, au-dessus du chronogramme comme dans le cours.
@@ -157,7 +154,6 @@ export function asmPipeScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[
     const op = opcode(slot.text);
     write(op, FONT, CODE_SIZE, numW + PAD, middle, ink);
     if (slot.flushed) strikes += `M${f(numW + PAD)} ${f(middle)}L${f(numW + PAD + width(fonts, FONT, CODE_SIZE, op))} ${f(middle)}`;
-    write(why[row]!, FONT, WHY_SIZE, codeW + PAD, middle, slot.flushed ? DANGER : MUTED);
     for (let c = slot.enter[0]!; c <= span; c++) {
       const cellNow = cellAt(slot, c, names);
       if (!cellNow) continue;
@@ -177,7 +173,7 @@ export function asmPipeScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[
   });
   if (hatches) paths.push(fill(hatches, LINE2));
 
-  // Filets : sous chaque ligne et à droite de chaque cycle ; un peu plus marqué après les dépendances.
+  // Filets : sous chaque ligne et à droite de chaque cycle ; un peu plus marqué avant le premier cycle.
   const bottom = Y(slots.length);
   let grid = "";
   for (let row = -places; row <= slots.length; row++) grid += `M0 ${f(Y(row))}L${f(right)} ${f(Y(row))}`;

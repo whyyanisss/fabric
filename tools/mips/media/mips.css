@@ -103,10 +103,8 @@
   .pipeline .buffer:nth-child(5)>*{top:80px!important}
 }
 .pipeline .n{left:0;width:44px;min-width:44px;max-width:44px;text-align:right;color:var(--mut)}
-.pipeline .asm{left:44px;width:190px;min-width:190px;max-width:190px;overflow:hidden;text-overflow:ellipsis}
-.pipeline .why{left:234px;width:200px;min-width:200px;max-width:200px;overflow:hidden;text-overflow:ellipsis;color:var(--mut);font-size:10.5px;border-right:1px solid var(--line2)}
+.pipeline .asm{left:44px;width:190px;min-width:190px;max-width:190px;overflow:hidden;text-overflow:ellipsis;border-right:1px solid var(--line2)}
 .pipeline tr.flushed th{color:var(--mut);text-decoration:line-through}
-.pipeline tr.flushed th.why{text-decoration:none;color:var(--danger)}
 .pipeline tr.bubble th.asm,.pipeline tr.bubble td{color:var(--mut);opacity:.55}
 .pipeline td.s-ifc{background:color-mix(in srgb,var(--c-blue) 24%,var(--surface))}
 .pipeline td.s-dec{background:color-mix(in srgb,var(--c-mem) 26%,var(--surface))}
@@ -153,7 +151,6 @@
 @media (max-width:1250px){
   :root{--lw:200px;--rw:368px}
   .regs .role,.regs thead td:last-child{display:none}
-  .pipeline .why{display:none}
   #top .doc{display:none}
 }
 @media (max-width:1100px){

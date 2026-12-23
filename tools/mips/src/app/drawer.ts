@@ -150,10 +150,9 @@ export class Drawer {
     const held = wide ? cycles.map(c => bufferAt(model.buffer!, c)) : [];
     const places = Array.from({ length: wide ? PLACES : 0 }, (_, k) => {
       const cells = held.map(at => (at[k] ? `<td class="${at[k].cancelled ? "cancelled" : ""}" title="${esc(at[k].text)}">${esc(at[k].op)}</td>` : "<td>-</td>"));
-      return `<tr class="buffer"><th class="n">${k}</th><th class="asm">${k ? "" : "buffer"}</th><th class="why"></th>${cells.join("")}</tr>`;
+      return `<tr class="buffer"><th class="n">${k}</th><th class="asm">${k ? "" : "buffer"}</th>${cells.join("")}</tr>`;
     });
     const body = slots.map(slot => {
-      const n = note(slot);
       const cells = cycles.map(c => {
         const cell = cellAt(slot, c, names);
         if (!cell) return "<td></td>";
@@ -163,9 +162,9 @@ export class Drawer {
         const tone = cell.stage.replace(/[0-9]/, "").toLowerCase();
         return `<td class="s-${tone}${cell.wait ? " wait" : ""}${forwards.length ? " fwd" : ""}"${title ? ` title="${title}"` : ""}>${cell.stage === "X" ? "✕" : cell.stage}</td>`;
       });
-      return `<tr class="${slot.flushed ? "flushed" : slot.bubble ? "bubble" : ""}"><th class="n">${slot.n || ""}</th><th class="asm">${esc(slot.text)}</th><th class="why" title="${esc(n.title)}">${esc(n.text)}</th>${cells.join("")}</tr>`;
+      return `<tr class="${slot.flushed ? "flushed" : slot.bubble ? "bubble" : ""}"><th class="n">${slot.n || ""}</th><th class="asm" title="${esc(note(slot))}">${esc(slot.text)}</th>${cells.join("")}</tr>`;
     });
-    this.grid.innerHTML = `<table><thead><tr><th class="n">#</th><th class="asm">instruction</th><th class="why">dépendances</th>${cycles.map(c => `<td>${c}</td>`).join("")}</tr>${places.join("")}</thead><tbody>${body.join("")}</tbody></table>`;
+    this.grid.innerHTML = `<table><thead><tr><th class="n">#</th><th class="asm">instruction</th>${cycles.map(c => `<td>${c}</td>`).join("")}</tr>${places.join("")}</thead><tbody>${body.join("")}</tbody></table>`;
     // L'exécution se suit par la fin ; un code dessiné se lit depuis le début, et garde sa place pendant la frappe.
     if (branches === "run") this.grid.scrollTo(this.grid.scrollWidth, this.grid.scrollHeight);
     else if (this.drawn !== branches) this.grid.scrollTo(0, 0);
