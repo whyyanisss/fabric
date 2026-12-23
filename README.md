@@ -139,7 +139,6 @@ construction de l'installeur NSIS (artefact `fabric-installeur-windows` de l'ex�
 
 ```
 npm run build          # construit dist/
-npm run icon           # redessine l'icône à toutes les tailles (scripts/icon.mjs)
 npm run watch          # reconstruction continue (F5 dans la fenêtre pour recharger)
 npm run dev:browser    # banc d'essai : http://localhost:5179 (dialogues remplacés par une saisie de chemin)
 npm test               # tests du SDK et de chaque outil
