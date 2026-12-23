@@ -236,9 +236,8 @@ addEventListener("keydown", e => {
   }
   if (e.ctrlKey) {
     if (scope || (el && isText(el) && !upright(dir) && !atEdge(el, dir))) return;
-    // Touche tenue : une seule zone à la fois.
-    if (e.repeat) { take(e); return; }
-    if (jump(dir)) take(e);
+    // Pas de zone de ce côté (la barre du haut va d'un bord à l'autre) : la commande voisine, comme sans Ctrl.
+    if (jump(dir) || (walking && step(dir, el!.getBoundingClientRect(), el, zoneOf(el!)))) take(e);
     return;
   }
   // La commande a disparu (panneau redessiné) : on repart de sa place, sans que l'outil prenne la flèche pour l'objet choisi.
