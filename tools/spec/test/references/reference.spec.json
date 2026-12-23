@@ -467,7 +467,7 @@
         "compact": true,
         "ports": [
           {
-            "id": "pt_6yijv12j2d",
+            "id": "pt_y1cp2lev45",
             "name": "y",
             "dir": "out",
             "width": 8,
@@ -498,14 +498,14 @@
         "compact": true,
         "ports": [
           {
-            "id": "pt_wag3ris78y",
+            "id": "pt_rx85cu1ge0",
             "name": "d",
             "dir": "in",
             "width": 8,
             "side": "left"
           },
           {
-            "id": "pt_frx8bpksep",
+            "id": "pt_46n1xeykku",
             "name": "q",
             "dir": "out",
             "width": 8,
@@ -537,21 +537,21 @@
         "glyph": "+",
         "ports": [
           {
-            "id": "pt_xoi5tlif4s",
+            "id": "pt_liuqb7fgvq",
             "name": "a",
             "dir": "in",
             "width": 8,
             "side": "left"
           },
           {
-            "id": "pt_j57xjoh3x5",
+            "id": "pt_y89e8so7tx",
             "name": "b",
             "dir": "in",
             "width": 8,
             "side": "left"
           },
           {
-            "id": "pt_6unxwjwkws",
+            "id": "pt_2r45v81fyi",
             "name": "y",
             "dir": "out",
             "width": 8,
@@ -580,11 +580,11 @@
       "props": {
         "from": {
           "obj": "o_ref004",
-          "port": "pt_6yijv12j2d"
+          "port": "pt_y1cp2lev45"
         },
         "to": {
           "obj": "o_ref005",
-          "port": "pt_wag3ris78y"
+          "port": "pt_rx85cu1ge0"
         },
         "route": "orthogonal",
         "heads": {
@@ -628,11 +628,11 @@
       "props": {
         "from": {
           "obj": "o_ref005",
-          "port": "pt_frx8bpksep"
+          "port": "pt_46n1xeykku"
         },
         "to": {
           "obj": "o_ref006",
-          "port": "pt_xoi5tlif4s"
+          "port": "pt_liuqb7fgvq"
         },
         "route": "orthogonal",
         "heads": {

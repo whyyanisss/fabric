@@ -8,7 +8,7 @@ import { CSS_FAMILY, FONT_FACES, FONT_FEATURES, FONT_KEYS, fontEpoch, fontkitMet
  * mesure (fontkit) — c'est ce qui garantit que l'écran et le moteur de mise en page voient les mêmes glyphes.
  *
  * Mémoire : chaque FICHIER est décodé et analysé une seule fois, quel que soit le nombre de styles qui l'utilisent.
- * Un emplacement de police supplémentaire (x1…x3) resté à IBM Plex ne charge rien : la pile CSS « SPEC X1, SPEC
+ * Un emplacement de police supplémentaire (x1…x3) resté à la police par défaut ne charge rien : la pile CSS « SPEC X1, SPEC
  * Sans » retombe sur la police du texte, et sa mesure est celle du texte.
  */
 const faces = new Map<FontKey, FontFace>();

@@ -84,7 +84,7 @@ test("texte d'essai à 120 mm : lignes de référence", () => {
   assert.equal(l.length, 27);
   assert.equal(l[1], "Le transmetteur reste dans l'état IDLE tant que valid && ready est");
   assert.equal(l[15], "  if (!rst_n) state <= IDLE;", "les espaces de tête du code sont conservés");
-  assert.equal(l[25], "tx_fifo_almost_full_threshold_register_shadow_copy_for_debug_interf", "mot trop long coupé entre caractères");
+  assert.equal(l[25], "tx_fifo_almost_full_threshold_register_shadow_copy_for_debug_interfa", "mot trop long coupé entre caractères");
 });
 
 test("aucune ligne ne déborde (hors mot plus long que la ligne)", () => {
@@ -199,4 +199,9 @@ test("le CSS de l'éditeur reprend les styles et désactive crénage et ligature
   assert.match(css, /font-variant-ligatures:none/);
   assert.match(css, new RegExp(`h1\\{[^}]*font-size:${BLOCK_STYLES.h1.size}pt`));
   assert.match(css, new RegExp(`line-height:${lineHeightMm(BLOCK_STYLES.paragraph)}mm`));
+});
+
+test("tabulation : le texte qui suit s'aligne sur un taquet de 10 mm", () => {
+  const xs = ["a", "abcd"].map(w => layoutRichText({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: `${w}\tb` }] }] }, 100, FONTS).fragments.find(f => f.text === "b")!.x);
+  assert.deepEqual(xs.map(x => +x.toFixed(6)), [10, 10]);
 });

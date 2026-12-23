@@ -3,7 +3,7 @@ import { fallbackFont, pickFont, type Family, type FontKey, type FontSet } from 
 import { INLINE_MATH_PT, type Align, type RtBlock, type RtDoc, type RtInline, type RtListItem, type RtMark, type RtMathRender } from "./richtext.ts";
 import { normalizePath } from "../geometry/paths.ts";
 import type { ScenePath } from "../shapes/shapes.ts";
-import { BLOCK_STYLES, CALLOUT_BOX, LINK_COLOR, RULE, TASK, CALLOUT_STYLE, CODE_BLOCK, DECO, HIGHLIGHT_COLOR, INLINE_CODE_COLOR, LIST, SCRIPT, PT_MM, TAB, baselineOffsetMm, lineHeightMm, snapMm, type BlockStyle } from "./styles.ts";
+import { BLOCK_STYLES, CALLOUT_BOX, LINK_COLOR, RULE, TASK, CALLOUT_STYLE, CODE_BLOCK, DECO, HIGHLIGHT_COLOR, INLINE_CODE_COLOR, LIST, SCRIPT, PT_MM, TAB, TAB_STOP, baselineOffsetMm, lineHeightMm, snapMm, type BlockStyle } from "./styles.ts";
 
 /**
  * Moteur de mise en page du texte riche. PUR et DÉTERMINISTE : mêmes polices + même document + même largeur
@@ -11,7 +11,7 @@ import { BLOCK_STYLES, CALLOUT_BOX, LINK_COLOR, RULE, TASK, CALLOUT_STYLE, CODE_
  *
  * Il reproduit le modèle CSS de l'éditeur (voir `editorCss`) :
  * - `white-space: pre-wrap` : les espaces sont conservés ; une coupure est possible APRÈS une suite d'espaces,
- *   qui reste en fin de ligne sans compter dans le débordement (espaces « suspendus ») ;
+ *   (ou une tabulation, qui avance au prochain taquet), qui reste en fin de ligne sans compter dans le débordement (espaces « suspendus ») ;
  * - autres occasions de coupure : `canBreak` (règles calibrées sur Chromium, voir breaks.ts) ;
  * - `overflow-wrap: break-word` : un mot plus long qu'une ligne entière est coupé entre deux caractères ;
  * - hauteur de ligne fixe par bloc, ligne de base au centre de l'interlignage (modèle CSS du « half-leading »).
@@ -99,11 +99,11 @@ interface Piece {
 
 type Token =
   | { kind: "word"; pieces: Piece[]; width: number }
-  | { kind: "space"; pieces: Piece[]; width: number }
+  | { kind: "space"; pieces: Piece[]; width: number; tab?: boolean }
   | { kind: "break" };
 
 interface Line {
-  items: { kind: "word" | "space"; pieces: Piece[]; width: number }[];
+  items: { kind: "word" | "space"; pieces: Piece[]; width: number; tab?: boolean }[];
   hard: boolean;
 }
 
@@ -181,11 +181,11 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
       if (n.type === "hard_break") { text += "\n"; styleAt.push(inlineStyle(base, [], inCode)); continue; }
       const style = inlineStyle(base, n.marks, inCode);
       // Le trait d'union conditionnel (U+00AD) est invisible avec `hyphens: none` : il n'occupe aucune place.
-      const t = n.text.replace(/\t/g, inCode ? TAB : " ").replace(/­/g, "");
+      const t = (inCode ? n.text.replace(/\t/g, TAB) : n.text).replace(/­/g, "");
       text += t;
       // Police de secours caractère par caractère (même règle que la pile CSS "SPEC Mono","SPEC Sans").
       for (const ch of t) {
-        const fb = fallbackFont(style.font, ch.codePointAt(0)!, fonts);
+        const fb = ch === "\t" ? style.font : fallbackFont(style.font, ch.codePointAt(0)!, fonts);
         const st = fb === style.font ? style : withFont(style, fb);
         for (let k = 0; k < ch.length; k++) styleAt.push(st);
       }
@@ -211,6 +211,7 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
     while (i < text.length) {
       const ch = text[i]!;
       if (ch === "\n") { tokens.push({ kind: "break" }); i++; continue; }
+      if (ch === "\t") { tokens.push({ ...token("space", i, i + 1), tab: true } as Token); i++; continue; } // largeur : au placement
       if (ch === " ") {
         let j = i;
         while (text[j] === " ") j++;
@@ -226,7 +227,7 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
         const next = j + a.length;
         if (next >= text.length) { j = next; break; }
         const b = String.fromCodePoint(text.codePointAt(next)!);
-        if (b === " " || b === "\n" || canBreak(before, a, b)) { j = next; break; }
+        if (b === " " || b === "\t" || b === "\n" || canBreak(before, a, b)) { j = next; break; }
         before = a;
         j = next;
       }
@@ -271,6 +272,15 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
     const hasWord = () => line.items.some(i => i.kind === "word");
     for (const t of tokens) {
       if (t.kind === "break") { newLine(true); continue; }
+      if (t.kind === "space" && t.tab) {
+        // Comme Chromium : un taquet à moins d'une demi-espace est sauté, la tabulation reste visible.
+        const st = t.pieces[0]!.style, half = measure(" ", { ...st, math: undefined }) / 2;
+        let w = TAB_STOP - (used % TAB_STOP);
+        if (w < half) w += TAB_STOP;
+        line.items.push({ ...t, pieces: [{ ...t.pieces[0]!, width: w }], width: w });
+        used += w;
+        continue;
+      }
       if (t.kind === "space") { line.items.push(t); used += t.width; continue; }
       if (used + t.width <= W + EPS) { line.items.push(t); used += t.width; continue; }
       if (hasWord()) newLine(false);
@@ -324,6 +334,12 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
         if (it.kind === "space" && seenWord && extraPerSpace > 0) {
           x += it.width + extraPerSpace * charCount(it.pieces);
           frag = null; // en justification, chaque mot est positionné individuellement
+          continue;
+        }
+        if (it.tab) { // rien à dessiner, sauf soulignement ou surlignage
+          decorate(it.pieces[0]!, x, y);
+          x += it.width;
+          frag = null;
           continue;
         }
         if (it.kind === "word") seenWord = true;

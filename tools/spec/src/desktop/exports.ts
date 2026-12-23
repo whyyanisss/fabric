@@ -43,7 +43,7 @@ async function layout(x: Engine, doc: SpecDocument, docDir: string) {
   return l;
 }
 
-/** Métriques d'IBM Plex (création d'un document depuis un modèle). */
+/** Métriques des polices embarquées (création d'un document depuis un modèle). */
 export async function plexMetrics(): Promise<FontSet> {
   const x = await loadEngine();
   const { plexBytes } = await import("./fonts.ts");

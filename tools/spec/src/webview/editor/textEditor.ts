@@ -2,7 +2,7 @@ import { EditorState, TextSelection, type Command, type Transaction } from "pros
 import { EditorView } from "prosemirror-view";
 import { DOMSerializer, Node as PMNode, type MarkType, type NodeType } from "prosemirror-model";
 import { keymap } from "prosemirror-keymap";
-import { Plugin } from "prosemirror-state";
+import { Plugin, PluginKey } from "prosemirror-state";
 import { history, undo, redo } from "prosemirror-history";
 import { baseKeymap, chainCommands, exitCode, lift, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
 import { slashMenu, type SlashItem } from "./slash.ts";
@@ -97,8 +97,8 @@ export class TextEditor {
     const doc = docFromJSON(o.content);
     this.written = JSON.stringify(doc.toJSON());
     this.view = new EditorView(this.root, {
-      state: EditorState.create({ doc, plugins: [history(), markdownRules(o.math), pasteImages(o.onImage), slashMenu(slashItems(o)), keymap(editorKeys(() => this.close(true), o.onTab ? back => { this.close(true); o.onTab!(back); } : undefined)), keymap(baseKeymap)] }),
-      attributes: { class: "spec-rt", spellcheck: "false" },
+      state: EditorState.create({ doc, plugins: [history(), mathPair(o.math), markdownRules(o.math), pasteImages(o.onImage), slashMenu(slashItems(o)), keymap(editorKeys(() => this.close(true), o.onTab ? back => { this.close(true); o.onTab!(back); } : undefined)), keymap(baseKeymap)] }),
+      attributes: { class: "spec-rt", spellcheck: "true" }, // correcteur du navigateur : langues de son profil
       dispatchTransaction: (tr: Transaction) => {
         this.view.updateState(this.view.state.apply(tr));
         this.refreshBar();
@@ -166,6 +166,7 @@ export class TextEditor {
   close(commit = true): boolean {
     if (this.closed) return true;
     this.closed = true;
+    finishMathPair(this.view, this.opts.math);
     const json = this.view.state.doc.toJSON() as RtDoc;
     const changed = JSON.stringify(json) !== this.written;
     this.view.destroy();
@@ -239,6 +240,36 @@ const setAlign = (align: Align): Command => (state, dispatch) => {
 
 const toggleBlock = (type: NodeType, attrs: Record<string, unknown> = {}): Command => (state, dispatch) =>
   blockActive(type, attrs)(state) ? setBlockType(N.paragraph!)(state, dispatch) : setBlockType(type, attrs)(state, dispatch);
+
+/** Blocs de texte touchés par la sélection (hors code) : position de leur premier caractère, du dernier au premier. */
+function textStarts(state: EditorState): number[] {
+  const at: number[] = [];
+  state.doc.nodesBetween(state.selection.from, state.selection.to, (n, pos) => { if (n.isTextblock && n.type !== N.code_block) at.unshift(pos + 1); });
+  return at;
+}
+
+/** Tab dans un texte : une tabulation au curseur ; avec une sélection, en tête de chaque paragraphe (rien n'est effacé). */
+const tabText: Command = (state, dispatch) => {
+  const { empty, $from } = state.selection;
+  if ($from.parent.type === N.code_block) return false;
+  const at = empty ? [state.selection.from] : textStarts(state);
+  if (!at.length) return false;
+  const tr = state.tr;
+  for (const p of at) tr.insertText("\t", p);
+  if (dispatch) dispatch(tr.scrollIntoView());
+  return true;
+};
+
+/** Maj+Tab : ôte la tabulation avant le curseur, sinon celle en tête de chaque paragraphe touché. */
+const untabText: Command = (state, dispatch) => {
+  const { empty, from } = state.selection, isTab = (p: number) => state.doc.textBetween(p, Math.min(p + 1, state.doc.content.size)) === "\t";
+  const at = empty && state.selection.$from.parentOffset > 0 && isTab(from - 1) ? [from - 1] : textStarts(state).filter(isTab);
+  if (!at.length) return false;
+  const tr = state.tr;
+  for (const p of at) tr.delete(p, p + 1);
+  if (dispatch) dispatch(tr);
+  return true;
+};
 
 const insertTab: Command = (state, dispatch) => {
   if (state.selection.$from.parent.type !== N.code_block) return false;
@@ -315,13 +346,83 @@ function typesetInline(view: EditorView, start: number, end: number, tex: string
   return true;
 }
 
-/** Retour arrière juste après une formule : elle redevient son code `$x^2` (sans `$` fermant), à retaper pour la recomposer. */
-const mathToText: Command = (state, dispatch) => {
-  const { $from, empty } = state.selection, before = $from.nodeBefore;
-  if (!empty || before?.type !== N.math) return false;
-  if (dispatch) dispatch(state.tr.replaceWith($from.pos - 1, $from.pos, schema.text(`$${before.attrs.tex as string}`)));
+/**
+ * « / » ▸ Formule : la paire `$…$` est ouverte ET fermée, le curseur au milieu. En sortir (Entrée, Tab, →, `$`, un clic
+ * ailleurs, la fin de l'édition) compose la formule ; une paire restée vide disparaît. Une formule composée se rouvre
+ * de la même façon : ← juste après elle, → juste avant, Retour arrière, ou un clic dessus.
+ */
+interface Pair { open: number; close: number }
+const pairKey = new PluginKey<Pair | null>("math-pair");
+
+export function openMathPair(view: EditorView, math?: MathHooks): void {
+  void math?.load().catch(() => { /* chargement impossible : le code reste du texte */ });
+  const at = view.state.selection.from, tr = view.state.tr.insertText("$$", at);
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 1)).setMeta(pairKey, { open: at, close: at + 1 }));
+}
+
+/** Rouvre la formule qui commence en `pos` : son code entre deux `$`, le curseur à la fin (ou au début). */
+function reopenMath(view: EditorView, pos: number, atEnd: boolean, math?: MathHooks): boolean {
+  const node = view.state.doc.nodeAt(pos);
+  if (node?.type !== N.math) return false;
+  void math?.load().catch(() => { /* le code reste du texte */ });
+  const tex = node.attrs.tex as string, tr = view.state.tr.replaceWith(pos, pos + 1, schema.text(`$${tex}$`, node.marks));
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, pos + 1 + (atEnd ? tex.length : 0))).setMeta(pairKey, { open: pos, close: pos + 1 + tex.length }).scrollIntoView());
   return true;
-};
+}
+
+/** Compose la formule de la paire en cours (ou l'ôte, vide). */
+export function finishMathPair(view: EditorView, math?: MathHooks): void {
+  const p = pairKey.getState(view.state);
+  if (!p) return;
+  const raw = view.state.doc.textBetween(p.open + 1, p.close), tex = raw.trim(), tr = view.state.tr.setMeta(pairKey, false);
+  if (!tex) tr.delete(p.open, p.close + 1);
+  else if (raw !== tex) tr.insertText(tex, p.open + 1, p.close);
+  view.dispatch(tr);
+  if (tex && math) typesetInline(view, p.open, p.open + tex.length + 2, tex, math);
+}
+
+export function mathPair(math?: MathHooks): Plugin<Pair | null> {
+  const leave = (view: EditorView, p: Pair) => { view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, p.close + 1))); return true; };
+  return new Plugin<Pair | null>({
+    key: pairKey,
+    state: {
+      init: () => null,
+      apply(tr, v) {
+        const meta = tr.getMeta(pairKey) as Pair | false | undefined;
+        if (meta !== undefined) return meta || null;
+        if (!v || !tr.docChanged) return v;
+        const open = tr.mapping.map(v.open, 1), close = tr.mapping.map(v.close, 1), at = (p: number) => tr.doc.textBetween(p, Math.min(p + 1, tr.doc.content.size));
+        return open < close && at(open) === "$" && at(close) === "$" && tr.doc.resolve(open).sameParent(tr.doc.resolve(close)) ? { open, close } : null;
+      }
+    },
+    view: () => ({
+      update(view) {
+        const p = pairKey.getState(view.state), { from, to } = view.state.selection;
+        if (p && (from <= p.open || to > p.close)) finishMathPair(view, math);
+      }
+    }),
+    props: {
+      handleTextInput(view, _from, _to, text) {
+        const p = pairKey.getState(view.state);
+        return !!p && text === "$" && leave(view, p);
+      },
+      handleClickOn(view, _pos, node, nodePos) {
+        return node.type === N.math && !pairKey.getState(view.state) && reopenMath(view, nodePos, true, math);
+      },
+      handleKeyDown(view, e) {
+        const p = pairKey.getState(view.state), { empty, $from } = view.state.selection;
+        if (!p && empty && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+          if ((e.key === "ArrowLeft" || e.key === "Backspace") && $from.nodeBefore?.type === N.math) return reopenMath(view, $from.pos - 1, true, math);
+          if (e.key === "ArrowRight" && $from.nodeAfter?.type === N.math) return reopenMath(view, $from.pos, false, math);
+        }
+        if (!p || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
+        if (e.key === "Enter" || e.key === "Tab" || (e.key === "ArrowRight" && view.state.selection.empty && view.state.selection.from === p.close)) return leave(view, p);
+        return false;
+      }
+    }
+  });
+}
+
 
 export function markdownRules(math?: MathHooks): Plugin {
   return new Plugin({
@@ -416,7 +517,7 @@ function slashItems(o: TextEditorOptions): SlashItem[] {
     { label: "Bloc de code", hint: "```", words: "code pre", run: cmd(COMMANDS.pre!) },
     ...Object.entries(CALLOUT_STYLE).map(([k, s]): SlashItem => ({ label: s.label, hint: `:::${k}`, words: "bloc cours encadre", run: cmd(callout(k)) })),
     ...(o.onTable ? [{ label: "Tableau", hint: "ancré", words: "table grille", run: () => o.onTable!() }] : []),
-    { label: "Formule", hint: "$x$", words: "math tex equation", run: v => v.dispatch(v.state.tr.insertText("$")) }
+    { label: "Formule", hint: "$x$", words: "math tex equation", inline: true, run: v => openMathPair(v, o.math) }
   ];
 }
 
@@ -513,7 +614,6 @@ function editorKeys(close: () => void, tab?: (back: boolean) => void): Record<st
     "Mod-z": undo,
     "Mod-y": redo,
     "Shift-Mod-z": redo,
-    Backspace: mathToText,
     "Mod-b": COMMANDS.strong!,
     "Mod-i": COMMANDS.em!,
     "Mod-`": COMMANDS.code!,
@@ -532,8 +632,8 @@ function editorKeys(close: () => void, tab?: (back: boolean) => void): Record<st
     "Shift-Enter": hardBreak,
     Enter: splitItem,
     // Dans une liste, Tab indente ; dans une cellule de tableau (hors liste), il passe à la cellule suivante.
-    Tab: chainCommands(arrowTab, sinkListItem(N.list_item!), tab ? () => { tab(false); return true; } : insertTab, () => true),
-    "Shift-Tab": chainCommands(liftListItem(N.list_item!), tab ? () => { tab(true); return true; } : () => true),
+    Tab: chainCommands(arrowTab, sinkListItem(N.list_item!), tab ? () => { tab(false); return true; } : chainCommands(insertTab, tabText), () => true),
+    "Shift-Tab": chainCommands(liftListItem(N.list_item!), tab ? () => { tab(true); return true; } : untabText, () => true),
     Escape: () => { close(); return true; }
   };
 }

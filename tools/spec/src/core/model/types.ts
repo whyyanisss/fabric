@@ -50,8 +50,8 @@ export interface Meta {
   title: string;
   author: string;
   /**
-   * Polices du document (J12) : famille du texte (`sans`) et du code (`mono`). Absentes : IBM Plex (embarquée).
-   * Une famille introuvable sur la machine est remplacée par IBM Plex, sans modifier le document.
+   * Polices du document (J12) : famille du texte (`sans`) et du code (`mono`). Absentes : Google Sans et IBM Plex Mono (embarquées).
+   * Une famille introuvable sur la machine est remplacée par la police embarquée, sans modifier le document.
    */
   fonts?: { sans?: string; mono?: string; extra?: string[] };
   /** Champs personnalisés du document (`{{projet}}`, `{{version}}`…) : nom → valeur. */

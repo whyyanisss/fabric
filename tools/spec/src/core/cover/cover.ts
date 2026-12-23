@@ -176,7 +176,7 @@ export function coverPreview(id: string, info: CoverInfo): string {
     const anchor = l.align === "center" ? "middle" : l.align === "right" ? "end" : "start";
     return `<text font-size="${mm.toFixed(2)}" fill="${l.color ?? INK}" text-anchor="${anchor}"${l.bold ? ' font-weight="700"' : ""} transform="translate(${l.x} ${y})${l.up ? " rotate(-90)" : ""}">${rows.map((r, i) => `<tspan x="0" y="${(i * mm * 1.45).toFixed(2)}">${esc(r)}</tspan>`).join("")}</text>`;
   }).join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" font-family="IBM Plex Sans, sans-serif">${d.art}${texts}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" font-family="Google Sans, sans-serif">${d.art}${texts}</svg>`;
 }
 
 /** Zone de texte dont la première ligne de base tombe au point demandé. */

@@ -138,7 +138,7 @@ export const schema = new Schema({
   marks: {
     strong: { parseDOM: [{ tag: "strong" }, { tag: "b" }], toDOM: () => ["strong", 0] as DOMOutputSpec },
     em: { parseDOM: [{ tag: "em" }, { tag: "i" }], toDOM: () => ["em", 0] as DOMOutputSpec },
-    code: { parseDOM: [{ tag: "code" }], toDOM: () => ["code", 0] as DOMOutputSpec },
+    code: { parseDOM: [{ tag: "code" }], toDOM: () => ["code", { spellcheck: "false" }, 0] as DOMOutputSpec },
     underline: { parseDOM: [{ tag: "u" }, { style: "text-decoration=underline" }], toDOM: () => ["u", 0] as DOMOutputSpec },
     strike: { parseDOM: [{ tag: "s" }, { tag: "del" }, { style: "text-decoration=line-through" }], toDOM: () => ["s", 0] as DOMOutputSpec },
     highlight: { parseDOM: [{ tag: "mark" }], toDOM: () => ["mark", 0] as DOMOutputSpec },

@@ -90,7 +90,7 @@ export function documentMenuItems(c: DocumentMenuContext): (MenuItem | "-")[] {
   const broken = brokenRefItems();
   const f = c.doc?.meta.fonts;
   return [
-    { label: "Polices du document…", hint: `${f?.sans ?? "IBM Plex Sans"} · ${f?.mono ?? "IBM Plex Mono"}`, disabled: !c.editable, run: () => c.fonts() },
+    { label: "Polices du document…", hint: `${f?.sans ?? "Google Sans"} · ${f?.mono ?? "IBM Plex Mono"}`, disabled: !c.editable, run: () => c.fonts() },
     { label: "Mise en page de la page…", disabled: !c.editable, run: () => c.pageSetup() },
     { label: "Grille et magnétisme…", run: () => c.grid() },
     { label: "Page de garde…", disabled: !c.editable, run: () => c.cover() },

@@ -56,7 +56,7 @@ test("PDF : pages aux dimensions exactes, polices en sous-ensemble, métadonnée
   assert.ok(fonts.length >= 4, `polices utilisées : ${fonts.length}`);
   for (const f of fonts) {
     // pdf-lib nomme ses sous-ensembles « IBMPlexSans-SmBld-2804 » (pas de préfixe « ABCDEF+ ») : sans effet sur les lecteurs.
-    assert.match(f.get(PDFName.of("BaseFont"))!.toString(), /^\/IBMPlex(Sans|Mono)/);
+    assert.match(f.get(PDFName.of("BaseFont"))!.toString(), /^\/(GoogleSans|IBMPlexMono)/);
     assert.ok(f.get(PDFName.of("ToUnicode")), "ToUnicode présent");
   }
   assert.ok(bytes.length < 120_000, `taille ${bytes.length} octets`);

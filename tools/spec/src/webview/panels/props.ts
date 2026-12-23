@@ -190,7 +190,7 @@ function lettering(doc: SpecDocument | null, objs: SpecObject[], dis: string): s
       + `</select></label>`;
   }
   if (single && DOC_FONT.has(single.type)) {
-    const f = doc?.meta.fonts, name = single.type === "code" ? f?.mono ?? "IBM Plex Mono" : f?.sans ?? "IBM Plex Sans";
+    const f = doc?.meta.fonts, name = single.type === "code" ? f?.mono ?? "IBM Plex Mono" : f?.sans ?? "Google Sans";
     font = `<div class="pp-font"><span>Police</span><button data-a="fonts" title="Changer les polices du document"${dis}>${esc(name)}…</button></div>`;
   }
   return size || font ? `<section><h5>${size && font ? "Taille et police" : size ? "Taille du texte" : "Police"}</h5>${size}${font}</section>` : "";
@@ -364,7 +364,7 @@ export class PropsPanel {
           <p class="pp-desc">Pour en poser un sur la page : Insérer ▸ Champ.</p>
         </section>
         <section><h5>Polices</h5>
-          <div class="pp-font"><span>Texte</span><b style="font-family:'${esc(f?.sans ?? "SPEC Sans")}','SPEC Sans'">${esc(f?.sans ?? "IBM Plex Sans")}</b></div>
+          <div class="pp-font"><span>Texte</span><b style="font-family:'${esc(f?.sans ?? "SPEC Sans")}','SPEC Sans'">${esc(f?.sans ?? "Google Sans")}</b></div>
           <div class="pp-font"><span>Code</span><b style="font-family:'${esc(f?.mono ?? "SPEC Mono")}','SPEC Mono'">${esc(f?.mono ?? "IBM Plex Mono")}</b></div>
           <button data-a="fonts" class="pp-add"${dd}>Changer les polices…</button>
         </section>` : ""}`;
@@ -474,11 +474,11 @@ export class PropsPanel {
   private textSection(o: SpecObject, dis: string): string {
     const d = this.ctx.doc(), st = o.style as { font?: string; textSize?: number; textColor?: string | null };
     const fam = d ? docFamilies(d) : null;
-    const name = st.font && fam ? fam[st.font as "x1"] : fam?.sans ?? "IBM Plex Sans";
+    const name = st.font && fam ? fam[st.font as "x1"] : fam?.sans ?? "Google Sans";
     const names = this.ctx.fontNames();
     return `<section><h5>Texte</h5>
       <label class="pp-text"><span>Police</span><input data-tf list="tf-list" value="${esc(name)}" spellcheck="false"${dis}>
-        <datalist id="tf-list">${[fam?.sans ?? "IBM Plex Sans", ...names].map(n => `<option value="${esc(n)}">`).join("")}</datalist></label>
+        <datalist id="tf-list">${[fam?.sans ?? "Google Sans", ...names].map(n => `<option value="${esc(n)}">`).join("")}</datalist></label>
       <label class="pp-chk2" title="Le texte qui dépasse la marge du bas continue en haut des pages suivantes (pages ajoutées si besoin)"><input type="checkbox" data-tfl${o.props.flow ? " checked" : ""}${dis}> Suite sur les pages suivantes${Array.isArray(o.props.breaks) && o.props.breaks.length ? ` <i>(${o.props.breaks.length + 1} pages)</i>` : ""}</label>
       <label class="pp-line"><span>Taille</span><input data-ts type="number" min="4" max="96" step="0.5" value="${st.textSize ?? 10.5}"${dis}><i>pt</i></label>
       <div class="pp-field"><span>Couleur <button class="pp-auto${st.textColor ? "" : " on"}" data-s="textColor" data-v=""${dis}>Auto</button></span>${swatches("textColor", STROKES, st.textColor ?? null, false, dis)}</div>

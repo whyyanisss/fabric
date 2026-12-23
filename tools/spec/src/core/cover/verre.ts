@@ -111,7 +111,7 @@ export function verreArt(title: string, seed: number, p: Palette, outline?: (tex
     : "";
   const plain = outline
     ? `<path fill="${INK}" d="${flat}"/>`
-    : `<text x="${W / 2}" y="${MIDDLE}" font-size="22" text-anchor="middle" fill="${INK}" font-family="IBM Plex Sans, sans-serif">${title.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!)}</text>`;
+    : `<text x="${W / 2}" y="${MIDDLE}" font-size="22" text-anchor="middle" fill="${INK}" font-family="Google Sans, sans-serif">${title.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!)}</text>`;
   const shape = `${outlinePoints(drop)}Z`;
   const glow = (color: string, from: number, to: number, scale: number, width: number, opacity: number) =>
     `<path fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" opacity="${opacity}" filter="url(#flou)" d="${outlinePoints(drop, from, to, scale, 60)}"/>`;

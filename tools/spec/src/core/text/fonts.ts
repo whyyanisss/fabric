@@ -1,5 +1,5 @@
 /**
- * Polices embarquées (IBM Plex, licence OFL) et mesure du texte.
+ * Polices embarquées (Google Sans pour le texte, IBM Plex Mono pour le code ; licence OFL) et mesure du texte.
  *
  * RÈGLE DE FIDÉLITÉ : le crénage, les ligatures et les alternatives contextuelles sont DÉSACTIVÉS partout
  * (mesure, écran, édition, PDF). pdf-lib n'applique que les avances nominales des glyphes ; avec ces réglages,
@@ -28,28 +28,28 @@ export interface FontFaceInfo {
 }
 
 export const FONT_FACES: Record<FontKey, FontFaceInfo> = {
-  "sans-regular": { file: "IBMPlexSans-Regular.woff", family: "sans", weight: 400, italic: false },
-  "sans-italic": { file: "IBMPlexSans-Italic.woff", family: "sans", weight: 400, italic: true },
-  "sans-semibold": { file: "IBMPlexSans-SemiBold.woff", family: "sans", weight: 600, italic: false },
-  "sans-semibolditalic": { file: "IBMPlexSans-SemiBoldItalic.woff", family: "sans", weight: 600, italic: true },
-  "sans-bold": { file: "IBMPlexSans-Bold.woff", family: "sans", weight: 700, italic: false },
-  "sans-bolditalic": { file: "IBMPlexSans-BoldItalic.woff", family: "sans", weight: 700, italic: true },
+  "sans-regular": { file: "GoogleSans-Regular.woff", family: "sans", weight: 400, italic: false },
+  "sans-italic": { file: "GoogleSans-Italic.woff", family: "sans", weight: 400, italic: true },
+  "sans-semibold": { file: "GoogleSans-SemiBold.woff", family: "sans", weight: 600, italic: false },
+  "sans-semibolditalic": { file: "GoogleSans-SemiBoldItalic.woff", family: "sans", weight: 600, italic: true },
+  "sans-bold": { file: "GoogleSans-Bold.woff", family: "sans", weight: 700, italic: false },
+  "sans-bolditalic": { file: "GoogleSans-BoldItalic.woff", family: "sans", weight: 700, italic: true },
   "mono-regular": { file: "IBMPlexMono-Regular.woff", family: "mono", weight: 400, italic: false },
   "mono-italic": { file: "IBMPlexMono-Italic.woff", family: "mono", weight: 400, italic: true },
   "mono-bold": { file: "IBMPlexMono-Bold.woff", family: "mono", weight: 700, italic: false },
   "mono-bolditalic": { file: "IBMPlexMono-BoldItalic.woff", family: "mono", weight: 700, italic: true },
-  // Polices supplémentaires : IBM Plex Sans tant qu'aucune police n'est choisie pour l'emplacement.
+  // Polices supplémentaires : Google Sans tant qu'aucune police n'est choisie pour l'emplacement.
   ...Object.fromEntries(EXTRA_FAMILIES.flatMap(x => [
-    [`${x}-regular`, { file: "IBMPlexSans-Regular.woff", family: x, weight: 400, italic: false }],
-    [`${x}-italic`, { file: "IBMPlexSans-Italic.woff", family: x, weight: 400, italic: true }],
-    [`${x}-bold`, { file: "IBMPlexSans-Bold.woff", family: x, weight: 700, italic: false }],
-    [`${x}-bolditalic`, { file: "IBMPlexSans-BoldItalic.woff", family: x, weight: 700, italic: true }]
+    [`${x}-regular`, { file: "GoogleSans-Regular.woff", family: x, weight: 400, italic: false }],
+    [`${x}-italic`, { file: "GoogleSans-Italic.woff", family: x, weight: 400, italic: true }],
+    [`${x}-bold`, { file: "GoogleSans-Bold.woff", family: x, weight: 700, italic: false }],
+    [`${x}-bolditalic`, { file: "GoogleSans-BoldItalic.woff", family: x, weight: 700, italic: true }]
   ])) as Record<`${ExtraFamily}-${Four}`, FontFaceInfo>
 };
 
 export const FONT_KEYS = Object.keys(FONT_FACES) as FontKey[];
 
-/** Noms CSS propres à SPEC : jamais confondus avec une installation locale d'IBM Plex. */
+/** Noms CSS propres à SPEC : jamais confondus avec une installation locale de ces polices. */
 export const CSS_FAMILY: Record<Family, string> = { sans: "SPEC Sans", mono: "SPEC Mono", x1: "SPEC X1", x2: "SPEC X2", x3: "SPEC X3" };
 
 /** Pile CSS d'une famille : l'autre famille SPEC sert de secours, comme `fallbackFont` dans le moteur. */
@@ -142,7 +142,7 @@ export function fontkitMetrics(font: FontkitLike): FontMetrics {
 export interface FontPayload { files: Record<string, string>; keys: Record<FontKey, string> }
 
 /** Familles par défaut (embarquées) : utilisées quand le document n'en choisit pas, ou si la sienne est introuvable. */
-export const DEFAULT_FAMILIES: Record<Family, string> = { sans: "IBM Plex Sans", mono: "IBM Plex Mono", x1: "IBM Plex Sans", x2: "IBM Plex Sans", x3: "IBM Plex Sans" };
+export const DEFAULT_FAMILIES: Record<Family, string> = { sans: "Google Sans", mono: "IBM Plex Mono", x1: "Google Sans", x2: "Google Sans", x3: "Google Sans" };
 
 /** Familles demandées par un document (`meta.fonts` ; `extra` : polices des zones de texte), défauts compris. */
 export function docFamilies(doc: { meta: { fonts?: { sans?: string; mono?: string; extra?: string[] } } }): Record<Family, string> {

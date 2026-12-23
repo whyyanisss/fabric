@@ -21,20 +21,20 @@ test("choix des fichiers : même style, graisse la plus proche ; famille sans it
 });
 
 test("lecture de l'en-tête : famille, style, graisse, italique, chasse fixe (WOFF)", () => {
-  const f = readFaceInfo("media/fonts/IBMPlexSans-SemiBoldItalic.woff")!;
-  assert.equal(f.family, "IBM Plex Sans");
+  const f = readFaceInfo("media/fonts/GoogleSans-SemiBoldItalic.woff")!;
+  assert.equal(f.family, "Google Sans");
   assert.equal(f.weight, 600);
   assert.equal(f.italic, true);
   assert.equal(f.mono, false);
   assert.equal(readFaceInfo("media/fonts/IBMPlexMono-Regular.woff")!.mono, true);
   assert.equal(readFaceInfo("media/fonts/OFL.txt"), null);
   const fams = scanFonts(["media/fonts"]);
-  assert.equal(fams.get("ibm plex sans")!.faces.length, 6);
+  assert.equal(fams.get("google sans")!.faces.length, 6);
   assert.equal(fams.get("ibm plex mono")!.mono, true);
 });
 
 test("WOFF → TrueType : relu par fontkit avec les mêmes avances", () => {
-  const woff = new Uint8Array(readFileSync("media/fonts/IBMPlexSans-Regular.woff"));
+  const woff = new Uint8Array(readFileSync("media/fonts/GoogleSans-Regular.woff"));
   const ttf = sfntFromWoff(woff);
   assert.notEqual(ttf[0], 0x77);
   const a = fontkit.create(woff) as never as { layout(t: string): { advanceWidth: number } };
@@ -44,7 +44,7 @@ test("WOFF → TrueType : relu par fontkit avec les mêmes avances", () => {
 
 test("document : polices choisies validées et conservées ; PDF avec une famille remplacée", async () => {
   const doc = createDocument("Polices");
-  assert.deepEqual(docFamilies(doc), { sans: "IBM Plex Sans", mono: "IBM Plex Mono", x1: "IBM Plex Sans", x2: "IBM Plex Sans", x3: "IBM Plex Sans" });
+  assert.deepEqual(docFamilies(doc), { sans: "Google Sans", mono: "IBM Plex Mono", x1: "Google Sans", x2: "Google Sans", x3: "Google Sans" });
   doc.meta.fonts = { sans: "Arial" };
   assert.deepEqual(validateDocument(doc), []);
   const back = parseDocument(serializeDocument(doc));
@@ -60,14 +60,14 @@ test("document : polices choisies validées et conservées ; PDF avec une famill
   assert.equal(new TextDecoder().decode(pdf.slice(0, 5)), "%PDF-");
   assert.ok(metricsFromBytes(bytes)["sans-regular"].advance("iiii") > metricsFromBytes(readFontBytes("media/fonts"))["sans-regular"].advance("iiii"), "chasse fixe : « iiii » plus large");
   // Une police à chasse variable est refusée pour le code : les colonnes ne s'aligneraient plus.
-  assert.equal(familyBytes(index.get("ibm plex sans"), "mono"), null);
+  assert.equal(familyBytes(index.get("google sans"), "mono"), null);
 });
 
 test("polices envoyées à la webview : chaque fichier une seule fois", async () => {
   const { packFonts } = await import("../src/export/fontsNode.ts");
   const { FONT_KEYS } = await import("../src/core/text/fonts.ts");
   const p = packFonts(readFontBytes("media/fonts"));
-  assert.equal(Object.keys(p.files).length, 10, "10 fichiers IBM Plex, pas 22");
+  assert.equal(Object.keys(p.files).length, 10, "10 fichiers, pas 22");
   assert.equal(Object.keys(p.keys).length, FONT_KEYS.length);
   assert.equal(p.keys["x1-bold"], p.keys["sans-bold"], "emplacement libre = police du texte");
 });
