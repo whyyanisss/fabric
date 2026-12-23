@@ -19,6 +19,7 @@ fabric/
     cmos-cells/     générateur de cellules CMOS + éditeur de layout (cahier des charges dans docs/)
     mips/           atelier MIPS32 : assembleur, simulateur, pipeline (réécriture d'un outil Python)
     elastic-search/  recherche de stages et CDI junior (profil SESI) : plein texte, filtres, suivi
+    tracfin/         comptes bancaires, salaire estimé depuis Kelio, objectif financier
   scripts/
     build.mjs       construit le hub et chaque outil dans dist/
     atomic.ts       écriture sûre des fichiers côté Node (temporaire, puis renommage)
@@ -36,6 +37,22 @@ remplit avec le modèle, « copier sur la suivante » la reporte, « vider » ô
 
 Une tâche se glisse sur la grille ; une fois posée, elle passe dans « déjà placées » avec son horaire. Au clavier : ↑↓ choisit
 un bloc, Maj + flèches le déplace, Alt + ↑↓ change sa fin, F2 le renomme, Suppr l'ôte.
+
+## Tracfin
+
+Avec `npm start` seulement (la banque passe par le serveur local).
+
+- **Banque** : crée une application sur [enablebanking.com](https://enablebanking.com), relie-y tes comptes (mode
+  « restricted production »), puis choisis dans l'outil le fichier `.pem` téléchargé. Lecture seule. La clé reste où
+  elle est ; les réglages sont dans `%APPDATA%\com.fabric.launcher\tracfin-bank.json`.
+- **Salaire** : importe une fiche de paie (taux, majorations, retenues) puis les « Bilans » PDF de Kelio. Les heures d'un mois
+  civil sont payées avec la fiche du mois suivant. Le montant reste une estimation.
+- **Vue d'ensemble** : les prélèvements, les virements vers un livret et la paie encore attendus ce mois-ci, et ce qu'il
+  resterait. Une paie aux heures incomplètes est affichée mais pas comptée. Un clic sur une
+  catégorie montre ses opérations.
+- **Opérations** : changer la catégorie d'une ligne vaut pour toutes celles du même commerçant, passées et à venir. Les
+  règles automatiques sont dans `src/core/budget.ts`.
+- Les données sont dans `data/tracfin/`, hors du dépôt.
 
 ## Ajouter un outil
 

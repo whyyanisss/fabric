@@ -26,7 +26,10 @@ const base = web ? "/fabric/" : "/";
 const port = Number(process.argv.slice(2).find(a => /^\d+$/.test(a)) ?? (app ? 5180 : web ? 5181 : 5179));
 const url = `http://localhost:${port}`;
 const { readFaceInfo, fontFiles, systemFontDirs } = await import("../tools/spec/src/export/fontScan.ts");
+const { bankCommands } = await import("../tools/tracfin/server/bank.ts");
 const { replace, writeAtomic } = await import("./atomic.ts");
+/** Réglages de l'application, hors du dépôt. */
+const appData = join(process.env.APPDATA ?? join(homedir(), ".config"), "com.fabric.launcher");
 
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".wasm": "application/wasm", ".woff": "font/woff", ".map": "application/json", ".png": "image/png" };
 
@@ -139,7 +142,9 @@ const commands = {
   reveal_path: ({ path }) => { if (app) spawn("explorer.exe", ["/select,", resolve(path)], { detached: true }).unref(); else console.log("[montrer]", path); },
   vscode_open: ({ path }) => code([resolve(path)]),
   vscode_install: ({ id }) => installExtension(id),
-  app_data_dir: () => join(process.env.APPDATA ?? join(homedir(), ".config"), "com.fabric.launcher"),
+  app_data_dir: () => appData,
+  // Outil Tracfin : avec `--data=` (essais), la banque a ses propres réglages et ne touche pas aux vrais.
+  ...bankCommands(join(process.argv.some(a => a.startsWith("--data=")) ? dataDir : appData, "tracfin-bank.json")),
   data_dir: () => dataDir,
   http_fetch: jobFetch,
   ...(app ? { dialog } : {})
