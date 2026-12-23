@@ -26,8 +26,7 @@ export function openCoverPicker(): void {
   const swatch = (id: string, label: string, colors: string[]) =>
     `<button data-palette="${id}" aria-pressed="${!id}" title="${label}">${colors.map(c => `<i style="background:${c}"></i>`).join("")}<span>${label}</span></button>`;
   dlg.innerHTML = `<header><b>Page de garde</b><button data-reroll>Autre tirage</button><button data-close>Fermer</button></header>
-    <div class="fields"><label>Titre <input type="text" data-field="title" autofocus></label><label>Sous-titre <input type="text" data-field="subtitle"></label><label>Auteur <input type="text" data-field="author"></label></div>
-    <div class="fields"><label>Type <input type="text" data-field="kind"></label><label>Encadrant <input type="text" data-field="supervisor" placeholder="facultatif"></label><label>Version <input type="text" data-field="version" placeholder="facultatif"></label></div>
+    <div class="fields"><label>Titre <input type="text" data-field="title" autofocus></label><label>Sous-titre <input type="text" data-field="subtitle"></label><label>Auteur <input type="text" data-field="author"></label><label>Type <input type="text" data-field="kind"></label></div>
     <div class="palettes" role="group" aria-label="Palette">${swatch("", "Du modèle", [])}${PALETTES.map(p => swatch(p.id, p.label, [p.light, p.base, p.deep])).join("")}</div>
     <div class="grid"></div>`;
   const grid = dlg.querySelector<HTMLElement>(".grid")!;
@@ -36,7 +35,7 @@ export function openCoverPicker(): void {
   };
   let pending: ReturnType<typeof setTimeout> | undefined;
   for (const input of dlg.querySelectorAll<HTMLInputElement>("input[data-field]")) {
-    const key = input.dataset.field as "title" | "subtitle" | "author" | "kind" | "supervisor" | "version";
+    const key = input.dataset.field as "title" | "subtitle" | "author" | "kind";
     input.value = info[key] ?? "";
     /* Les aperçus sont repeints après une courte pause dans la frappe. */
     input.oninput = () => {

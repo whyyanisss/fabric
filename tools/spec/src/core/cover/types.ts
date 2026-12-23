@@ -2,7 +2,7 @@ import type { Palette } from "./paint.ts";
 
 export const SCHOOL = "Master SESI, Sorbonne Université";
 
-export interface CoverInfo { title: string; subtitle?: string; author: string; date: string; seed: number; /** Type de document ; encadrant et version : « Tranche », absents si vides. */ kind?: string; supervisor?: string; version?: string; /** Absente : celle du modèle. */ palette?: string; /** Contours d'un texte gras, posé en (0, 0) sur sa ligne de base (mm) : « Verre » les déforme. */ outline?: (text: string, size: number) => string }
+export interface CoverInfo { title: string; subtitle?: string; author: string; date: string; seed: number; /** Type de document. */ kind?: string; /** Absente : celle du modèle. */ palette?: string; /** Contours d'un texte gras, posé en (0, 0) sur sa ligne de base (mm) : « Verre » les déforme. */ outline?: (text: string, size: number) => string }
 
 export interface Line {
   /** Point de départ (ou milieu, ou fin, selon `align`) de la première ligne de base, en mm. */
@@ -20,8 +20,6 @@ export interface Line {
   bold?: boolean;
   /** `y` est la ligne de base de la dernière ligne : un titre de deux lignes grandit vers le haut. */
   bottom?: boolean;
-  /** Interligne serré des grands titres (aspect H1). */
-  tight?: boolean;
 }
 
 export interface Design { art: string; lines: Line[] }
