@@ -574,7 +574,8 @@ body.alt-held.over-port #ws svg.page{cursor:move}
 @media (max-width:1120px){#top .tool span,#top #tool-add kbd,#docbtn span,#top button.p span{display:none}#top .doc{display:none}}
 @media (max-width:760px){#tool-add{display:none!important}#top .logo{font-size:0;letter-spacing:0;margin-right:0}#top .sep{margin:6px 2px}}
 #props{overflow-x:hidden}
-@media (max-width:900px){#autobtn span,#st-cursor{display:none}#status{gap:8px}}
+@media (max-width:1320px){#status{gap:8px}#status .ver{display:none}}
+@media (max-width:900px){#autobtn span,#st-cursor{display:none}}
 #props .pp-line input[type="number"]{width:64px}
 #props .pp-grid2 .pp-line input{width:48px;min-width:0}
 

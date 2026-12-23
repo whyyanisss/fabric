@@ -1,11 +1,12 @@
 import { ParamError } from "../core/cell.ts";
+import { expression, MAX_INPUTS, tableText, type Bit, type Expression, type Net } from "../core/logic.ts";
 import { cellName, minTransistorW, validateParams } from "../core/params.ts";
 import { terminals, type PinKind } from "../core/schematic.ts";
 import { LAYER_STYLE } from "../core/svg.ts";
 import { CELL_TYPES, LAYERS, type CellParams, type CellType, type Layer } from "../core/types.ts";
 import { ui } from "../../../../sdk/index.ts";
 import { CONDUCTORS, type LayoutView } from "./layoutView.ts";
-import type { SchematicView, SchTool } from "./schematicView.ts";
+import { LEVEL_COLOR, type SchematicView, type SchTool } from "./schematicView.ts";
 import type { Store } from "./store.ts";
 
 /** Panneau gauche (cellule, composants ou couches) et panneau droit (forme, ERC / DRC / LVS, netlist, rapport). */
@@ -158,9 +159,9 @@ export class LeftPanel {
 
 /* ---------- Panneau droit ---------- */
 
-type Tab = "props" | "erc" | "drc" | "lvs" | "netlist" | "report";
+type Tab = "props" | "logic" | "erc" | "drc" | "lvs" | "netlist" | "report";
 const TABS: Record<Store["mode"], [Tab, string][]> = {
-  schematic: [["props", "Forme"], ["erc", "ERC"], ["netlist", "Netlist"], ["report", "Rapport"]],
+  schematic: [["props", "Forme"], ["logic", "Logique"], ["erc", "ERC"], ["netlist", "Netlist"], ["report", "Rapport"]],
   layout: [["props", "Forme"], ["drc", "DRC"], ["lvs", "LVS"], ["netlist", "Netlist"], ["report", "Rapport"]]
 };
 
@@ -176,12 +177,17 @@ export class SidePanel {
     el.addEventListener("click", e => {
       const t = e.target as HTMLElement;
       const tab = t.closest<HTMLElement>("[data-tab]")?.dataset.tab as Tab | undefined;
-      if (tab) { this.tab[store.mode] = tab; this.render(); return; }
+      if (tab) { this.tab[store.mode] = tab; store.probing = this.tab.schematic === "logic"; store.changed(); return; }
+      const input = t.closest<HTMLElement>("[data-in]")?.dataset.in;
+      if (input !== undefined) { store.setInputs({ [input]: store.inputs[input] ? 0 : 1 }); return; }
+      const line = t.closest<HTMLElement>("[data-row]")?.dataset.row, table = store.simulation.table;
+      if (line !== undefined && table) { store.setInputs(Object.fromEntries(table.inputs.map((n, i) => [n, table.rows[Number(line)]!.inputs[i]!]))); return; }
       const row = t.closest<HTMLElement>("[data-shapes],[data-items]");
       if (row?.dataset.shapes !== undefined) { store.selection = new Set(row.dataset.shapes.split(" ").filter(Boolean)); store.changed(); return; }
       if (row?.dataset.items !== undefined) { store.picked = new Set(row.dataset.items.split(" ").filter(Boolean)); store.changed(); return; }
       switch (t.closest<HTMLElement>("[data-p]")?.dataset.p) {
         case "copy": void navigator.clipboard.writeText(this.tab[store.mode] === "netlist" ? store.analysis.netlist : store.analysis.report.text).then(() => ui.toast("Copié.", { kind: "ok", ms: 1500 })); break;
+        case "table": if (store.simulation.table) void navigator.clipboard.writeText(tableText(store.simulation.table)).then(() => ui.toast("Table copiée : à coller dans un tableau.", { kind: "ok", ms: 2000 })); break;
         case "delete": if (store.mode === "layout") store.deleteShapes(); else sch.remove(); break;
         case "rotate": sch.orient("rotate"); break;
         case "mirror": sch.orient("mirror"); break;
@@ -226,10 +232,38 @@ export class SidePanel {
     const body = $(".body", this.el);
     if (force) delete body.dataset.html;
     if (tab === "props") fill(body, mode === "layout" ? this.shapeProps() : this.itemProps());
+    else if (tab === "logic") fill(body, this.logic());
     else if (tab === "erc") fill(body, erc ? this.list(a.circuit.erc.map(e => ({ title: e.level === "error" ? "Erreur" : "Attention", text: e.message, attr: `data-items="${e.items.join(" ")}"` })), "Clic : sélectionne les éléments en cause.") : this.ok("Aucune erreur électrique", "Bornes reliées, noms cohérents."));
     else if (tab === "drc") fill(body, a.drc.length ? this.list(a.drc.map(e => ({ title: e.rule === "width" ? "Largeur" : "Espacement", text: e.message, attr: `data-shapes="${e.shapes.join(" ")}"` })), "Clic : sélectionne les formes en cause.") : this.ok("Aucune erreur DRC", "Largeur et espacement minimaux vérifiés sur toutes les couches."));
     else if (tab === "lvs") fill(body, a.lvs.match ? this.ok("Le layout correspond au schéma", "Mêmes transistors, mêmes dimensions, mêmes liaisons. Les prises de substrat ne sont pas vérifiées.") : this.list(a.lvs.issues.map(i => ({ title: LVS_TITLE[i.kind], text: i.message, attr: `data-shapes="${i.shapes.join(" ")}"` })), "Clic : montre les formes concernées."));
     else fill(body, `<div class="out-head"><button data-p="copy">Copier</button></div><pre>${esc(tab === "netlist" ? a.netlist : a.report.text)}</pre>`);
+  }
+
+  /** Simulation logique : valeurs des entrées, expression et table de vérité. */
+  private logic(): string {
+    const { circuit: c } = this.store.analysis, { table, state } = this.store.simulation;
+    if (!c.transistors.length || !state) return `<p class="hint">Dessine une cellule (ou pars d'un modèle) : sa fonction logique et sa table de vérité apparaissent ici.</p>`;
+    if (!c.inputs.length || !c.outputs.length) return `<p class="hint">Il faut au moins une entrée (I) et une sortie (O) pour en tirer une table.</p>`;
+    const now = this.store.inputs;
+    const level = (n: Net | undefined) => (n ? `<b class="lv" style="--lv:${LEVEL_COLOR[n.level]}"${n.weak ? ` title="Niveau dégradé : ${n.level ? "un 1 passé par un NMOS (VDD − Vt)" : "un 0 passé par un PMOS (Vt)"}"` : ""}>${n.level}${n.weak ? "~" : ""}</b>` : "—");
+    const formulas = table ? c.outputs.flatMap((name, k) => {
+      const e = expression(table, k);
+      return e ? [`<p class="formula"><b>${esc(name)}</b> = ${formula(e)}${e.gate ? ` <small>${e.gate}</small>` : ""}</p>`] : [];
+    }).join("") : "";
+    const current = table?.rows.findIndex(r => r.inputs.every((b, i) => b === now[table.inputs[i]!])) ?? -1;
+    const all = table?.rows.flatMap(r => r.outputs) ?? [];
+    const notes = [
+      state.fight ? `<p class="errors">Court-circuit : avec ces entrées, un chemin conducteur relie un 1 et un 0.</p>` : "",
+      all.some(n => n.level === "Z") ? "Z : la sortie n'est reliée à rien (haute impédance)." : "",
+      all.some(n => n.level === "X") ? "X : conflit, ou valeur qui dépend de l'état précédent (mémoire)." : "",
+      all.some(n => n.weak) ? "~ : niveau dégradé (1 passé par un NMOS, 0 par un PMOS)." : ""
+    ].filter(Boolean).map(n => (n.startsWith("<") ? n : `<p class="hint">${n}</p>`)).join("");
+    return `<div class="bits">${c.inputs.map(n => `<button data-in="${esc(n)}" aria-pressed="${!!now[n]}" title="Changer la valeur"><span>${esc(n)}</span>${level(state.nets.get(n))}</button>`).join("")}</div>
+      <div class="bits out">${c.outputs.map(n => `<span><span>${esc(n)}</span>${level(state.nets.get(n))}</span>`).join("")}</div>
+      ${formulas}${notes}
+      ${table ? `<table class="truth"><thead><tr>${[...table.inputs, ...table.outputs].map((n, i) => `<th${i === table.inputs.length ? ' class="first"' : ""}>${esc(n)}</th>`).join("")}</tr></thead><tbody>${table.rows.map((r, i) => `<tr data-row="${i}"${i === current ? ' class="cur"' : ""}>${r.inputs.map((b: Bit) => `<td>${b}</td>`).join("")}${r.outputs.map((o, k) => `<td${k ? "" : ' class="first"'}>${level(o)}</td>`).join("")}</tr>`).join("")}</tbody></table>
+      <button data-p="table">Copier la table</button>` : `<p class="hint">Table non affichée au-delà de ${MAX_INPUTS} entrées.</p>`}
+      <p class="hint">Clic sur une ligne, un bouton ou une entrée du schéma : changer les valeurs. Sur le schéma, 1 en rouge, 0 en bleu. W, L et délais ne comptent pas.</p>`;
   }
 
   private ok(title: string, detail: string): string { return `<p class="ok-big">✓ ${title}</p><p class="hint">${detail}</p>`; }
@@ -281,6 +315,12 @@ export class SidePanel {
       <div class="row2">${num("w", "largeur (λ)")}${num("h", "hauteur (λ)")}</div>
       <button data-p="delete">Supprimer</button>`;
   }
+}
+
+/** Expression avec des barres au-dessus des compléments. */
+function formula(e: Expression): string {
+  const sum = !e.terms.length ? "0" : e.terms.map(p => p.map(v => (v.not ? `<span class="bar">${esc(v.name)}</span>` : esc(v.name))).join("·") || "1").join(" + ");
+  return e.not ? `<span class="bar">${sum}</span>` : sum;
 }
 
 const LVS_TITLE = { open: "À relier", short: "Court-circuit", device: "Transistor", port: "Port", fault: "Layout", structure: "Schéma" } as const;

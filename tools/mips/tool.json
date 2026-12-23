@@ -22,5 +22,31 @@
     "width": 1480,
     "height": 860
   },
-  "build": "build.mjs"
+  "build": "build.mjs",
+  "templates": [
+    {
+      "id": "",
+      "label": "vide"
+    },
+    {
+      "id": "somme",
+      "label": "somme d'un tableau"
+    },
+    {
+      "id": "factorielle",
+      "label": "factorielle (récursive)"
+    },
+    {
+      "id": "chaine",
+      "label": "longueur d'une chaîne"
+    },
+    {
+      "id": "tri",
+      "label": "tri par sélection"
+    },
+    {
+      "id": "aleas",
+      "label": "aléas du pipeline"
+    }
+  ]
 }

@@ -3,11 +3,11 @@ import { parseDocument } from "../core/model/document.ts";
 import { extOf, isImageMime } from "../core/images/image.ts";
 import type { SpecDocument } from "../core/model/types.ts";
 import {
-  addRecent, files, fs, fromBase64, openDialog, path, saveDialog, sha1Hex, shell, toBase64, ui, watchFiles, win
+  addRecent, files, fs, fromBase64, keepVersion, openDialog, path, saveDialog, sha1Hex, shell, toBase64, ui, watchFiles, win
 } from "../../../../sdk/index.ts";
 import { documentFonts, fontIndex, packFonts } from "./fonts.ts";
 import { LibraryService } from "./library.ts";
-import { Autosave } from "./autosave.ts";
+import { Autosave } from "../../../../sdk/autosave.ts";
 import { readDefaults, watchDefaults, writeDefault } from "./defaults.ts";
 import { assetDataUrl, exportImage, exportJson, exportNotebook, exportPdf, type DocRef } from "./exports.ts";
 
@@ -54,6 +54,7 @@ export class SpecHost {
     watchDefaults(defaults => this.post({ type: "defaults", defaults }));
     watchFiles(() => [this.file, ...this.sources.values()], changed => void this.onDiskChange(changed));
     void this.updateTitle();
+    void keepVersion(file, text, true);
   }
 
   get dir(): string { return path.dirname(this.file); }
@@ -231,6 +232,7 @@ export class SpecHost {
     try {
       await fs.writeText(this.file, text);
       this.saved = text;
+      void keepVersion(this.file, text);
       this.saveBroken = false;
       this.endConflict();
       await this.updateTitle();

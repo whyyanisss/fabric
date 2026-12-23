@@ -4,12 +4,15 @@
  *   `spec`                crée un document SPEC
  *   `spec réunion labo`   le crée sous ce nom
  *   `cours archi CM3`     nouvelle séance : « Archi 2026-12-18 CM3 » dans le dossier « Archi » (la matière), modèle « cours (séance) »
- *   `chercher mot`        cherche dans le texte de tous les documents SPEC
+ *   `chercher mot`        ne cherche que dans le contenu des documents (SPEC, MIPS, CMOS, Verilog)
  *   `td archi 2`          idem avec le modèle « TD / exercices »
  *   `aide`, `ouvrir`, `dossier`
  *   `taches`              filtre jusqu'à la ligne « tâches », qui ouvre le panneau (sdk/tasks.ts)
  *   tout autre texte      filtre la liste
  */
+
+import { fold, matches } from "../sdk/text.ts";
+export { fold, matches };
 
 export interface CmdTool { id: string; name: string }
 
@@ -22,9 +25,6 @@ export type Command =
   | { type: "tool"; tool: string; name: string }
   | { type: "course"; template: "cours" | "td"; subject: string; name: string }
   | { type: "filter" };
-
-/** Minuscules sans accents : « Modèle » et « modele » se valent. */
-export const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 /** Mot tapé pour un outil : `cmos-cells` → `cmos`. */
 export const alias = (t: { id: string }): string => t.id.split("-")[0]!;
@@ -59,9 +59,3 @@ export function complete(line: string, tools: CmdTool[]): string {
   const hits = [...tools.map(alias), "cours", "td", "chercher", "taches", "aide", "ouvrir", "dossier"].filter(w => w.startsWith(fold(line)));
   return hits.length === 1 ? `${hits[0]} ` : line;
 }
-
-/** Une entrée reste visible si chaque mot tapé figure dans son texte. */
-export const matches = (text: string, line: string): boolean => {
-  const hay = fold(text);
-  return fold(line).split(/\s+/).every(w => hay.includes(w));
-};

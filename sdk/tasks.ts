@@ -30,6 +30,11 @@ const CSS = `
 .fx-tasks li input[type=checkbox]{flex:none;width:13px;height:13px;margin-top:3px;accent-color:var(--t-sel);cursor:pointer}
 .fx-tasks li span,.fx-tasks li input[type=text]{flex:1;min-width:0;word-break:break-word}
 .fx-tasks li input[type=text]{outline:none;box-shadow:0 1px 0 var(--t-sel)}
+.fx-tasks li em{flex:none;font-style:normal;font-size:11px;line-height:19px;color:var(--t-mut)}
+.fx-tasks li em.soon{color:var(--t-sel)}
+.fx-tasks li em.late{color:var(--t-sel);font-weight:600}
+.fx-tasks li.done em{visibility:hidden}
+.fx-tasks .t-due{margin:0;padding:6px 16px;border-bottom:1px solid var(--t-line);color:var(--t-mut);font-size:11px}
 .fx-tasks li.done span{color:var(--t-mut);text-decoration:line-through}
 .fx-tasks li button{color:var(--t-mut);cursor:pointer;visibility:hidden}
 .fx-tasks li:hover button,.fx-tasks li[aria-selected="true"] button{visibility:visible}
@@ -50,6 +55,8 @@ let dialog: HTMLDialogElement | null = null;
 let field: HTMLInputElement;
 let listing: HTMLUListElement;
 let message: HTMLParagraphElement;
+/** Échéance comprise pendant la frappe. */
+let dueHint: HTMLParagraphElement;
 let count: HTMLSpanElement;
 let clear: HTMLButtonElement;
 let tabs: HTMLButtonElement[] = [];
@@ -130,7 +137,12 @@ function row(t: Task): HTMLLIElement {
   const del = el("button", { type: "button", title: "Supprimer", "aria-label": `Supprimer : ${t.text}` }, "✕");
   del.onclick = () => { field.focus(); drop([t.id]); };
   li.onclick = e => { if (e.target === li || e.target === text) select(t.id); };
-  li.append(box, text, del);
+  li.append(box, text);
+  if (t.due) {
+    const left = tasks.daysLeft(t.due, new Date());
+    li.append(el("em", { class: left < 0 ? "late" : left < 2 ? "soon" : "", title: t.due.split("-").reverse().join("/") }, tasks.dueLabel(t.due, new Date())));
+  }
+  li.append(del);
   return li;
 }
 
@@ -158,7 +170,7 @@ function rename(id: string): void {
   select(id);
   editing = id;
   const input = el("input", { type: "text", spellcheck: "false", "aria-label": "Modifier la tâche" });
-  input.value = task.text;
+  input.value = tasks.editable(task);
   const finish = (keep: boolean) => {
     if (editing !== id) return;
     editing = null;
@@ -186,15 +198,17 @@ function build(): HTMLDialogElement {
   style.textContent = CSS;
   document.head.append(style);
   const box = el("dialog", { class: "fx-tasks", "aria-label": "Tâches" });
-  field = el("input", { class: "t-new", type: "text", placeholder: "Nouvelle tâche…", "aria-label": "Nouvelle tâche", autocomplete: "off", autofocus: "" });
+  field = el("input", { class: "t-new", type: "text", placeholder: "Nouvelle tâche… (pour vendredi, avant le 12/01, @demain)", "aria-label": "Nouvelle tâche", autocomplete: "off", autofocus: "" });
   listing = el("ul", { role: "listbox", "aria-label": "Tâches" });
   message = el("p", { class: "t-empty", role: "status" });
+  dueHint = el("p", { class: "t-due", role: "status", hidden: "" });
+  field.addEventListener("input", showDue);
   const foot = el("footer");
   count = el("span");
   clear = el("button", { type: "button" }, "effacer les terminées");
   clear.onclick = () => { field.focus(); drop(list.filter(t => t.done).map(t => t.id)); };
   foot.append(count, el("span", { class: "t-hint" }, "↑↓ · ↵ cocher · F2 modifier · suppr · ^Z · esc"), clear);
-  for (const e of [field, listing, message, foot]) e.classList.add("t-list");
+  for (const e of [field, dueHint, listing, message, foot]) e.classList.add("t-list");
   const bar = el("div", { class: "t-tabs", role: "tablist" });
   tabs = (["list", "week"] as const).map(v => {
     const b = el("button", { type: "button", role: "tab", "data-v": v }, v === "list" ? "Tâches" : "Semaine");
@@ -204,7 +218,7 @@ function build(): HTMLDialogElement {
   bar.append(...tabs, el("span", {}, "glisser : poser · ←→ semaine · ↑↓ choisir · ⇧ flèches déplacer · alt ↑↓ étirer · F2 nom · ^C ^V · suppr · ^Z"));
   const plan = weekView.build({ todo: () => list.filter(t => !t.done), focus: () => box.focus() });
   box.tabIndex = -1;
-  box.append(bar, field, listing, message, foot, plan);
+  box.append(bar, field, dueHint, listing, message, foot, plan);
   // La souris et le presse-papiers restent dans le panneau : l'outil en dessous ne doit pas y réagir.
   for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "contextmenu", "wheel", "copy", "cut", "paste", "input", "dragover", "drop"])
     box.addEventListener(type, e => e.stopPropagation());
@@ -215,6 +229,13 @@ function build(): HTMLDialogElement {
   });
   document.body.append(box);
   return box;
+}
+
+/** Ce qui sera retenu comme échéance, avant de valider. */
+function showDue(): void {
+  const { text, due } = tasks.parseDue(field.value, new Date());
+  dueHint.hidden = !due;
+  if (due) dueHint.textContent = `« ${text} » · échéance : ${new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${due}T00:00:00Z`))}`;
 }
 
 function setView(v: "list" | "week"): void {
@@ -232,6 +253,7 @@ function toggleDialog(): void {
   selected = null;
   editing = null;
   field.value = "";
+  dueHint.hidden = true;
   field.disabled = false;
   dialog.showModal();
   setView(view);
@@ -276,6 +298,7 @@ function keys(e: KeyboardEvent): void {
     const text = field.value, id = selected;
     if (text.trim()) {
       field.value = "";
+      dueHint.hidden = true;
       selected = null;
       // Pas enregistrée : le texte revient dans le champ, sauf si on a déjà tapé autre chose.
       void update(l => tasks.add(l, text, crypto.randomUUID())).then(ok => { if (!ok && !field.value) field.value = text; });

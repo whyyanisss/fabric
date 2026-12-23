@@ -1,11 +1,15 @@
 import {
-  listTools, openTool, byLastUse, toolForFile,recentFiles, removeRecent, openDialog, files, safeName, platform, shell, ui, path, fs, win, inNewWindow,
+  listTools, openTool, byLastUse, toolForFile, recentFiles, removeRecent, setPin, isPinned, bus, openDialog, files, safeName, platform, shell, ui, path, fs, win, inNewWindow,
   type ToolManifest
 } from "../sdk/index.ts";
 import { alias, complete, matches, parseCommand } from "./commands.ts";
-import { findIn } from "./search.ts";
+import { Contents, scan as scanData, stem, type Found } from "../sdk/find.ts";
+import { parse as parseTasks } from "../sdk/tasks-list.ts";
+import { todayLine } from "../sdk/today.ts";
+import { openVersions } from "../sdk/versions-view.ts";
+import { parse as parsePlan } from "../sdk/week-plan.ts";
 import * as folder from "./folder.ts";
-import { splitName } from "./library.ts";
+import { splitName, TRASH } from "./library.ts";
 
 /**
  * Lanceur de Fabric : les outils puis les fichiers récents, parcourus aux flèches. Sur le bureau, un outil montre ses
@@ -21,12 +25,13 @@ interface Item {
   name: string;
   tool?: ToolManifest;
   /** Ligne d'un dossier affiché (retour, nouveau document, nouveau dossier, élément), ou celle des tâches à l'accueil. */
-  row?: "up" | "new" | "mkdir" | "entry" | "tasks";
+  row?: "up" | "new" | "mkdir" | "entry" | "tasks" | "trash";
   entry?: folder.Entry;
   /** Résultat de recherche hors de la liste affichée ; `rel` est relatif à `data/`. */
   hit?: Found;
-  /** Fichier récent. */
+  /** Fichier récent, épinglé, ou trouvé par son contenu (`line` : la ligne trouvée). */
   file?: string;
+  line?: string;
   where?: string;
   at?: number;
   /** Extension VS Code (ligne du groupe « vs code »). */
@@ -34,7 +39,6 @@ interface Item {
 }
 
 interface Extension { id: string; name: string; version: string }
-interface Found { rel: string; path: string; dir: boolean }
 const extActions = (e: Extension) => ["ouvrir VS Code", `installer ${e.version}`];
 
 /** Fichiers récents montrés à l'accueil. */
@@ -111,11 +115,14 @@ const openTasks = () => dispatchEvent(new CustomEvent("fabric:tasks"));
 
 const help = () => [
   ...ready().map(t => `${`${alias(t)} [nom]`.padEnd(16)}nouveau document (${t.name})`),
+  "chercher mots   seulement dans le contenu des documents",
   "ouvrir          choisir un fichier (Ctrl+O)",
   "dossier         ouvrir le dossier des documents",
   "taches          tâches et semaines (Ctrl+Espace)",
   "Maj+Entrée      ouvrir dans une nouvelle fenêtre",
   "Ctrl+Entrée     ouvrir dans VS Code (SPEC, fichiers récents)",
+  "clic droit      épingler à l'accueil, versions précédentes, ranger",
+  "Ctrl+K          dans un outil : aller à un autre document",
   "Suppr           retirer un fichier des récents"
 ].join("\n");
 
@@ -163,6 +170,8 @@ async function go(to: string | null): Promise<void> {
   input().value = "";
   say("");
   await folder.enter(to);
+  // De retour à l'accueil, la ligne « corbeille » suit ce qui vient d'être supprimé ou repris.
+  if (to === null) await readDay();
   shown = [];
   index = 0;
   render();
@@ -173,7 +182,23 @@ async function go(to: string | null): Promise<void> {
   input().focus();
 }
 
+/** Sort de la corbeille ; sans origine connue, dans le dossier de l'outil qui ouvre ce type de fichier. */
+async function putBack(e: folder.Entry): Promise<void> {
+  const tool = toolForFile(tools, e.name);
+  const target = await folder.putBack(e, tool ? alias(tool) : "spec");
+  render();
+  say(`Remis à sa place : ${path.relative(await files.dataDir(), target)}`);
+}
+
+const showVersions = (file: string) => openVersions(file, (target, copy) => void guard(async () => {
+  found = null;
+  await folder.reload();
+  if (copy) await openFile(target);
+  else { render(); say(`« ${stem(target)} » est revenu à cette version. L'état d'avant est dans ses versions.`); }
+}));
+
 async function openEntry(e: folder.Entry): Promise<void> {
+  if (folder.inTrash()) { await putBack(e); return; }
   if (e.dir) await go(folder.child(e));
   else if (toolForFile(tools, e.name)) await openFile(e.path);
   else await openInCode(e.path);
@@ -263,7 +288,7 @@ const removeEntry = (e: folder.Entry) => guard(async () => {
 
 const closeMenu = (): boolean => { const m = document.querySelector(".menu"); m?.remove(); return !!m; };
 
-function popup(x: number, y: number, lines: [label: string, key: string, run: () => unknown][]): void {
+function popup(x: number, y: number, lines: MenuLine[]): void {
   closeMenu();
   const box = document.createElement("div");
   box.className = "menu";
@@ -281,9 +306,33 @@ function popup(x: number, y: number, lines: [label: string, key: string, run: ()
   box.style.top = `${Math.max(4, Math.min(y, innerHeight - box.offsetHeight - 4))}px`;
 }
 
+type MenuLine = [label: string, key: string, run: () => unknown];
+
+/** Lignes communes à un fichier, qu'il soit dans un dossier ou dans les récents. */
+function fileLines(file: string): MenuLine[] {
+  const tool = toolForFile(tools, file), pinned = isPinned(file);
+  if (!tool) return [];
+  return [
+    [pinned ? "Détacher de l'accueil" : "Épingler à l'accueil", "", () => { setPin(file, tool.id, !pinned); render(); }],
+    ...(desktop ? [["Versions…", "", () => showVersions(file)] as MenuLine] : [])
+  ];
+}
+
+function recentMenu(x: number, y: number, item: Item): void {
+  const file = item.file!;
+  popup(x, y, [
+    ["Ouvrir", "↵", () => openFile(file)],
+    ["Ouvrir à côté", "⇧↵", () => inNewWindow(() => openFile(file))],
+    ...fileLines(file),
+    ...(item.group === "récents" ? [["Retirer des récents", "Suppr", () => { removeRecent(file); render(); }] as MenuLine] : [])
+  ]);
+}
+
 function entryMenu(x: number, y: number, e: folder.Entry): void {
+  if (folder.inTrash()) { popup(x, y, [["Remettre à sa place", "↵", () => putBack(e)]]); return; }
   popup(x, y, [
     ["Ouvrir", "↵", () => openEntry(e)],
+    ...(e.dir ? [] : fileLines(e.path)),
     ["Renommer", "F2", () => startRename(e)],
     ["Mettre dans…", "", async () => popup(x, y, [
       ...(await folder.destinations(e)).map((d): [string, string, () => unknown] => [d.label, "", async () => { await folder.moveInto(e, d.path); render(); }]),
@@ -324,7 +373,7 @@ function dragAndDrop(li: HTMLElement, item: Item): void {
 /** Titre : « fabric / spec / projet », chaque partie ramène à son niveau. */
 function drawHead(): void {
   const head = $("#head");
-  const parts = folder.at?.split("/") ?? [];
+  const parts = folder.inTrash() ? ["corbeille"] : folder.at?.split("/") ?? [];
   const mark = span("mark", "❯");
   mark.setAttribute("aria-hidden", "true");
   head.replaceChildren(mark, " ");
@@ -333,7 +382,7 @@ function drawHead(): void {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = name;
-    b.onclick = () => void guard(() => go(i ? parts.slice(0, i).join("/") : null));
+    b.onclick = () => { if (i && folder.inTrash()) return; void guard(() => go(i ? parts.slice(0, i).join("/") : null)); };
     head.append(b);
   });
   const tasks = document.createElement("button");
@@ -341,7 +390,7 @@ function drawHead(): void {
   tasks.textContent = "^espace tâches";
   tasks.title = "Ouvrir les tâches et les semaines";
   tasks.onclick = openTasks;
-  $("#keys").replaceChildren(tasks, " · " + (inFolder() ? "→ entrer · ← sortir · ⇥ modèle · F2 renommer · clic droit ranger · Suppr"
+  $("#keys").replaceChildren(tasks, " · " + (folder.inTrash() ? "↵ remettre à sa place · ← sortir" : inFolder() ? "→ entrer · ← sortir · ⇥ modèle · F2 renommer · clic droit ranger · Suppr"
     : desktop ? "↑↓ choisir · → entrer · ↵ ouvrir · ⇧↵ à côté · ^↵ VS Code · esc annuler · aide" : "↑↓ choisir · ⇥ modèle · ↵ ouvrir · esc annuler · aide"));
 }
 
@@ -356,6 +405,10 @@ function when(at: number): string {
 }
 
 function folderItems(): Item[] {
+  if (folder.inTrash()) return [
+    { key: "up", group: "", name: "..", row: "up" },
+    ...[...folder.entries].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).map((e): Item => ({ key: e.path, group: "corbeille", name: e.name, row: "entry", entry: e }))
+  ];
   return [
     { key: "up", group: "", name: "..", row: "up" },
     ...(folderTool() ? [{ key: "new", group: "", name: "+ nouveau", row: "new" as const, tool: folderTool() }] : []),
@@ -364,17 +417,40 @@ function folderItems(): Item[] {
   ];
 }
 
+/** Ligne « tâches » : échéances et emploi du temps du jour. Relue au retour dans la fenêtre et toutes les minutes. */
+let day = { text: "liste et semaines", urgent: false };
+let trashed = 0;
+
+async function readDay(): Promise<void> {
+  if (!desktop) return;
+  const dir = await files.dataDir();
+  const load = async <T>(name: string, parse: (s: string) => T, none: T): Promise<T> => {
+    try { const p = path.join(dir, name); return (await fs.exists(p)) ? parse(await fs.readText(p)) : none; } catch { return none; }
+  };
+  const [tasks, plan, count] = await Promise.all([load(".taches.json", parseTasks, []), load(".semaine.json", parsePlan, { type: [], weeks: {} }), folder.trashCount()]);
+  const next = todayLine(tasks, plan, new Date());
+  if (next.text === day.text && next.urgent === day.urgent && count === trashed) return;
+  day = next;
+  trashed = count;
+  if (!editing && !naming && !document.querySelector(".menu")) render();
+}
+
 function items(): Item[] {
   if (inFolder()) return folderItems();
+  const recents = recentFiles();
+  const recent = (group: string) => (r: (typeof recents)[number]): Item => ({
+    key: r.path, group, name: path.basename(r.path), file: r.path, at: r.at,
+    where: r.where ?? path.dirname(r.path), tool: tools.find(t => t.id === r.tool)
+  });
+  const pins = recents.filter(r => r.pin).map(recent("épinglés")), group = pins.length ? "outils" : "";
   return [
-    ...byLastUse(ready()).map((t): Item => ({ key: t.id, group: "", name: alias(t), tool: t })),
-    { key: "tasks", group: "", name: "tâches", row: "tasks", where: "liste et semaines" },
-    ...(platform.kind === "web" ? [] : extensions).map((e): Item => ({ key: `code:${e.id}`, group: "vs code", name: e.id, ext: e })),
+    ...pins,
+    ...byLastUse(ready()).map((t): Item => ({ key: t.id, group, name: alias(t), tool: t })),
+    { key: "tasks", group, name: "tâches", row: "tasks", where: day.text },
+    ...(trashed ? [{ key: "trash", group, name: "corbeille", row: "trash" as const, where: `${trashed} élément${trashed > 1 ? "s" : ""} à reprendre au besoin` }] : []),
     // Au repos, les derniers seulement ; dès qu'on tape, tous restent trouvables.
-    ...recentFiles().slice(0, input().value.trim() ? undefined : RECENTS).map((r): Item => ({
-      key: r.path, group: "récents", name: path.basename(r.path), file: r.path, at: r.at,
-      where: r.where ?? path.dirname(r.path), tool: tools.find(t => t.id === r.tool)
-    }))
+    ...recents.filter(r => !r.pin).slice(0, input().value.trim() ? undefined : RECENTS).map(recent("récents")),
+    ...(platform.kind === "web" ? [] : extensions).map((e): Item => ({ key: `code:${e.id}`, group: "vs code", name: e.id, ext: e }))
   ];
 }
 
@@ -410,7 +486,17 @@ function row(item: Item, n: number): HTMLLIElement {
     name.style.gridColumn = "2 / 5";
     li.append(mark, name, span("opt", item.row === "up" ? "retour" : ""));
   } else if (item.row === "tasks") {
-    li.append(mark, span("name", item.name), span("meter"), span("what", item.where!), span("opt", "^espace"));
+    li.append(mark, span("name", item.name), span("meter"), span(day.urgent ? "what urgent" : "what", item.where!), span("opt", "^espace"));
+  } else if (item.row === "trash") {
+    li.append(mark, span("name", item.name), span("meter"), span("what", item.where!), span("opt"));
+  } else if (item.line !== undefined) {
+    const text = span("what", item.line);
+    text.style.gridColumn = "4 / 6";
+    text.title = item.line;
+    const name = span("name", item.name);
+    name.style.gridColumn = "2 / 4";
+    li.append(mark, name, text);
+    li.oncontextmenu = ev => { ev.preventDefault(); select(n); recentMenu(ev.clientX, ev.clientY, item); };
   } else if (item.row === "new") {
     const t = item.tool!;
     const typed = input().value.trim();
@@ -427,6 +513,7 @@ function row(item: Item, n: number): HTMLLIElement {
     const name = span("name", item.name);
     name.style.gridColumn = "2 / 5";
     li.append(mark, name, span("opt", when(item.at!)));
+    li.oncontextmenu = ev => { ev.preventDefault(); select(n); recentMenu(ev.clientX, ev.clientY, item); };
   } else if (item.ext) {
     const opt = span("opt");
     const label = extActions(item.ext)[chosen.get(item.key) ?? 0]!;
@@ -461,22 +548,8 @@ let scanning = false;
 async function scan(): Promise<void> {
   if (scanning || found || !desktop) return;
   scanning = true;
-  const out: Found[] = [];
-  const walk = async (dir: string, rel: string, depth: number): Promise<void> => {
-    if (depth > 5 || out.length >= 3000) return;
-    let list: { name: string; dir: boolean }[] = [];
-    try { list = await fs.listDir(dir); } catch { return; }
-    for (const e of list) {
-      if (e.name.startsWith(".") || (e.dir && e.name.endsWith(".assets"))) continue;
-      const entry = { rel: rel ? `${rel}/${e.name}` : e.name, path: path.join(dir, e.name), dir: e.dir };
-      // Le dossier d'un outil a déjà sa propre ligne.
-      if (rel || !e.dir) out.push(entry);
-      if (e.dir) await walk(entry.path, entry.rel, depth + 1);
-    }
-  };
-  await walk(await files.dataDir(), "", 0);
-  found = out;
-  scanning = false;
+  try { found = await scanData(fs, await files.dataDir()); }
+  finally { scanning = false; }
   render();
 }
 
@@ -502,38 +575,45 @@ function visible(): Item[] {
   // Dans un dossier, le texte filtre les noms ; il sert aussi de nom au « + nouveau ».
   if (inFolder()) {
     const local = all.filter(i => i.row === "new" || (i.row === "entry" && matches(i.name, line)));
-    return [...local, ...elsewhere(line, local)];
+    if (folder.inTrash()) return local;
+    const near = [...local, ...elsewhere(line, local)];
+    return [...near, ...inTexts(near)];
   }
   const cmd = parseCommand(line, ready());
-  if (cmd.type === "search") return hitsFor === cmd.query ? hits : [];
+  if (cmd.type === "search") return inTexts([]);
   const local = cmd.type === "tool" ? all.filter(i => !i.file && i.tool?.id === cmd.tool)
     : all.filter(i => matches(`${i.name} ${i.tool?.name ?? ""} ${i.where ?? ""}`, line));
-  return cmd.type === "tool" || cmd.type === "filter" ? [...local, ...elsewhere(line, local)] : local;
+  if (cmd.type !== "tool" && cmd.type !== "filter") return local;
+  const near = [...local, ...elsewhere(line, local)];
+  return [...near, ...inTexts(near)];
 }
 
-/** Résultats de `chercher` : une entrée par document (la première ligne trouvée). */
+/** Documents dont le contenu correspond : une entrée par document (la première ligne trouvée). */
 let hits: Item[] = [];
 let hitsFor = "";
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
+const contents = new Contents(fs);
+
+/** Ce qu'il faut chercher dans le contenu : après `chercher`, ou dès trois lettres de texte libre. */
+function contentQuery(): string {
+  const line = input().value.trim(), cmd = parseCommand(line, ready());
+  return !desktop || folder.inTrash() ? "" : cmd.type === "search" ? cmd.query : (cmd.type === "filter" || inFolder()) && line.length >= 3 ? line : "";
+}
 
 async function searchDocs(query: string): Promise<void> {
-  const spec = tools.find(t => t.id === "spec"), found: Item[] = [];
-  const walk = async (dir: string, depth: number): Promise<void> => {
-    if (found.length >= 50 || depth > 4) return;
-    let list: { name: string; dir: boolean }[] = [];
-    try { list = await fs.listDir(dir); } catch { return; }
-    for (const e of list) {
-      if (found.length >= 50) return;
-      const p = path.join(dir, e.name);
-      if (e.dir) { if (!e.name.startsWith(".") && !e.name.endsWith(".assets")) await walk(p, depth + 1); continue; }
-      if (!e.name.endsWith(".spec.json")) continue;
-      const lines = findIn(await fs.readText(p), query, 1);
-      if (lines.length) found.push({ key: `hit:${p}`, group: "dans les documents", name: `${path.basename(p).slice(0, -10)} — ${lines[0]!.slice(0, 80)}`, file: p, where: dir, tool: spec });
-    }
-  };
-  await walk(path.join(await files.dataDir(), "spec"), 0);
-  const now = parseCommand(input().value, ready());
-  if (now.type === "search" && now.query === query) { hits = found; hitsFor = query; render(); }
+  const all = (await scanData(fs, await files.dataDir())).filter(f => !f.dir);
+  const list = await contents.search(all.map(f => f.path), query);
+  if (contentQuery() !== query) return;
+  hits = list.map((h): Item => ({ key: `hit:${h.file}`, group: "dans le texte", name: stem(h.file), line: h.line, file: h.file, where: path.dirname(h.file), tool: toolForFile(tools, h.file) ?? undefined }));
+  hitsFor = query;
+  render();
+}
+
+/** Résultats de contenu, sans les documents que la liste montre déjà. */
+function inTexts(listed: Item[]): Item[] {
+  if (!hitsFor || hitsFor !== contentQuery()) return [];
+  const seen = new Set(listed.flatMap(i => i.entry?.path ?? i.file ?? i.hit?.path ?? []).map(p => p.toLowerCase()));
+  return hits.filter(h => !seen.has(h.file!.toLowerCase()));
 }
 
 function render(): void {
@@ -574,7 +654,9 @@ function draw(): void {
 async function drawInfo(item: Item | undefined, name: string): Promise<void> {
   const box = $("#info");
   const dir = await files.dataDir();
-  const column = (label: string, value: string) => { const d = document.createElement("div"); d.append(span("", label), span("", value)); d.title = value; return d; };
+  // Dans `data/`, le début du chemin est toujours le même : seule la suite est montrée (le chemin entier au survol).
+  const short = (p: string) => (p.toLowerCase().startsWith(dir.toLowerCase()) ? `data${p.slice(dir.length).replaceAll("\\", "/")}` : p);
+  const column = (label: string, value: string) => { const d = document.createElement("div"); d.append(span("", label), span("", short(value))); d.title = value; return d; };
   if (item?.ext) {
     box.replaceChildren(
       column("Extension", `${item.ext.name} ${item.ext.version}`),
@@ -614,6 +696,7 @@ async function run(): Promise<void> {
   if (inFolder()) {
     await guard(async () => {
       if (item?.entry) await openEntry(item.entry);
+      else if (item?.file) await openFile(item.file);
       else if (item?.row === "up") await go(folder.parent());
       else if (item?.row === "new") { if (line) await createHere(line); else askName(item); }
       else if (item?.row === "mkdir") {
@@ -639,6 +722,7 @@ async function run(): Promise<void> {
   }
   else if (cmd.type === "tool" && (cmd.name || (!desktop && item?.tool?.id !== cmd.tool))) await create(tools.find(t => t.id === cmd.tool)!, cmd.name);
   else if (item?.row === "tasks") { clear(); openTasks(); }
+  else if (item?.row === "trash") await guard(() => go(TRASH));
   else if (item?.ext) await runExtension(item.ext);
   else if (item?.file) await openFile(item.file);
   else if (item?.tool?.single && desktop) await guard(() => openSingle(item.tool!));
@@ -662,11 +746,13 @@ function keyboard(e: KeyboardEvent): void {
     const entry = item?.entry, key = e.key.toLowerCase();
     const act = (action: () => unknown) => { e.preventDefault(); void guard(async () => action()); };
     if (e.key === "Escape" || e.key === "Backspace") { act(() => go(folder.parent())); return; }
+    if (folder.inTrash() && (e.key === "F2" || e.key === "Delete" || (mod && (key === "d" || key === "z")))) { e.preventDefault(); return; }
     if (e.key === "F2" && entry) { act(() => startRename(entry)); return; }
     if (e.key === "Delete" && entry) { act(() => removeEntry(entry)); return; }
     if (mod && key === "d" && entry) { act(async () => renderAt(await folder.copy(entry))); return; }
     if (mod && key === "z") { act(async () => { const back = await folder.restore(); if (back) { renderAt(back); say("Repris de la corbeille."); } }); return; }
   }
+  if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); field.focus(); field.select(); return; }
   if (mod && e.key.toLowerCase() === "o") { e.preventDefault(); void pickAndOpen(); return; }
   // Maj+Entrée : la même chose, dans une nouvelle fenêtre (le lanceur reste ouvert).
   if (e.shiftKey && !mod && !e.altKey && e.key === "Enter") { e.preventDefault(); void inNewWindow(run); return; }
@@ -684,7 +770,7 @@ function keyboard(e: KeyboardEvent): void {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
     if (shown.length) select((index + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length);
-  } else if (e.key === "ArrowRight" && field.selectionStart === field.value.length && item && (item.hit || item.entry || item.file || item.tool || item.row === "up" || item.row === "tasks") && item.row !== "new") {
+  } else if (e.key === "ArrowRight" && field.selectionStart === field.value.length && item && (item.hit || item.entry || item.file || item.tool || item.row === "up" || item.row === "tasks" || item.row === "trash") && item.row !== "new") {
     e.preventDefault();
     void run();
   } else if (e.key === "ArrowLeft" && field.selectionStart === 0 && field.selectionEnd === 0 && inFolder()) {
@@ -699,7 +785,7 @@ function keyboard(e: KeyboardEvent): void {
     draw();
   }
   else if (e.key === "Escape") { e.preventDefault(); field.value = ""; say(""); render(); }
-  else if (e.key === "Delete" && !field.value && item?.file) { e.preventDefault(); removeRecent(item.file); render(); }
+  else if (e.key === "Delete" && !field.value && item?.file && item.group === "récents") { e.preventDefault(); removeRecent(item.file); render(); }
   else if (e.target !== field && e.key.length === 1) field.focus();
 }
 
@@ -720,9 +806,9 @@ async function main(): Promise<void> {
     index = 0;
     shown = [];
     say("");
-    const sc = parseCommand(input().value, ready());
+    const query = contentQuery();
     clearTimeout(searchTimer);
-    if (sc.type === "search" && desktop) searchTimer = setTimeout(() => void searchDocs(sc.query), 250);
+    if (query) searchTimer = setTimeout(() => void guard(() => searchDocs(query)), 200);
     void scan();
     render();
     const first = shown.findIndex(i => i.row === "entry" || i.hit);
@@ -733,7 +819,11 @@ async function main(): Promise<void> {
   $("#send").addEventListener("click", e => { e.preventDefault(); void run(); });
   addEventListener("storage", e => { if (e.key === "fabric.recent") render(); });
   // Des fichiers ont pu changer dans Windows ou VS Code pendant que la fenêtre était en arrière-plan.
-  addEventListener("focus", () => { found = null; if (!editing) void guard(async () => { await folder.reload(); render(); input().focus(); }); });
+  addEventListener("focus", () => { found = null; void readDay(); if (!editing) void guard(async () => { await folder.reload(); render(); input().focus(); }); });
+
+  void readDay();
+  setInterval(() => void readDay(), 60_000);
+  for (const name of ["tasks", "week"]) void bus.listen(name, () => void readDay());
 
   files.onDrop(
     dropped => void (async () => { for (const p of dropped) await openFile(p); })(),

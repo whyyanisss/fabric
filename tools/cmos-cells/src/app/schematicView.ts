@@ -2,6 +2,7 @@ import { route } from "../core/route.ts";
 import { moveItems, nextId, nextName, orthogonal, terminals, type Device, type Pin, type PinKind, type Point, type Rotation } from "../core/schematic.ts";
 import { deviceSvg, pinSvg, schematicBody, schematicBounds } from "../core/schematicSvg.ts";
 import { ui } from "../../../../sdk/index.ts";
+import type { Level } from "../core/logic.ts";
 import type { Store } from "./store.ts";
 import { View, type Box, type Pt } from "./view.ts";
 
@@ -32,6 +33,9 @@ const segmentDistance = (p: Pt, a: Point, b: Point) => {
   const x = Math.max(Math.min(a.x, b.x), Math.min(p.x, Math.max(a.x, b.x))), y = Math.max(Math.min(a.y, b.y), Math.min(p.y, Math.max(a.y, b.y)));
   return Math.hypot(p.x - x, p.y - y);
 };
+
+/** Teintes des niveaux, sur le papier blanc du schéma : 1 rouge, 0 bleu, Z gris, X orange. */
+export const LEVEL_COLOR: Record<Level, string> = { 1: "#DC2626", 0: "#2563EB", Z: "#9CA3AF", X: "#D97706" };
 
 export class SchematicView extends View {
   tool: SchTool = "select";
@@ -65,7 +69,17 @@ export class SchematicView extends View {
     if (!this.visible) return;
     let s = this.store.cell.schematic;
     if (this.drag?.kind === "move") s = moveItems(s, this.store.picked, this.drag.delta.x, this.drag.delta.y);
-    let body = schematicBody(s, this.store.picked);
+    const sim = this.store.probing ? this.store.simulation.state : null, circuit = this.store.analysis.circuit;
+    const netAt = (p: Point) => { const n = circuit.netAt(p); return n === undefined ? undefined : sim?.nets.get(n); };
+    // Pendant un déplacement, les points ne sont plus ceux du circuit analysé : sans teinte.
+    const tint = sim && this.drag?.kind !== "move" ? (p: Point) => { const n = netAt(p); return n ? { color: LEVEL_COLOR[n.level], dash: n.level === "Z" } : null; } : undefined;
+    let body = schematicBody(s, this.store.picked, undefined, tint);
+    if (tint) for (const q of s.pins) {
+      const n = netAt(q);
+      if (!n || q.kind === "vdd" || q.kind === "gnd") continue;
+      const x = q.kind === "input" ? q.x - 1.05 : q.kind === "output" ? q.x + 1.05 : q.x + 0.7, y = q.kind === "label" ? q.y + 0.7 : q.y;
+      body += `<circle cx="${x}" cy="${y}" r="0.62" fill="${LEVEL_COLOR[n.level]}"/><text x="${x}" y="${y + 0.04}" text-anchor="middle" dominant-baseline="central" font-size="0.9" font-weight="700" fill="#fff">${n.level}</text>`;
+    }
     const p = this.pointer;
     // Aperçu : composant à poser, fil en cours, rectangle de sélection.
     if (p && this.tool !== "select" && this.tool !== "wire") {
@@ -255,7 +269,7 @@ export class SchematicView extends View {
     if (!d) return;
     if (d.kind === "move") {
       if (d.delta.x || d.delta.y) this.store.editSchematic(s => moveItems(s, this.store.picked, d.delta.x, d.delta.y));
-      else this.render();
+      else if (!this.toggle(p)) this.render();
       return;
     }
     const x1 = Math.min(d.from.x, d.to.x), x2 = Math.max(d.from.x, d.to.x), y1 = Math.min(d.from.y, d.to.y), y2 = Math.max(d.from.y, d.to.y);
@@ -269,8 +283,20 @@ export class SchematicView extends View {
     this.store.changed();
   }
 
+  /** Simulation : un clic sur une entrée du schéma change sa valeur. */
+  private toggle(p: Pt): boolean {
+    if (!this.store.probing) return false;
+    const id = this.hit(p), pin = this.store.cell.schematic.pins.find(q => q.id === id && q.kind === "input");
+    const now = pin && this.store.inputs[pin.name.trim()];
+    if (!pin || now === undefined) return false;
+    this.store.setInputs({ [pin.name.trim()]: now ? 0 : 1 });
+    return true;
+  }
+
   protected override double(p: Pt): void {
     if (this.drawing) { this.finishWire(); return; }
+    // Deux clics rapides sur une entrée simulée la changent deux fois : pas de question en plus.
+    if (this.store.probing) return;
     const id = this.tool === "select" ? this.hit(p) : null;
     const pin = this.store.cell.schematic.pins.find(q => q.id === id);
     if (pin && pin.kind !== "vdd" && pin.kind !== "gnd") void this.rename(pin);

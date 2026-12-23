@@ -32,7 +32,7 @@
 /* Plan de travail : barre de lignes, tableau, tiroir */
 #ws{display:flex;flex-direction:column;overflow:hidden;padding:8px 10px 10px}
 .rowbar{display:flex;gap:4px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
-.rowbar button{font-size:11px}
+.rowbar button{font-size:11px;padding-inline:8px}
 .rowbar .sep{margin:2px 3px}
 .table{flex:1;min-height:0;display:flex;flex-direction:column}
 .thead,.trow{display:grid;grid-template-columns:46px 22px minmax(0,13ch) minmax(0,10ch) minmax(0,1.1fr) minmax(0,1.3fr);column-gap:3px;align-items:center}

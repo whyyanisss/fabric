@@ -97,15 +97,18 @@ export function schematicBounds(s: Schematic): { x: number; y: number; w: number
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
 
-/** Corps du dessin ; `selected` : éléments surlignés. */
-export function schematicBody(s: Schematic, selected: Set<string> = new Set(), theme: Theme = SCREEN): string {
+/** Corps du dessin ; `selected` : éléments surlignés ; `tint` : teinte des fils par leur nœud (simulation logique). */
+export function schematicBody(s: Schematic, selected: Set<string> = new Set(), theme: Theme = SCREEN, tint?: (p: Point) => { color: string; dash: boolean } | null): string {
   const color = (id: string, base: string) => (selected.has(id) ? SEL : base);
   const out: string[] = [];
-  for (const w of s.wires) out.push(`<polyline points="${w.points.map(p => `${p.x},${p.y}`).join(" ")}" ${stroke(color(w.id, theme.wire), selected.has(w.id) ? 0.24 : 0.14)}/>`);
+  for (const w of s.wires) {
+    const t = tint?.(w.points[0]!);
+    out.push(`<polyline points="${w.points.map(p => `${p.x},${p.y}`).join(" ")}" ${stroke(color(w.id, t?.color ?? theme.wire), selected.has(w.id) || t ? 0.24 : 0.14)}${t?.dash ? ' stroke-dasharray="0.5 0.45"' : ""}/>`);
+  }
   for (const d of s.devices) out.push(deviceSvg(d, color(d.id, theme.ink), theme.mute));
   for (const p of s.pins) out.push(pinSvg(p, color(p.id, theme.ink), theme));
   const m = marks(s);
-  for (const p of m.junctions) out.push(`<circle cx="${p.x}" cy="${p.y}" r="0.24" fill="${theme.wire}"/>`);
+  for (const p of m.junctions) out.push(`<circle cx="${p.x}" cy="${p.y}" r="0.24" fill="${tint?.(p)?.color ?? theme.wire}"/>`);
   if (theme.open) for (const p of m.open) out.push(`<rect x="${p.x - 0.25}" y="${p.y - 0.25}" width="0.5" height="0.5" ${stroke(theme.open, 0.1)}/>`);
   return out.join("");
 }

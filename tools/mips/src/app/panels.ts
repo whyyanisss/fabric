@@ -112,7 +112,7 @@ export class Inspector {
     const s = sim!;
     const rows = Array.from(s.reg, (v, i) =>
       `<tr${previous && previous[i] !== v ? ' class="chg"' : ""}><th title="${REG_NAMES[i]}">r${i}</th><td>0x${hex8(v)}</td><td class="num">${v | 0}</td><td class="role">${REG_ROLES[i]}</td></tr>`);
-    const where = line === null || s.error !== null ? "" : ` <span>ligne ${line + 1}</span>`;
+    const where = line === null || s.error !== null ? "" : ` <span title="Ligne ${line + 1} du programme">L${line + 1}</span>`;
     this.body.innerHTML = `<dl class="state"><dt>PC</dt><dd>0x${hex8(s.pc)}${where}</dd><dt>HI</dt><dd>0x${hex8(s.hi)}</dd><dt>LO</dt><dd>0x${hex8(s.lo)}</dd><dt>Instructions</dt><dd>${s.steps}</dd></dl>
       <table class="regs"><thead><tr><th>reg</th><td>hexa</td><td class="num">décimal</td><td>rôle</td></tr></thead><tbody>${rows.join("")}</tbody></table>`;
   }
@@ -193,6 +193,22 @@ export class Console implements Terminal {
       this.log.firstElementChild!.remove();
     }
     this.log.scrollTop = this.log.scrollHeight;
+  }
+
+  rewind(chars: number, input: boolean): void {
+    const last = () => this.log.lastElementChild;
+    const drop = () => { this.length -= last()!.textContent!.length; last()!.remove(); };
+    while (last()?.className === "info" || last()?.className === "err") drop();
+    if (input && last()?.className === "inp") {
+      // Deux saisies de suite partagent le même bloc : seule la dernière ligne est retirée.
+      const text = last()!.textContent!, cut = text.slice(0, -1).lastIndexOf("\n") + 1;
+      if (cut) { last()!.textContent = text.slice(0, cut); this.length -= text.length - cut; } else drop();
+    }
+    while (chars > 0 && last()?.className === "out") {
+      const text = last()!.textContent!;
+      if (text.length <= chars) { chars -= text.length; drop(); }
+      else { last()!.textContent = text.slice(0, -chars); this.length -= chars; chars = 0; }
+    }
   }
 
   ask(kind: InputKind | null): void {

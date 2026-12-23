@@ -8,6 +8,17 @@ Sur le bureau, choisir un outil montre ses fichiers dans la même liste : les ou
 ranger dans des dossiers (clic droit ou glisser), les supprimer (`data/.corbeille/`, Ctrl+Z pour annuler). Un document
 SPEC emmène ses images et garde ses liens vers les sources Verilog.
 
+- **Chercher** : la liste filtre sur les noms ; à partir de trois lettres, elle cherche aussi dans le texte des documents.
+- **Ctrl+K**, dans un outil : aller à un autre document (nom ou mots du contenu), à un outil ou aux versions, sans repasser
+  par le lanceur. Maj+Entrée ouvre dans une nouvelle fenêtre.
+- **Épingler** : clic droit sur un fichier récent ; il reste en tête de la liste.
+- **Corbeille** : la ligne « corbeille » apparaît quand elle contient quelque chose ; Entrée remet un fichier à sa place.
+  Fabric ne la vide pas : pour cela, passe par l'Explorateur.
+- **Versions** : à l'ouverture, puis au plus toutes les dix minutes pendant le travail, Fabric garde une copie du document
+  dans `data/.versions/` (40 au plus par fichier). Clic droit ▸ Versions…, ou Ctrl+K puis « versions » : comparer,
+  restaurer, ouvrir une copie.
+- MIPS32 et Cellules CMOS s'enregistrent seuls, comme SPEC, dès que le document a un fichier.
+
 ```
 fabric/
   src-tauri/        coque native (Rust, minimale) : fichiers, polices de la machine, ouverture dans le système
@@ -31,6 +42,9 @@ fabric/
 **Ctrl+Espace**, dans le lanceur comme dans les outils, ouvre la liste de tâches (dans le lanceur, aussi par la ligne
 « tâches » ou le bas de la fenêtre) : Entrée ajoute, ↑↓ choisit, Entrée coche,
 F2 modifie, Suppr retire (Ctrl+Z reprend), Échap ferme. Elle est gardée dans `data/.taches.json`.
+
+Une échéance s'écrit dans la tâche : « pour vendredi », « avant le 12/01 », « @demain ». Les tâches datées passent devant, et
+la ligne « tâches » du lanceur résume la journée : retards, échéances du jour, prochain bloc de la semaine.
 
 L'onglet **Semaine** planifie semaine par semaine (← →). Chaque semaine commence vide : « partir de la semaine type » la
 remplit avec le modèle, « copier sur la suivante » la reporte, « vider » ôte ses blocs, Ctrl+Z annule. Tout est dans `data/.semaine.json`.
@@ -138,6 +152,9 @@ analysées par la coque Rust (`ttf-parser`).
 
 1. **Schéma** en transistors (NMOS, PMOS, VDD, GND, entrées, sorties, noms de nœuds, fils), ou un modèle INV, NAND,
    NOR, TGATE ; contrôle électrique (ERC) ; netlist SPICE tirée du schéma.
+   L'onglet **Logique** simule la cellule au niveau des interrupteurs : expression, table de vérité, et niveaux colorés
+   sur le schéma, où un clic sur une entrée change sa valeur. Z, conflits, niveaux dégradés et mémoire d'une bascule sont
+   signalés ; W, L et délais ne comptent pas (`core/logic.ts`).
 2. **Placement** : les transistors sont posés (diffusions partagées quand c'est possible), avec les rails et les plots.
 3. **Routage à la main** (fils, contacts, vias, métal 1 et 2), guidé par les liaisons manquantes — ou **Auto layout**,
    qui place et route tout seul (`core/autoroute.ts` ; au-delà d'une vingtaine de transistors, il peut laisser des
@@ -160,7 +177,8 @@ Un fichier `*.cell.json` contient les paramètres, les règles utilisées et le 
 
 - **Saisie** en colonnes Label / Opcode / Paramètres / Commentaires (`;` ouvre un commentaire), avec référence des
   instructions, aperçu du fichier et annulation.
-- **Exécution** continue ou pas à pas, points d'arrêt, delay slot au choix ; registres r0..r31, mémoire, code
+- **Exemples** à la création : somme, factorielle récursive, longueur d'une chaîne, tri, aléas du pipeline.
+- **Exécution** continue ou pas à pas (F7), retour en arrière (Maj+F7, dans les 20 000 premières instructions), points d'arrêt, delay slot au choix ; registres r0..r31, mémoire, code
   machine, console avec saisies ; export `.hex` du code et des données (`$readmemh`).
 - **Pipeline** à 5 étages (IFC, DEC, EXE, MEM, WBK) ou 7 (IFC1, IFC2, DEC, EXE, MEM1, MEM2, WBK) : chronogramme des
   instructions exécutées, suspensions, bypass, annulations, nombre de cycles avec et sans bypass et d'un pipeline à

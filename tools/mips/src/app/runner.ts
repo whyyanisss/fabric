@@ -3,7 +3,7 @@
 import { assemble, rowAt, type Program } from "../core/assembler.ts";
 import { AsmError } from "../core/expr.ts";
 import { hex8 } from "../core/isa.ts";
-import { Simulator, type InputKind } from "../core/simulator.ts";
+import { MAX_BACK, Simulator, type Executed, type InputKind } from "../core/simulator.ts";
 import { tracePipelines, type Traces } from "../core/trace.ts";
 import type { Store } from "./store.ts";
 
@@ -12,6 +12,8 @@ export type Tone = "out" | "err" | "inp" | "info";
 export interface Terminal {
   clear(): void;
   write(text: string, tone: Tone): void;
+  /** Retire la fin de ce qui est affiché : messages, dernière saisie (`input`), puis `chars` caractères du programme. */
+  rewind(chars: number, input: boolean): void;
   /** Affiche (ou retire, avec null) le champ de saisie. */
   ask(kind: InputKind | null): void;
 }
@@ -36,6 +38,8 @@ export class Runner {
   running = false;
   delaySlot = false;
   status = { text: "Prêt : F5 exécuter, F7 pas à pas", error: false };
+  /** Instructions exécutées, pour refaire le chronogramme après un retour en arrière. */
+  private past: Executed[] = [];
   private stamp = "";
   private lines = 0;
   private chars = 0;
@@ -105,12 +109,44 @@ export class Runner {
     this.program = program;
     this.stamp = stamp;
     this.sim = new Simulator(program, { delaySlot: this.delaySlot });
-    this.pipes = tracePipelines(this.sim, 400);
+    this.past = [];
+    this.trace();
     this.lines = this.chars = 0;
     this.out.clear();
     this.say(`Assemblé : ${program.words.length} mots de code, ${program.data.length} octets de données`);
     this.hooks.changed(false);
     return true;
+  }
+
+  /** Branche des chronogrammes neufs, qui rejouent ce qui est déjà exécuté. */
+  private trace(): void {
+    const sim = this.sim!;
+    this.pipes = tracePipelines(sim, 400, this.past);
+    const feed = sim.onExecute!;
+    sim.onExecute = e => {
+      if (sim.steps <= MAX_BACK) this.past.push({ ...e });
+      feed(e);
+    };
+  }
+
+  get canBack(): boolean { return !this.running && !!this.sim?.canBack && this.store.signature() === this.stamp; }
+
+  /** Revient avant la dernière instruction : registres, mémoire, console et chronogramme. */
+  back(): void {
+    const sim = this.sim;
+    if (this.running || !sim || this.store.signature() !== this.stamp) return;
+    if (!sim.canBack) {
+      this.say(sim.steps > MAX_BACK ? `Retour impossible après ${MAX_BACK.toLocaleString("fr-FR")} instructions : F6 pour repartir du début` : "Déjà au début du programme");
+      this.hooks.changed(false);
+      return;
+    }
+    const before = sim.reg.slice();
+    this.halt();
+    const undone = sim.back()!;
+    this.previous = before;
+    this.out.rewind(undone.printed, undone.asked);
+    if (undone.retired) { this.past.pop(); this.trace(); }
+    this.settle(false);
   }
 
   reset(): void {

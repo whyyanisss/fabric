@@ -30,7 +30,7 @@ function buildShell(): void {
         autocomplete="off" aria-autocomplete="list" aria-controls="qhelp"><div id="qhelp" class="ctxmenu" role="listbox" hidden></div></span>
       <button id="filters" aria-haspopup="true">Filtres</button>
       <span class="grow"></span>
-      <button id="paste" title="Copie toute la page d'une annonce (LinkedIn, Workday, CEA…), puis colle-la ici">⎘ Coller</button>
+      <button id="paste" title="Copie toute la page d'une annonce (LinkedIn, Workday, CEA…), puis colle-la ici">Coller</button>
       <button id="profile" title="Mon profil SESI : UE, compétences, contrats, signature et projet phare">Profil</button>
       <button id="refresh" class="p" title="Récupérer les nouvelles annonces chez les employeurs">↻ Actualiser</button>
       <button id="menu" class="icon" title="Plus d'actions" aria-haspopup="true">⋯</button>

@@ -31,7 +31,9 @@ const builds = [
   // Apparence (thème et bassin) : script classique, exécuté en tête de page avant le premier affichage.
   { ...common, entryPoints: [join(rootDir, "sdk/look.ts")], outfile: join(dist, "look.js"), format: "iife", platform: "browser" },
   // Liste de tâches (Ctrl+Espace) : en tête de page aussi, pour recevoir les touches avant les outils.
-  { ...common, entryPoints: [join(rootDir, "sdk/tasks.ts")], outfile: join(dist, "tasks.js"), format: "iife", platform: "browser" }
+  { ...common, entryPoints: [join(rootDir, "sdk/tasks.ts")], outfile: join(dist, "tasks.js"), format: "iife", platform: "browser" },
+  // Passage rapide d'un document à l'autre (Ctrl+K dans un outil) : même raison.
+  { ...common, entryPoints: [join(rootDir, "sdk/palette.ts")], outfile: join(dist, "palette.js"), format: "iife", platform: "browser" }
 ];
 
 /* Icône de la fenêtre. */
@@ -39,7 +41,7 @@ copyFileSync(join(rootDir, "src-tauri/icons/128x128@2x.png"), join(dist, "icon.p
 // Edge garde les icônes en cache par adresse : elle change avec l'image.
 const iconVersion = createHash("sha1").update(readFileSync(join(dist, "icon.png"))).digest("hex").slice(0, 8);
 /** Icône et apparence commune, ajoutées en tête de chaque page. */
-const addIcon = (file, up) => writeFileSync(file, readFileSync(file, "utf8").replace("<head>", `<head>\n<link rel="icon" type="image/png" href="${up}icon.png?v=${iconVersion}">\n<script src="${up}look.js"></script>\n<script src="${up}tasks.js"></script>`));
+const addIcon = (file, up) => writeFileSync(file, readFileSync(file, "utf8").replace("<head>", `<head>\n<link rel="icon" type="image/png" href="${up}icon.png?v=${iconVersion}">\n<script src="${up}look.js"></script>\n<script src="${up}tasks.js"></script>\n<script src="${up}palette.js"></script>`));
 addIcon(join(dist, "index.html"), "");
 
 /* ---------- Extensions VS Code ---------- */

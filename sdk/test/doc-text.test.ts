@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findIn, textsOf } from "../search.ts";
+import { findIn, textsOf } from "../doc-text.ts";
 
 const doc = JSON.stringify({
   pages: [{ id: "p1", name: "Page 1" }],
