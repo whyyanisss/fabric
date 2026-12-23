@@ -10,9 +10,10 @@ export interface FontFamilyEntry { name: string; mono: boolean; faces: number }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
 
-export function openFontDialog(anchor: HTMLElement, current: Record<Family, string>, list: FontFamilyEntry[] | null, submit: (f: { sans: string; mono: string }) => void): void {
+export function openFontDialog(anchor: HTMLElement, current: Record<Family, string>, list: FontFamilyEntry[] | null, own: { n: number; on: boolean }, submit: (f: { sans: string; mono: string; all: boolean }) => void): void {
   const el = popover(anchor, "fontdlg");
   const c = { ...current };
+  let all = own.on; // textes qui ont leur propre police : la perdent-ils ?
   const opts = (k: Family) => {
     const all = list ?? [];
     // Code : polices à chasse fixe seulement, sans quoi les colonnes ne s'alignent plus.
@@ -29,11 +30,13 @@ export function openFontDialog(anchor: HTMLElement, current: Record<Family, stri
     el.innerHTML = `<h6>Polices du document</h6>
       <p class="cd-sub" title="Polices de la machine et du dossier fonts/ du document. Polices variables exclues. Absente ailleurs : la police embarquée la remplace.">${list ? `${list.length} familles disponibles` : "Recherche…"}</p>
       ${row("sans", "Texte")}${row("mono", "Code")}
+      ${own.n ? `<label class="chk"><input type="checkbox" data-all${all ? " checked" : ""}> Aussi ${own.n > 1 ? `les ${own.n} textes qui ont leur propre police` : "le texte qui a sa propre police"}</label>` : ""}
       <div class="actions"><button data-go="cancel">Annuler</button><button class="p" data-go="ok">Appliquer</button></div>`;
   };
   draw();
   el.addEventListener("input", e => {
     const t = e.target as HTMLInputElement;
+    if (t.dataset.all !== undefined) { all = t.checked; return; }
     if (!t.dataset.f) return;
     c[t.dataset.f as Family] = t.value;
     const prev = el.querySelector<HTMLElement>(`.fd-${t.dataset.f}`);
@@ -51,7 +54,7 @@ export function openFontDialog(anchor: HTMLElement, current: Record<Family, stri
         return (list ?? []).find(f => f.name.toLowerCase() === v.toLowerCase())?.name ?? (v.toLowerCase() === DEFAULT_FAMILIES[k].toLowerCase() ? DEFAULT_FAMILIES[k] : v);
       };
       closePopover();
-      submit({ sans: fix("sans"), mono: fix("mono") });
+      submit({ sans: fix("sans"), mono: fix("mono"), all });
     }
   });
 }

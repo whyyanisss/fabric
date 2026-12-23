@@ -3,6 +3,7 @@ import type { HostMessage } from "../../shared/protocol.ts";
 import { swapFonts } from "../services/fontLoader.ts";
 import type { SpecDocument } from "../../core/model/types.ts";
 import { openFontDialog, type FontFamilyEntry } from "../dialogs/fontDialog.ts";
+import { followDocFonts, ownFontTexts } from "../../core/model/docFont.ts";
 import { DEFAULT_FAMILIES, EXTRA_FAMILIES, docFamilies, familiesKey, type ExtraFamily } from "../../core/text/fonts.ts";
 import { render } from "../app/chrome.ts";
 import { $, edit, flash, fonts, objects, sel, sync, vscode } from "../app/context.ts";
@@ -71,23 +72,24 @@ export function fontSlot(d: SpecDocument, name: string): { slot: ExtraFamily; ex
 }
 
 /**
- * Polices supplémentaires chargées avant que le document ne les demande : le texte qui les emploie est mesuré juste.
- * `releaseExtra` une fois le document modifié (ou l'action abandonnée).
+ * Polices chargées avant que le document ne les demande : le texte qui les emploie est mesuré juste.
+ * `releaseFonts` une fois le document modifié (ou l'action abandonnée).
  */
-let ahead: string[] | null = null;
+type DocFonts = NonNullable<SpecDocument["meta"]["fonts"]>;
+let ahead: DocFonts | null = null;
 let loaded: (() => void)[] = [];
 
-export async function loadExtra(extra: string[]): Promise<void> {
+export async function loadFonts(f: DocFonts): Promise<void> {
   if (!sync.doc) return;
-  ahead = extra;
+  ahead = { ...sync.doc.meta.fonts, ...f };
   checkFonts(sync.doc);
   if (fontsLoaded !== fontsRequested) await Promise.race([new Promise<void>(res => loaded.push(res)), new Promise(res => setTimeout(res, 5000))]);
 }
-export function releaseExtra(): void { ahead = null; }
+export function releaseFonts(): void { ahead = null; }
 
 /** Le document demande d'autres familles que celles chargées : l'hôte envoie leurs octets (message « fonts »). */
 export function checkFonts(doc: SpecDocument): void {
-  const own = ahead ? { ...doc.meta.fonts, extra: ahead } : doc.meta.fonts;
+  const own = ahead ?? doc.meta.fonts;
   const want = docFamilies({ meta: { ...(own ? { fonts: own } : {}) } }), key = familiesKey(want);
   if (key === fontsRequested) return;
   fontsRequested = key;
@@ -104,8 +106,10 @@ export function showFontDialog(): void {
   const doc = sync.doc;
   fontDialogWanted = false;
   if (!doc) return;
-  openFontDialog($("#docbtn"), docFamilies(doc), fontList, f => {
+  const own = ownFontTexts(doc).length, texts = Object.values(doc.objects).filter(o => o.type === "text").length;
+  openFontDialog($("#docbtn"), docFamilies(doc), fontList, { n: own, on: own * 2 > texts }, f => {
     edit(d => {
+      if (f.all) followDocFonts(d, name => fontList?.find(x => x.name === name)?.mono ?? /mono|courier|consol/i.test(name));
       const sans = f.sans !== DEFAULT_FAMILIES.sans ? f.sans : undefined, mono = f.mono !== DEFAULT_FAMILIES.mono ? f.mono : undefined;
       const extra = d.meta.fonts?.extra;
       if (!sans && !mono && !extra?.length) delete d.meta.fonts;

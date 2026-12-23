@@ -195,7 +195,11 @@ export function inkMap(px: Uint8ClampedArray, w: number, h: number, mm: number, 
 
 /** Marge du bas d'une page reprise : le pied de page (numéro, date…) est dedans, le contenu au-dessus. */
 export function footMargin(boxes: (PdfBox & { line: boolean })[], H: number): number {
-  const isFoot = (b: PdfBox & { line: boolean }) => b.line && b.y > 0.9 * H;
-  const end = Math.max(0, ...boxes.filter(b => !isFoot(b)).map(b => b.y + b.h)), foot = Math.min(H, ...boxes.filter(isFoot).map(b => b.y));
-  return Math.round(foot < H && end < foot - 2 ? H - foot + 1 : Math.max(3, Math.min(15, H - Math.max(end, foot < H ? Math.max(...boxes.map(b => b.y + b.h)) : 0))));
+  if (!boxes.length) return 15;
+  // Le pied : les lignes les plus basses, collées entre elles et nettement détachées du reste.
+  const rest = [...boxes].sort((a, b) => b.y - a.y), end = () => Math.max(0, ...rest.map(b => b.y + b.h));
+  let foot = H;
+  while (rest[0]?.line && rest[0].y > 0.9 * H && (foot === H || rest[0].y + rest[0].h > foot - 3)) foot = rest.shift()!.y;
+  if (foot < H && end() < foot - 4) return Math.round(H - foot + 1);
+  return Math.round(Math.max(3, Math.min(15, H - Math.max(...boxes.map(b => b.y + b.h)))));
 }

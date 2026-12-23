@@ -2,14 +2,13 @@ import type { HostMessage } from "../../shared/protocol.ts";
 import { fullBox, imageProps } from "../../core/images/image.ts";
 import { blockAt, type Erased, type PdfBlock } from "../../core/images/pdfPage.ts";
 import { footMargin, inkColors } from "../../core/images/pdfSplit.ts";
-import { PAGE_SIZES, deleteObjects, insertPage, newId, type SpecObject } from "../../core/model/index.ts";
+import { PAGE_SIZES, deleteObjects, insertPage, newId, type SpecDocument, type SpecObject } from "../../core/model/index.ts";
 import { TEXT_SIZE, layoutTextObject, textContent } from "../../core/scene/scene.ts";
 import { PT_MM } from "../../core/text/styles.ts";
 import { plainDoc, plainText, type RtDoc } from "../../core/text/index.ts";
 import { currentPage, edit, flash, fonts, sel, sync, vscode, workspace } from "../app/context.ts";
-import { fontSlot, loadExtra, releaseExtra } from "./docFonts.ts";
+import { fontSlot, loadFonts, releaseFonts } from "./docFonts.ts";
 import { assetUrls } from "./images.ts";
-import { undo } from "./objects.ts";
 import { openEditor } from "./text.ts";
 
 /**
@@ -43,36 +42,45 @@ export async function sendPdf(file: File): Promise<void> {
 
 type PdfPage = Extract<HostMessage, { type: "pdfPages" }>["pages"][number];
 
-/** Emplacements des polices d'un PDF, les plus employées d'abord (3 au plus par document). */
-function slotsOf(pages: PdfPage[]): { slots: Map<string, string>; extra: string[] | null } {
-  const use = new Map<string, number>(), slots = new Map<string, string>();
-  for (const b of pages.flatMap(p => p.texts)) if (b.family) use.set(b.family, (use.get(b.family) ?? 0) + b.lines.join("").length);
-  let d = sync.doc!, extra: string[] | null = null;
-  for (const [family] of [...use].sort((a, b) => b[1] - a[1])) {
+const isBlank = (d: SpecDocument): boolean => d.pages.length === 1 && !d.pages[0]!.order.length && d.pages[0]!.kind === "page";
+
+/**
+ * Polices d'un PDF : la principale suit celle du document (qui la prend s'il est vide), comme les listings celle du code ;
+ * les autres ont leur emplacement, les plus employées d'abord (3 au plus par document).
+ */
+function fontsOf(pages: PdfPage[]): { slots: Map<string, string>; fonts: NonNullable<SpecDocument["meta"]["fonts"]> } {
+  const count = (of: (b: PdfBlock) => string | undefined) => {
+    const use = new Map<string, number>();
+    for (const b of pages.flatMap(p => p.texts)) { const f = of(b); if (f) use.set(f, (use.get(f) ?? 0) + b.lines.join("").length); }
+    return [...use].sort((a, b) => b[1] - a[1]).map(([f]) => f);
+  };
+  const [main, ...others] = count(b => b.family), [mono] = count(b => b.mono), slots = new Map<string, string>();
+  let d = sync.doc!;
+  if (isBlank(d)) d = { ...d, meta: { ...d.meta, fonts: { ...d.meta.fonts, ...(main ? { sans: main } : {}), ...(mono ? { mono } : {}) } } };
+  for (const family of others) {
     const s = fontSlot(d, family);
     if (!s) continue;
     slots.set(family, s.slot);
-    extra = s.extra;
     // L'emplacement est pris : la police suivante ne le réemploie pas.
-    d = { ...d, meta: { ...d.meta, fonts: { ...d.meta.fonts, extra } }, objects: { ...d.objects, [family]: { type: "text", style: { font: s.slot } } as unknown as SpecObject } };
+    d = { ...d, meta: { ...d.meta, fonts: { ...d.meta.fonts, extra: s.extra } }, objects: { ...d.objects, [family]: { type: "text", style: { font: s.slot } } as unknown as SpecObject } };
   }
-  return { slots, extra };
+  return { slots, fonts: d.meta.fonts ?? {} };
 }
 
 /** Pages lues par l'hôte : après la page courante, ou à la place d'un document encore vide. */
 export async function onPdfPages(m: Extract<HostMessage, { type: "pdfPages" }>): Promise<void> {
   if (!sync.doc || !sync.editable || !m.pages.length || !fonts) return;
   for (const p of m.pages) if (p.asset) assetUrls.set(p.asset.path, p.dataUrl);
-  const { slots, extra } = slotsOf(m.pages), here = currentPage()?.id;
+  const { slots, fonts: own } = fontsOf(m.pages), here = currentPage()?.id;
   let first = "";
   try {
-    if (extra) await loadExtra(extra);
+    await loadFonts(own);
     if (!sync.doc || !sync.editable) return;
     edit(d => {
-      const blank = d.pages.length === 1 && !d.pages[0]!.order.length && d.pages[0]!.kind === "page" ? d.pages[0]! : null;
+      const blank = isBlank(d) ? d.pages[0]! : null;
       let at = blank ? 1 : d.pages.findIndex(p => p.id === here) + 1 || d.pages.length;
       if (m.source) d.assets[m.source.id] = m.source;
-      if (extra) d.meta.fonts = { ...d.meta.fonts, extra };
+      if (Object.keys(own).length) d.meta.fonts = own;
       m.pages.forEach((p, i) => {
         const wide = p.w > p.h, near = (a: number, b: number) => Math.abs(a - b) < 1;
         const named = (["A4", "A3", "A5", "Letter"] as const).find(k => near(PAGE_SIZES[k].w, Math.min(p.w, p.h)) && near(PAGE_SIZES[k].h, Math.max(p.w, p.h)));
@@ -86,7 +94,7 @@ export async function onPdfPages(m: Extract<HostMessage, { type: "pdfPages" }>):
       });
       if (blank) d.pages.splice(d.pages.indexOf(blank), 1);
     }, true);
-  } finally { releaseExtra(); }
+  } finally { releaseFonts(); }
   requestAnimationFrame(() => workspace.scrollToPage(first));
 }
 
@@ -160,7 +168,7 @@ export function pdfDoubleClick(under: Element, clientX: number, clientY: number)
   const at = workspace.pageAt(clientX, clientY);
   if (at?.pageId === o.page && !busy) {
     busy = true;
-    void editAt(o.id, at.x, at.y).catch(e => { console.error("[spec] pdf", e); flash("Texte du PDF illisible."); }).finally(() => { busy = false; releaseExtra(); });
+    void editAt(o.id, at.x, at.y).catch(e => { console.error("[spec] pdf", e); flash("Texte du PDF illisible."); }).finally(() => { busy = false; releaseFonts(); });
   }
   return true;
 }
@@ -179,7 +187,7 @@ async function editAt(id: string, x: number, y: number): Promise<void> {
 
 async function slotOf(family: string): Promise<ReturnType<typeof fontSlot>> {
   const d = sync.doc!, slot = family ? fontSlot(d, family) : null;
-  if (slot) await loadExtra(slot.extra);
+  if (slot) await loadFonts({ extra: slot.extra });
   return slot;
 }
 
@@ -229,7 +237,7 @@ async function editBlock(id: string, b: PdfBlock, full: { x: number; y: number; 
     if (!cur) return;
     sync.flush();
     // Rien changé : la page d'origine revient. Tout effacé : le paragraphe reste effacé, sans zone vide.
-    if (signature(textContent(cur)) === before && sync.historyDepth <= depth + 2) { while (sync.historyDepth > depth) undo(); }
+    if (signature(textContent(cur)) === before && sync.historyDepth <= depth + 2) { while (sync.historyDepth > depth && sync.undo()); }
     else if (!plainText(textContent(cur)).trim()) sync.update(d => { deleteObjects(d, [t.id]); }, true);
   });
 }

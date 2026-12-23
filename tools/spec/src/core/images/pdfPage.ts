@@ -47,7 +47,9 @@ export interface PdfBlock extends PdfBox {
   base: number;
   size: number;
   lead: number;
+  /** Police ; vide pour un listing : c'est la police de code du document, `mono` celle du PDF. */
   family: string;
+  mono?: string;
   align: "left" | "center" | "justify";
   /** Place disponible pour la zone de texte. */
   left: number;
@@ -156,7 +158,7 @@ function inline(l: Line, block: Line): RtInline[] {
     if (small && dy < -0.15 * l.size) marks.push({ type: "sup" });
     else if (small && dy > 0.02 * l.size) marks.push({ type: "sub" });
     else if (Math.abs(p.size / block.size - 1) > 0.12) marks.push({ type: "size", attrs: { size: Math.round(105 * p.size / block.size) / 10 } });
-    if (p.font.mono && !block.font.mono) marks.push({ type: "code" });
+    if (p.font.mono) marks.push({ type: "code" });
     const prev = out.at(-1);
     if (prev?.type === "text" && JSON.stringify(prev.marks ?? []) === JSON.stringify(marks)) prev.text += text;
     else out.push({ type: "text", text, ...(marks.length ? { marks } : {}) });
@@ -234,7 +236,7 @@ export function pdfBlocks(pieces: PdfPiece[], W: number): PdfBlock[] {
     blocks.push({
       x, y, w: r - x, h: Math.max(...erase.map(e => e.y + e.h)) - y,
       base: l.base, size: l.size, lead: ls.length > 1 ? (ls.at(-1)!.base - l.base) / (ls.length - 1) / l.size : 1.2,
-      family: l.font.family, align: centered ? "center" : flush ? "justify" : "left",
+      family: mono ? "" : l.font.family, ...(mono ? { mono: l.font.family } : {}), align: centered ? "center" : flush ? "justify" : "left",
       // Une ligne seule peut s'allonger jusqu'au bord de sa colonne ; un paragraphe garde sa largeur, à un cheveu près.
       left: centered ? x - room : x, width: centered ? r - x + 2 * room : ls.length > 1 && !mono ? Math.max(r, right) - x + 0.4 : Math.max((r - x) * 1.06 + 2, mono ? 0 : free - x),
       erase, lines: ls.map(textOf), ...(stacked(ls) || ls.some(o => o.pieces.some(p => p.odd)) ? { odd: true } : {}), content

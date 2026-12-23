@@ -56,6 +56,7 @@ test("PDF en objets : le pied de page tient dans la marge", () => {
   const b = (y: number, h: number, line = true) => ({ x: 20, y, w: 50, h, line });
   assert.equal(footMargin([b(50, 40, false), b(285, 5)], 297), 13);
   assert.equal(footMargin([b(50, 40, false)], 297), 15);
+  assert.equal(footMargin([b(50, 40, false), b(274, 6), b(288, 4), b(288.2, 4)], 297), 10, "un titre en bas de page n'est pas un pied");
   assert.equal(footMargin([b(200, 90, false)], 297), 7);
 });
 

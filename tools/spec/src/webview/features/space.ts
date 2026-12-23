@@ -1,5 +1,5 @@
-import { breakBelow, shiftBelow, spaceLine } from "../../core/model/space.ts";
-import { flash, pointer, sel, sync, workspace } from "../app/context.ts";
+import { joinNext, pushBelow, shiftBelow, spaceLine } from "../../core/model/space.ts";
+import { flash, pointer, sel, sync } from "../app/context.ts";
 
 /**
  * Ctrl+Entrée : ouvre un carreau d'espace sous la souris (touche tenue : en continu), tout ce qui est plus bas descend.
@@ -15,14 +15,19 @@ export function openSpace(dir: 1 | -1, repeat: boolean): void {
 export function spaceAt(pageId: string, y: number, dir: 1 | -1, repeat = false): void {
   const doc = sync.doc;
   if (!doc || !sync.editable) return;
-  let done: number | null = 0;
-  sync.update(d => { done = shiftBelow(d, pageId, y, dir * d.settings.grid.size); }, `space:${pageId}:${dir}`);
-  if (done === null) flash("Rien à décaler plus bas.");
-  else if (done === 0 && dir > 0 && !repeat) {
-    let id = "";
-    sync.update(d => { id = breakBelow(d, pageId, y)?.id ?? ""; }, true);
-    if (id) { requestAnimationFrame(() => workspace.scrollToPage(id)); flash("Page pleine : la suite passe sur une nouvelle page."); }
-    else flash("Page pleine, et un fil relie les deux parties.");
+  const step = `space:${pageId}:${dir}`, mm = doc.settings.grid.size;
+  if (dir > 0) {
+    let r: ReturnType<typeof pushBelow> = null;
+    sync.update(d => { r = pushBelow(d, pageId, y, mm); }, step);
+    const done = r as ReturnType<typeof pushBelow>;
+    if (done === null) flash("Rien à décaler plus bas.");
+    else if (done === "wire") flash("Page pleine, et un fil relie les deux parties.");
+    else if (done === "full") flash("Page pleine.");
+    else if (done.to) flash(done.created ? "Page pleine : la fin passe sur une nouvelle page." : "Page pleine : la fin passe sur la page suivante.");
+  } else {
+    let done: number | null = 0, joined = false;
+    sync.update(d => { done = shiftBelow(d, pageId, y, -mm); if (!done && !repeat) joined = joinNext(d, pageId, y, mm); }, step);
+    if (done === null && !joined) flash("Rien à remonter.");
   }
   sel.draw();
 }
