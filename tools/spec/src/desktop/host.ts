@@ -4,11 +4,13 @@ import { extOf, isImageMime } from "../core/images/image.ts";
 import { PDF_MIME } from "../core/images/pdfPage.ts";
 import type { SpecDocument } from "../core/model/types.ts";
 import {
-  addRecent, files, fs, fromBase64, keepVersion, openDialog, path, saveDialog, sha1Hex, shell, toBase64, ui, watchFiles, win
+  addRecent, files, fs, fromBase64, keepVersion, listTools, openDialog, openTool, path, saveDialog, sha1Hex, shell, toBase64, ui, watchFiles, win
 } from "../../../../sdk/index.ts";
 import { documentFonts, fontIndex, packFonts } from "./fonts.ts";
 import { LibraryService } from "./library.ts";
 import { receivePhotos } from "./phone.ts";
+import { scan, stem } from "../../../../sdk/find.ts";
+import { Places, readLink } from "../../../../sdk/places.ts";
 import { Autosave } from "../../../../sdk/autosave.ts";
 import { readDefaults, watchDefaults, writeDefault } from "./defaults.ts";
 import { assetDataUrl, exportImage, exportJson, exportNotebook, exportPdf, type DocRef } from "./exports.ts";
@@ -84,6 +86,19 @@ export class SpecHost {
     });
   }
 
+  /** Suit un lien : le document cité (retrouvé par son nom s'il a changé de dossier), ou une page web. */
+  private async follow(href: string): Promise<void> {
+    const l = readLink(href);
+    if (!l) { if (/^https?:/i.test(href)) window.open(href, "_blank", "noopener"); return; }
+    const root = await files.dataDir(), all = (await scan(fs, root)).filter(f => !f.dir);
+    const to = all.find(f => f.rel === l.rel) ?? all.find(f => path.basename(f.path) === l.rel.split("/").at(-1));
+    const tool = to && (await listTools()).find(t => t.id === "spec");
+    if (!tool) { ui.toast(`« ${stem(l.rel)} » est introuvable.`, { kind: "warn" }); return; }
+    await openTool(tool, { file: to.path, at: l.at });
+  }
+
+  private readonly places = new Places(fs);
+
   private async handle(msg: WebviewMessage): Promise<void> {
     switch (msg.type) {
       case "ready":
@@ -143,6 +158,15 @@ export class SpecHost {
         if (wanted.length) await this.offerFolder();
         break;
       }
+      case "listPlaces": {
+        const root = await files.dataDir(), all = (await scan(fs, root)).filter(f => !f.dir && f.path.toLowerCase().endsWith(".spec.json") && path.normalize(f.path) !== path.normalize(this.file));
+        const found = await this.places.of(all.map(f => f.path));
+        this.post({ type: "places", docs: all.map(f => ({ rel: f.rel, name: stem(f.path), places: found.get(f.path) ?? [] })) });
+        break;
+      }
+      case "follow":
+        await this.follow(msg.href);
+        break;
       case "listFonts": {
         const fams = [...(await fontIndex(this.dir)).values()]
           .map(f => ({ name: f.name, mono: f.mono, faces: f.faces.length }))

@@ -1,6 +1,9 @@
 import { blankTable, createTable } from "../../core/tables/tables.ts";
 import type { SpecDocument, SpecObject } from "../../core/model/types.ts";
-import { layoutTextFull, embedsOf, isFlow } from "../../core/text/textobject.ts";
+import type { Phrase } from "../../core/library/phrase.ts";
+import { union } from "../../core/geometry/geometry.ts";
+import { boundsOf, groupObjects } from "../../core/model/objectOps.ts";
+import { SCHEMA, layoutTextFull, embedsOf, isFlow } from "../../core/text/textobject.ts";
 import type { RtBlock, RtDoc } from "../../core/text/richtext.ts";
 import { edit, flash, fonts, sel, sync } from "../app/context.ts";
 import type { MenuItem } from "../dialogs/menu.ts";
@@ -99,15 +102,43 @@ export function insertTableInText(): void {
   const id = editingId ?? (sel.ids.length === 1 ? sel.ids[0]! : null);
   const t = id ? doc.objects[id] : undefined;
   if (!t || t.type !== "text" || t.locked) { flash("Sélectionnez un texte (ou modifiez-le) pour y ancrer un tableau."); return; }
-  const editing = !!editor && editingId === t.id;
   const tbl = withDefaults(createTable(t.page, t.x, t.y, { ...blankTable(3, 3, Math.min(t.w, 150)), headerRows: 1 }, fonts));
-  edit(d => {
+  if (editor && editingId === t.id) {
+    put(d => { d.objects[tbl.id] = tbl; d.pages.find(p => p.id === t.page)?.order.push(tbl.id); });
+    editor.insertEmbed(tbl.id, tbl.h, "Tableau");
+  } else edit(d => {
     d.objects[tbl.id] = tbl;
     d.pages.find(p => p.id === t.page)?.order.push(tbl.id);
-    if (editing) return; // le repère est posé dans l'éditeur ouvert, validé à sa fermeture
     const x = d.objects[t.id]!;
     withContent(x, [...contentOf(x).content, { type: "embed", attrs: { ref: tbl.id, h: tbl.h, dx: 0, kind: "Tableau" } }]);
   });
-  if (editing) editor!.insertEmbed(tbl.id, tbl.h, "Tableau");
   flash("Tableau ancré : double-clic dessus pour le remplir, Échap pour voir le texte reprendre sa place.");
+}
+
+/** Pose des objets pendant qu'on écrit : l'éditeur reste ouvert (`edit` le fermerait). */
+const put = (fn: (d: SpecDocument) => void) => { sync.update(fn, true); };
+
+/** « / » suivi d'une phrase : ce qu'elle décrit est ancré après le paragraphe du curseur ; un schéma y reste d'un bloc. */
+export function insertPhraseInText(p: Phrase): void {
+  const id = editingId, t = id ? sync.doc?.objects[id] : undefined;
+  if (!t || !editor || !fonts || t.type !== "text") return;
+  let ref = "", h = 0, kind = "";
+  put(d => {
+    // Composé sur une page vide : rien autour ne le déforme, le texte fait ensuite sa place.
+    const blank = structuredClone(d), page = blank.pages.find(q => q.id === t.page)!;
+    page.order = [];
+    const ids = p.put(blank, t.page, t.x, page.margins[0], fonts!);
+    for (const i of ids) d.objects[i] = blank.objects[i]!;
+    d.pages.find(q => q.id === t.page)!.order.push(...page.order);
+    const objs = ids.map(i => d.objects[i]!), solid = objs.filter(o => o.type !== "connector");
+    for (const o of solid) withDefaults(o);
+    if (!solid.length) return;
+    ref = solid[0]!.id;
+    kind = solid.length > 1 ? SCHEMA : KINDS[solid[0]!.type] ?? "";
+    if (solid.length > 1) groupObjects(d, ids);
+    h = solid.length > 1 ? union(solid.map(boundsOf))!.h : solid[0]!.h;
+  });
+  if (!ref) return;
+  editor.insertEmbed(ref, Math.round(h * 1e4) / 1e4, kind);
+  editor.save(); // l'objet prend sa place tout de suite
 }

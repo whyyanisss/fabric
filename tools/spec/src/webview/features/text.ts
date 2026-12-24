@@ -13,7 +13,8 @@ import { CSS_FAMILY } from "../../core/text/fonts.ts";
 import { codeProps, DEFAULT_CODE_SIZE, type CodeProps } from "../../core/code/code.ts";
 import { codesOf, mapCode, rememberCode, type CodePatch } from "../editor/codeBlock.ts";
 import { TextEditor, type MathHooks } from "../editor/textEditor.ts";
-import { insertTableInText } from "./embed.ts";
+import { linkChoices } from "./links.ts";
+import { insertPhraseInText, insertTableInText } from "./embed.ts";
 import { spaceAt } from "./space.ts";
 import { sendImageFile } from "./images.ts";
 import { PX_PER_MM } from "../canvas/workspace.ts";
@@ -76,7 +77,7 @@ export function openCellEditor(id: string, r: number, c: number, selectAll = fal
   const write = (json: RtDoc) => sync.update(d => { const x = d.objects[id]!; x.props = setCells(tableProps(x), r, c, r, c, { text: json }) as unknown as Record<string, unknown>; }, true);
   const fill = cell.fill ?? (box.header ? st.headerFill : p.zebra && !box.outside && (r - p.headerRows) % 2 === 1 ? st.zebraFill : "#FFFFFF");
   editor = new TextEditor({
-    fonts, onState: () => props.render(), math: mathHooks, host: wrap, scale: PX_PER_MM * zoom, x: o.x + box.x + box.padL, y: o.y + box.y,
+    fonts, onState: () => props.render(), math: mathHooks, links: linkChoices, host: wrap, scale: PX_PER_MM * zoom, x: o.x + box.x + box.padL, y: o.y + box.y,
     w: (box.w - box.padL - box.padR) / (CELL_SCALE * textScale(o)), textScale: CELL_SCALE * textScale(o), content: cell.text,
     valign: { frameH: box.h }, align: box.align, color: box.header ? st.headerText : st.textColor, background: fill, selectAll, cell: box.outside ? "title" : "cell",
     onTab: back => {
@@ -156,7 +157,7 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
     }
   }, true);
   editor = new TextEditor({
-    fonts, onState: () => props.render(), math: mathHooks, onTable: () => insertTableInText(), onImage: f => void sendImageFile(f, { pageId: o.page, x: o.x, y: o.y, text: o.id }), host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
+    fonts, onState: () => props.render(), math: mathHooks, onTable: () => insertTableInText(), links: linkChoices, ...(o.type === "text" ? { onPhrase: p => insertPhraseInText(p) } : {}), onImage: f => void sendImageFile(f, { pageId: o.page, x: o.x, y: o.y, text: o.id }), host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
     onSpace: (dir, clientY) => { const pageId = atPage?.id ?? o.page; spaceAt(pageId, workspace.toPage(pageId, 0, clientY).y, dir); },
     onSave: json => { if (sync.doc?.objects[id]) write(json); },
     onLate: (json, raw) => {

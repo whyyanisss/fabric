@@ -1,6 +1,6 @@
 import type { Id, Page, SpecDocument, SpecObject } from "./types.ts";
 import { connectorProps, endObject, isFree, type End } from "../connectors/connectors.ts";
-import { embedsOf, isFlow } from "../text/textobject.ts";
+import { SCHEMA, embedsOf, isFlow } from "../text/textobject.ts";
 import { boundsOf, expandGroups, moveObjects, moveToPage } from "./objectOps.ts";
 import { deletePage, insertPage, setupOf } from "./pageOps.ts";
 
@@ -34,7 +34,7 @@ export function spaceLine(doc: SpecDocument, pageId: Id, x: number, y: number): 
 function below(doc: SpecDocument, pageId: Id, y: number): Below | null {
   const page = doc.pages.find(p => p.id === pageId);
   if (!page) return null;
-  const anchored = new Set(Object.values(doc.objects).filter(o => o.type === "text").flatMap(o => embedsOf(o).map(e => e.ref)));
+  const anchored = new Set(Object.values(doc.objects).filter(o => o.type === "text").flatMap(o => embedsOf(o).flatMap(e => (e.kind === SCHEMA && doc.objects[e.ref]?.group ? doc.groups[doc.objects[e.ref]!.group!]?.members ?? [e.ref] : [e.ref]))));
   const limit = page.size.h - page.margins[2];
   const starts = (o: SpecObject) => { const t = boundsOf(o).y; return t >= y - EPS && (page.kind === "board" || t < limit - SLACK); };
   const objs = page.order.map(id => doc.objects[id]!).filter(o => o && o.type !== "connector" && !o.locked && !anchored.has(o.id)

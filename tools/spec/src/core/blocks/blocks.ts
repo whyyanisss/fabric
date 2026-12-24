@@ -267,7 +267,7 @@ export function blockNaturalSize(o: { props: Record<string, unknown>; style?: Re
   return p.form === "reg" && !p.gate && !p.symbol ? { w: n.w, h: Math.max(n.h, REG_H) } : n;
 }
 
-/** Hauteur de base d'un registre (mm) : 10 × 15, ses ports à 5 mm du haut quand il n'en a qu'un par côté. */
+/** Hauteur de base d'un registre (mm) : 10 × 15. */
 export const REG_H = 15;
 
 /**

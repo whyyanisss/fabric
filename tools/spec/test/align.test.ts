@@ -10,7 +10,7 @@ import { FONTS } from "./fonts.ts";
 function setup(dy: number) {
   const d: SpecDocument = createDocument("A", "2026-12-03T10:00:00.000Z"), page = d.pages[0]!.id;
   const put = (o: SpecObject) => { d.objects[o.id] = o; d.pages[0]!.order.push(o.id); return o; };
-  const a = put(createBlock("reg", page, 20, 40, FONTS, { doc: d })), b = put(createBlock("add", page, 80, 40 + dy, FONTS, { doc: d }));
+  const a = put(createBlock("shl", page, 20, 40, FONTS, { doc: d })), b = put(createBlock("add", page, 80, 40 + dy, FONTS, { doc: d }));
   const q = blockProps(a).ports.find(p => p.dir === "out")!, i0 = blockProps(b).ports.find(p => p.dir === "in")!;
   const w = put(createConnector(d, newId("o"), page, { obj: a.id, port: q.id }, { obj: b.id, port: i0.id }));
   relayoutConnectors(d);

@@ -852,3 +852,9 @@ svg.overlay .gap{fill:none;stroke:var(--guide)}
 /* ---------- Page vide ---------- */
 .empty-hint{position:absolute;left:0;right:0;top:34%;display:flex;justify-content:center;gap:22px;pointer-events:none;color:#8b8f98;font-size:13px}
 .empty-hint kbd{font:inherit;font-weight:600;color:#5b6070}
+
+/* Liens du texte et endroit atteint. */
+svg.page [data-href]{cursor:pointer;pointer-events:bounding-box}
+svg.page [data-href]:hover{fill:var(--sel)}
+.arrive{position:absolute;width:3px;border-radius:2px;background:var(--sel);pointer-events:none;animation:arrive 1.4s cubic-bezier(.2,.9,.25,1) forwards}
+@keyframes arrive{0%{transform:scaleY(0);opacity:1}25%{transform:none;opacity:1}100%{opacity:0}}

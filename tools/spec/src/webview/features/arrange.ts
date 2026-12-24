@@ -1,6 +1,7 @@
 import { arrange, diagramOf } from "../../core/docs/arrange.ts";
 import { similarTo } from "../../core/docs/objects.ts";
 import type { Id } from "../../core/model/types.ts";
+import { flow } from "../canvas/motion.ts";
 import { currentPage, edit, flash, sel, sync } from "../app/context.ts";
 
 /** Rangement d'un schéma ou d'une machine à états, et sélection des objets du même genre. */
@@ -20,7 +21,7 @@ export function arrangeDiagram(): void {
   const ids = targets();
   if (ids.length < 2) { flash("Rien à ranger : il faut au moins deux objets reliés par un fil."); return; }
   let fits = true;
-  edit(d => { fits = arrange(d, ids)?.fits ?? true; });
+  flow(() => edit(d => { fits = arrange(d, ids)?.fits ?? true; }));
   sel.draw();
   flash(`${ids.length} objets rangés${fits ? "" : ", plus larges que la page : la passer en paysage, ou ranger une partie à la fois"} (Ctrl+Z pour annuler).`);
 }

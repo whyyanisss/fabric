@@ -4,17 +4,20 @@ import { CATEGORIES } from "../../core/blocks/blocks.ts";
 import { BLOCK_PRESETS } from "../../core/blocks/catalog.ts";
 import { analogIcon } from "../../core/blocks/analog.ts";
 import type { Tool } from "../canvas/gesture.ts";
+import { bloom } from "../canvas/motion.ts";
 import { createFromGesture } from "../canvas/creation.ts";
 import { TABLE_TEMPLATES } from "../../core/tables/tables.ts";
 import { CAPTION_LABEL, TOC_LABEL, type CaptionKind, type TocKind } from "../../core/docs/docfields.ts";
 import { documentMenuItems, insertMenuItems } from "../panels/docPanel.ts";
-import { componentMenuItems } from "../panels/components.ts";
-import { removeComponent } from "./componentOps.ts";
+import { componentMenuItems, openCreateComponent } from "../panels/components.ts";
+import { createComponent, removeComponent } from "./componentOps.ts";
+import { parsePhrase, type Phrase } from "../../core/library/phrase.ts";
+import { withDefaults } from "./defaults.ts";
 import { openGrid, openPageSetup } from "../dialogs/pageSetup.ts";
 import { icon } from "../app/icons.ts";
 import { showMenu, type MenuItem } from "../dialogs/menu.ts";
 import { actions } from "../app/actions.ts";
-import { $, currentPage, flash, pointer, sel, sync, vscode, workspace } from "../app/context.ts";
+import { $, currentPage, edit, flash, fonts, pointer, sel, sync, vscode, workspace } from "../app/context.ts";
 import { openFonts } from "./docFonts.ts";
 import { hasPhone, requestImage, requestPhonePhotos } from "./images.ts";
 import { hasPdf, requestPdf } from "./pdf.ts";
@@ -67,6 +70,36 @@ export function openBlockMenu(el: HTMLElement = $("#tool-block")): void {
   ], { search: "Rechercher un bloc ou un composant…" });
 }
 
+/** Objets décrits d'une phrase, posés sous la souris, sinon au milieu de ce qu'on voit. */
+function placePhrase(p: Phrase, at: { pageId: string; x: number; y: number } | null): void {
+  const r = $("#ws").getBoundingClientRect(), c = at ?? workspace.pageAt(r.left + r.width / 2, r.top + r.height / 3, true);
+  if (!c || !fonts) return;
+  let ids: string[] = [];
+  bloom(c, () => edit(d => { ids = p.put(d, c.pageId, Math.max(0, Math.round(c.x)), Math.max(0, Math.round(c.y)), fonts!); for (const i of ids) withDefaults(d.objects[i]!); }));
+  // Une suite : le dernier objet est choisi, Ctrl+→ la continue.
+  const last = ids.filter(i => sync.doc?.objects[i]?.type !== "connector").at(-1);
+  if (last) sel.select([last]);
+}
+
+/** Nombre d'usages de chaque ajout, sur ce poste. */
+const uses = (label: string): number => habits()[label] ?? 0;
+function habits(): Record<string, number> {
+  try { return JSON.parse(localStorage.getItem("spec.adds") ?? "{}") as Record<string, number>; } catch { return {}; }
+}
+function use(label: string): void {
+  const h = habits();
+  h[label] = (h[label] ?? 0) + 1;
+  try { localStorage.setItem("spec.adds", JSON.stringify(h)); } catch { /* sans stockage : rien à retenir */ }
+}
+
+/** « Garder comme ajout » : le groupe choisi, nommé, revient ensuite par la touche A, dans tous les documents. */
+function keepAsAdd(): MenuItem[] {
+  const n = sel.ids.length;
+  if (!n) return [];
+  const el = $("#tool-block");
+  return [{ label: "Garder la sélection comme ajout…", icon: icon("group"), hint: n > 1 ? `${n} objets` : "", keywords: "mien personnel composant bibliotheque enregistrer creer", run: () => openCreateComponent(el, sync.doc, n, createComponent) }];
+}
+
 /**
  * Ajout rapide (touche A) : la recherche s'ouvre sous la souris et ce qu'on choisit — texte, forme, bloc, fil, tableau,
  * formule, image… — est posé à cet endroit. Souris hors d'une page : posé au clic suivant, comme avec les outils. `el` : bouton « Ajouter… », sous lequel la recherche s'ouvre.
@@ -76,8 +109,9 @@ export function openQuickAdd(el?: HTMLElement): void {
   const box = (el ?? $("#tool-block")).getBoundingClientRect();
   const where = at ? workspace.toClient(at.pageId, at.x, at.y) : { x: box.left, y: box.bottom + 2 };
   const place = (tool: Tool, label: string) => {
+    use(label);
     if (!at) { sel.setTool(tool); flash(`${label} : clic sur la page`); return; }
-    createFromGesture(sel, { kind: "create", tool, pageId: at.pageId, x0: at.x, y0: at.y, x1: at.x, y1: at.y, moved: false, shift: false });
+    bloom(at, () => createFromGesture(sel, { kind: "create", tool, pageId: at.pageId, x0: at.x, y0: at.y, x1: at.x, y1: at.y, moved: false, shift: false }));
   };
   const item = (tool: Tool, label: string, keywords = "", hint = "", icon?: string): MenuItem => ({ label, keywords, hint, icon, run: () => place(tool, label) });
   showMenu(where.x, where.y, [
@@ -103,8 +137,14 @@ export function openQuickAdd(el?: HTMLElement): void {
     ...(Object.keys(CAPTION_LABEL) as CaptionKind[]).map(k => item(`caption:${k}`, k === "equation" ? "Légende d'équation" : `Légende de ${CAPTION_LABEL[k].toLowerCase()}`, "numero titre", "", icon("caption"))),
     ...(Object.keys(TOC_LABEL) as TocKind[]).map(k => item(`toc:${k}`, TOC_LABEL[k], "sommaire table liste", "", icon("toc"))),
     ...fieldMenuItems(at).map(f => ({ ...f, icon: icon("field"), keywords: "champ" })),
+    ...keepAsAdd(),
+    // Les phrases déjà tapées (« mux 4 32 ») reviennent comme les autres ajouts.
+    ...Object.keys(habits()).flatMap((text): MenuItem[] => { const p = parsePhrase(text); return p ? [{ label: text, hint: p.hint, icon: icon("text"), run: () => { use(text); placePhrase(p, at); } }] : []; }),
     ...catalogItems(place)
-  ], { search: "Ajouter : texte, bloc, fil…", typedOnly: true });
+  ], { search: "Ajouter : texte, bloc, mux 4…", typedOnly: true, used: uses, phrase: text => {
+    const p = parsePhrase(text);
+    return p && { label: p.label, hint: p.hint, icon: icon("text"), run: () => { use(text.trim()); placePhrase(p, at); } };
+  } });
 }
 
 /** Active (ou désactive, si elle l'est déjà) l'outil de création d'une forme. */

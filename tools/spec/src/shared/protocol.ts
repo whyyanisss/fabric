@@ -2,6 +2,7 @@ import type { FontPayload } from "../core/text/fonts.ts";
 import type { DefaultStyle, Defaults } from "../core/model/defaults.ts";
 import type { PdfBlock } from "../core/images/pdfPage.ts";
 import type { PdfFigure } from "../core/images/pdfSplit.ts";
+import type { Place } from "../../../../sdk/places.ts";
 import type { ComponentDef, LibraryEntry } from "../core/library/library.ts";
 
 /**
@@ -43,6 +44,8 @@ export type HostMessage =
   /** Ctrl+Z / Ctrl+Y dans VS Code (raccourcis de l'extension) : historique de la webview. */
   | { type: "undo" }
   | { type: "redo" }
+  /** Endroits des autres documents (titres, légendes), en réponse à `listPlaces` (Fabric seulement). `rel` : chemin depuis `data/`. */
+  | { type: "places"; docs: { rel: string; name: string; places: Place[] }[] }
   /** Styles par défaut (tous documents), à l'ouverture et à chaque changement. */
   | { type: "defaults"; defaults: Defaults };
 
@@ -67,6 +70,10 @@ export type WebviewMessage =
   /** Cahier : les documents SPEC du dossier, en un seul PDF (Fabric seulement). */
   | { type: "exportNotebook" }
   | { type: "listFonts" }
+  /** Endroits des autres documents, pour les citer (`[[`). */
+  | { type: "listPlaces" }
+  /** Suivre un lien vers un autre document (Fabric) ou une page web. */
+  | { type: "follow"; href: string }
   /** Choisir un fichier Verilog à importer (J13). */
   | { type: "pickVerilog" }
   /** MathJax demandé (première formule composée). */

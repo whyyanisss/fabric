@@ -11,17 +11,22 @@ export interface InlineOptions {
   minWidth?: number;
   /** Plusieurs lignes : Maj+Entrée passe à la ligne, Entrée valide. */
   multiline?: boolean;
+  /** Valider même sans changement (nom proposé accepté tel quel). */
+  always?: boolean;
   onCommit(value: string): void;
+  /** Le champ se ferme, validé ou non (avant `onCommit`). */
+  onClose?(): void;
   onTab?(back: boolean): void;
 }
 
-let current: { el: HTMLInputElement | HTMLTextAreaElement; commit: () => void } | null = null;
+let current: { el: HTMLInputElement | HTMLTextAreaElement; commit: () => void; closed?: () => void } | null = null;
 
 export function closeInline(commit = true): void {
   const c = current;
   if (!c) return;
   current = null;
   c.el.remove();
+  c.closed?.();
   if (commit) c.commit();
 }
 
@@ -35,7 +40,7 @@ export function openInline(o: InlineOptions): void {
   Object.assign(el.style, { left: `${o.rect.x + o.rect.w / 2 - w / 2}px`, top: `${o.rect.y + o.rect.h / 2 - h / 2}px`, width: `${w}px`, height: `${h}px`, fontSize: `${o.multiline ? 14 : Math.max(12, Math.min(18, h * 0.5))}px` });
   el.value = o.value;
   if (o.placeholder) el.placeholder = o.placeholder;
-  const entry = { el, commit: () => { const v = el.value.trim(); if (v && v !== o.value) o.onCommit(v); } };
+  const entry = { el, commit: () => { const v = el.value.trim(); if (o.always || (v && v !== o.value)) o.onCommit(v); }, ...(o.onClose ? { closed: o.onClose } : {}) };
   el.addEventListener("keydown", e => {
     e.stopPropagation();
     if (e.key === "Enter" && o.multiline && e.shiftKey) {
@@ -49,8 +54,13 @@ export function openInline(o: InlineOptions): void {
     else if (e.key === "Escape") { e.preventDefault(); closeInline(false); }
     else if (e.key === "Tab" && o.onTab) { e.preventDefault(); closeInline(true); o.onTab(e.shiftKey); }
   });
-  el.addEventListener("blur", () => { if (current?.el === el) closeInline(true); });
+  let settled = false; // le champ ne se ferme pas pour le focus que reprend le geste qui l'a ouvert
+  setTimeout(() => { settled = true; }, 0);
+  el.addEventListener("blur", () => { if (current?.el === el && settled) closeInline(!o.always || !!el.value.trim()); }); // quitté sans rien taper : rien n'est créé
   document.body.appendChild(el);
   current = entry;
-  setTimeout(() => { el.focus(); el.select(); }, 0);
+  // Tout de suite : la première lettre tapée est pour lui. Puis encore une fois, si le clic qui l'a ouvert a repris le focus.
+  el.focus();
+  el.select();
+  setTimeout(() => { if (current?.el === el && document.activeElement !== el) { el.focus(); el.select(); } }, 0);
 }

@@ -40,6 +40,8 @@ import { flowPartAt } from "../../core/docs/docfields.ts";
 import { timingKey } from "../features/timing.ts";
 import { commitPending } from "../features/pending.ts";
 import { leaveTask } from "../features/leave.ts";
+import { growToward } from "../features/grow.ts";
+import type { Dir } from "../../core/connectors/grow.ts";
 
 /** Webview de VS Code (et non banc d'essai) : les raccourcis Annuler / Rétablir passent par l'hôte. */
 const IN_VSCODE = location.protocol === "vscode-webview:";
@@ -383,6 +385,8 @@ export function install(): void {
     else handled = false;
     if (handled) e.preventDefault();
   });
+  // Ctrl+→ ← ↓ (sdk/arrows.ts) : un objet est choisi, la flèche pose le suivant.
+  addEventListener("fabric:toward", e => { if (growToward((e as CustomEvent<Dir>).detail)) e.preventDefault(); });
   addEventListener("fabric:leave", e => { leaveTask(); e.preventDefault(); }); // Ctrl+↑ (sdk/arrows.ts)
   // VS Code enregistre lui-même : ce qui est en cours de saisie part avant. (Fabric : desktop/boot.ts.)
   addEventListener("keydown", e => {

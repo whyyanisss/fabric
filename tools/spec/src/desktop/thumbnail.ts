@@ -18,12 +18,12 @@ type Fonts = { metrics: ReturnType<typeof metricsFromBytes>; outline: ReturnType
 /** Dernières polices employées : presque tous les documents ont les mêmes. */
 let last: { key: string; fonts: Fonts } | null = null;
 
-export async function thumbnail(file: string, text: string, query: string, mark: string): Promise<Thumbnail | null> {
+export async function thumbnail(file: string, text: string, query: string, mark: string, wanted = 0): Promise<Thumbnail | null> {
   const r = parseDocument(text);
   if (r.status !== "ok") return null;
   const { doc } = r, pages = doc.pages.filter(p => p.kind !== "master");
   const found = (id: string) => !!query && !!doc.objects[id] && findLines(textsOf(JSON.stringify(doc.objects[id])), query, 1).length > 0;
-  const at = Math.max(0, pages.findIndex(p => p.order.some(found))), page = pages[at];
+  const at = wanted ? Math.min(wanted, pages.length) - 1 : Math.max(0, pages.findIndex(p => p.order.some(found))), page = pages[at];
   if (!page) return null;
 
   const dir = path.dirname(file), f = await documentFonts(doc, dir);

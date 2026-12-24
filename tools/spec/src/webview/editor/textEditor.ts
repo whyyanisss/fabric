@@ -1,3 +1,5 @@
+import { linkMenu, type LinkChoice } from "./links.ts";
+import { parsePhrase, type Phrase } from "../../core/library/phrase.ts";
 import { EditorState, TextSelection, type Command, type Transaction } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import { DOMSerializer, Node as PMNode, type MarkType, type NodeType } from "prosemirror-model";
@@ -5,7 +7,7 @@ import { keymap } from "prosemirror-keymap";
 import { Plugin, PluginKey } from "prosemirror-state";
 import { history, undo, redo } from "prosemirror-history";
 import { baseKeymap, chainCommands, exitCode, lift, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
-import { slashMenu, type SlashItem } from "./slash.ts";
+import { leaveList, slashMenu, type SlashItem } from "./slash.ts";
 import { calloutSpare, leaveCallout, withSpare, withoutSpare } from "./callouts.ts";
 import { BLOCK_STYLES, CALLOUT_STYLE, HIGHLIGHT_COLOR } from "../../core/text/styles.ts";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
@@ -71,6 +73,10 @@ export interface TextEditorOptions {
   cell?: "cell" | "title";
   /** Commande « / » ▸ Tableau : le tableau est ancré dans le texte en cours d'édition. */
   onTable?(): void;
+  /** « [[ » : ce qu'on peut citer pour cette recherche ; `changed` quand la liste s'est complétée. */
+  links?(query: string, changed: () => void): LinkChoice[];
+  /** « / » suivi d'une phrase (« mux 4 ») : l'objet est ancré à la suite du paragraphe. */
+  onPhrase?(p: Phrase): void;
   /** Ctrl+Entrée (Maj : refermer) : ouvrir de l'espace dans la page, sous la ligne du curseur (`clientY`). */
   onSpace?(dir: 1 | -1, clientY: number): void;
   /** Image collée dans le texte (Ctrl+V d'une capture d'écran). */
@@ -129,7 +135,7 @@ export class TextEditor {
     const doc = withSpare(docFromJSON(o.content));
     this.written = JSON.stringify(withoutSpare(doc).toJSON());
     this.view = new EditorView(this.root, {
-      state: EditorState.create({ doc, plugins: [history(), codeBlocks(o.w, o.fonts), calloutSpare(), mathPair(o.math), markdownRules(o.math), pasteImages(o.onImage), slashMenu(slashItems(o)), keymap(editorKeys(() => this.close(true), this.k, o.onTab ? back => { this.close(true); o.onTab!(back); } : undefined, o.cell, o.onSpace && (dir => { o.onSpace!(dir, this.view.coordsAtPos(this.view.state.selection.head).bottom); return true; }))), keymap(baseKeymap)] }),
+      state: EditorState.create({ doc, plugins: [history(), codeBlocks(o.w, o.fonts), calloutSpare(), mathPair(o.math), markdownRules(o.math), pasteImages(o.onImage), ...(o.links ? [linkMenu(o.links)] : []), slashMenu(slashItems(o), o.onPhrase && (text => { const p = /^fsm\s|>|→/i.test(text) ? null : parsePhrase(text); return p && { label: p.label, hint: p.hint, run: () => o.onPhrase!(p) }; })), keymap(editorKeys(() => this.close(true), this.k, o.onTab ? back => { this.close(true); o.onTab!(back); } : undefined, o.cell, o.onSpace && (dir => { o.onSpace!(dir, this.view.coordsAtPos(this.view.state.selection.head).bottom); return true; }))), keymap(baseKeymap)] }),
       attributes: { class: `spec-rt${o.lead ? " lead" : ""}`, spellcheck: "true" }, // correcteur du navigateur : langues de son profil
       dispatchTransaction: (tr: Transaction) => {
         this.view.updateState(this.view.state.apply(tr));
@@ -155,8 +161,12 @@ export class TextEditor {
   /** Repère d'un objet ancré (tableau) après le bloc du curseur ; un paragraphe vide suit s'il est dernier. */
   insertEmbed(ref: string, h: number, kind = "", dx = 0): void {
     const { state } = this.view, at = state.selection.$from.depth ? state.selection.$from.after(1) : state.selection.from;
-    const nodes = [N.embed!.create({ ref, h, kind, dx }), ...(at >= state.doc.content.size ? [N.paragraph!.create()] : [])];
-    this.view.dispatch(state.tr.insert(at, nodes).scrollIntoView());
+    // Paragraphe vide (« / » vient d'y être effacé) : l'objet prend sa place ; on continue d'écrire dessous.
+    const $f = state.selection.$from, blank = $f.depth === 1 && $f.parent.type === N.paragraph && !$f.parent.content.size, from = blank ? $f.before(1) : at;
+    const next = state.doc.resolve(at).nodeAfter, below = !!next && next.type !== N.embed;
+    const nodes = [N.embed!.create({ ref, h, kind, dx }), ...(below ? [] : [N.paragraph!.create()])];
+    const tr = state.tr.replaceWith(from, at, nodes);
+    this.view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(from + nodes[0]!.nodeSize))).scrollIntoView());
     this.view.focus();
   }
 
@@ -638,22 +648,31 @@ export function markdownRules(math?: MathHooks): Plugin {
   });
 }
 
-/** Entrées du menu « / » : blocs, listes, blocs de cours, tableau, formule. */
+/** Objets posés par « / » : nom, ce qu'on peut taper à la suite pour les remplir, mots-clés, phrase de départ. */
+const OBJECTS: [string, string, string, string][] = [
+  ["Chronogramme", "chrono clk req", "timing signaux", "chrono clk rst_n req data"],
+  ["Champs de bits", "registre 32 op:6", "bits registre instruction format", "registre 32 opcode:6 rs:5 rt:5 rd:5 shamt:5 funct:6"]
+];
+
+/** Entrées du menu « / » : blocs, listes, blocs de cours, objets ancrés, formule, lien. */
 function slashItems(o: TextEditorOptions): SlashItem[] {
-  const cmd = (c: Command) => (v: EditorView) => void c(v.state, v.dispatch);
+  const block = (label: string, hint: string, words: string, run: (v: EditorView) => void): SlashItem => ({ label, hint, words, block: true, run });
+  const plain = (c: Command) => (v: EditorView) => { leaveList(v); c(v.state, v.dispatch); }, list = (c: Command) => (v: EditorView) => void c(v.state, v.dispatch);
   return [
-    { label: "Titre 1", hint: "#", words: "heading titre h1", run: cmd(COMMANDS.h1!) },
-    { label: "Titre 2", hint: "##", words: "heading titre h2", run: cmd(COMMANDS.h2!) },
-    { label: "Titre 3", hint: "###", words: "heading titre h3", run: cmd(COMMANDS.h3!) },
-    { label: "Liste à puces", hint: "-", words: "liste bullet", run: cmd(COMMANDS.ul!) },
-    { label: "Titre 4", hint: "####", words: "heading titre h4", run: cmd(COMMANDS.h4!) },
-    { label: "Liste de tâches", hint: "[ ]", words: "cases cocher todo", run: v => { if (!COMMANDS.ul!(v.state, v.dispatch)) return; setTasks(v, false); } },
-    { label: "Séparateur", hint: "---", words: "filet ligne rule", run: insertRule },
-    { label: "Liste numérotée", hint: "1.", words: "liste ordered", run: cmd(COMMANDS.ol!) },
-    { label: "Bloc de code", hint: "```", words: "code pre", run: cmd(COMMANDS.pre!) },
-    ...Object.entries(CALLOUT_STYLE).map(([k, s]): SlashItem => ({ label: s.label, hint: `:::${k}`, words: "bloc cours encadre", run: cmd(callout(k)) })),
+    block("Titre 1", "#", "heading titre h1", plain(COMMANDS.h1!)),
+    block("Titre 2", "##", "heading titre h2", plain(COMMANDS.h2!)),
+    block("Titre 3", "###", "heading titre h3", plain(COMMANDS.h3!)),
+    block("Liste à puces", "-", "liste bullet", v => { if (!inList(N.bullet_list!)(v.state)) list(COMMANDS.ul!)(v); }),
+    block("Titre 4", "####", "heading titre h4", plain(COMMANDS.h4!)),
+    block("Liste de tâches", "[ ]", "cases cocher todo", v => { if (inList(N.bullet_list!)(v.state) || COMMANDS.ul!(v.state, v.dispatch)) setTasks(v, false); }),
+    block("Séparateur", "---", "filet ligne rule", v => { leaveList(v); insertRule(v); }),
+    block("Liste numérotée", "1.", "liste ordered", v => { if (!inList(N.ordered_list!)(v.state)) list(COMMANDS.ol!)(v); }),
+    block("Bloc de code", "```", "code pre", plain(COMMANDS.pre!)),
+    ...Object.entries(CALLOUT_STYLE).map(([k, s]) => block(s.label, `:::${k}`, "bloc cours encadre", plain(callout(k)))),
     ...(o.onTable ? [{ label: "Tableau", hint: "ancré", words: "table grille", run: () => o.onTable!() }] : []),
-    { label: "Formule", hint: "$x$", words: "math tex equation", inline: true, run: v => openMathPair(v, o.math) }
+    ...(o.onPhrase ? OBJECTS.map(([label, hint, words, text]): SlashItem => ({ label, hint, words, run: () => o.onPhrase!(parsePhrase(text)!) })) : []),
+    { label: "Formule", hint: "$x$", words: "math tex equation", run: v => openMathPair(v, o.math) },
+    ...(o.links ? [{ label: "Lien", hint: "[[", words: "link url adresse citer renvoi", run: (v: EditorView) => v.dispatch(v.state.tr.insertText("[[")) }] : [])
   ];
 }
 
@@ -675,8 +694,10 @@ function pasteImages(onImage?: (f: File) => void): Plugin {
 /** Filet à la place du paragraphe vide courant (menu `/`) ; le curseur passe au paragraphe suivant. */
 function insertRule(view: EditorView): void {
   const { $from } = view.state.selection;
-  if ($from.parent.type !== N.paragraph || $from.parent.content.size || $from.depth !== 1) return;
-  const a = $from.before(), tr = view.state.tr.replaceWith(a, $from.after(), [N.rule!.create(), N.paragraph!.create()]);
+  if ($from.depth !== 1) return;
+  // Du texte suit le curseur : il reste sous le filet.
+  const a = $from.before(), blank = !$from.parent.content.size;
+  const tr = blank ? view.state.tr.replaceWith(a, $from.after(), [N.rule!.create(), N.paragraph!.create()]) : view.state.tr.insert(a, N.rule!.create());
   view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(a + 2))).scrollIntoView());
 }
 
