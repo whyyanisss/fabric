@@ -83,3 +83,10 @@ button:not(:disabled):active{scale:.95;transition-duration:.05s}
 @keyframes m-flash{from{background:var(--c-mem);color:var(--surface)}}
 @keyframes m-num{from{scale:1.25}}
 }
+
+/* Alt maintenu : la lettre de chaque commande (sdk/keys.ts). */
+.fx-keys{position:fixed;inset:0;z-index:2147483000;pointer-events:none}
+.fx-keys kbd{position:fixed;min-width:15px;box-sizing:border-box;padding:0 3px;border:0;border-radius:4px;background:#e8a33d;color:#1b1305;font:700 11px/15px Consolas,ui-monospace,monospace;text-align:center;letter-spacing:.02em;box-shadow:0 1px 3px rgba(0,0,0,.4);animation:fx-key .12s cubic-bezier(.2,.9,.25,1) backwards}
+.fx-keys kbd[hidden]{display:none}
+@keyframes fx-key{from{opacity:0;scale:.6}}
+@media (prefers-reduced-motion:reduce){.fx-keys kbd{animation:none}}

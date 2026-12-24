@@ -15,7 +15,7 @@ export interface Thumbnail { svg: string; note: string }
 /** Morceau d'une ligne de code ; `kind` choisit sa teinte (`.k-…` dans palette.ts). */
 export interface Segment { text: string; kind: string }
 interface Drawer {
-  thumbnail?(file: string, text: string, query: string, mark: string): Promise<Thumbnail | null>;
+  thumbnail?(file: string, text: string, query: string, mark: string, page?: number): Promise<Thumbnail | null>;
   segments?(line: string): Segment[];
 }
 
@@ -40,12 +40,12 @@ export function excerpt(lines: string[], query: string, max = LINES): { text: st
   return lines.slice(from, from + max).map(text => ({ text, hit: hit(text) }));
 }
 
-/** Aperçu de `file` ; null si rien ne peut être montré. L'appelant libère l'adresse d'une image. */
-export async function preview(tool: ToolManifest, file: string, query: string, mark: string): Promise<Preview | null> {
+/** Aperçu de `file` ; null si rien ne peut être montré. `page` : celle à montrer (à partir de 1). L'appelant libère l'adresse d'une image. */
+export async function preview(tool: ToolManifest, file: string, query: string, mark: string, page = 0): Promise<Preview | null> {
   const text = await platform.fs.readText(file);
   const own = tool.thumbnail ? await drawer(tool) : {};
   if (own.thumbnail) {
-    const t = await own.thumbnail(file, text, query, mark);
+    const t = await own.thumbnail(file, text, query, mark, page);
     return t && { kind: "image", url: URL.createObjectURL(new Blob([t.svg], { type: "image/svg+xml" })), note: t.note };
   }
   const lines = readable(file, text);

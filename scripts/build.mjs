@@ -41,6 +41,8 @@ const builds = [
   // Passage rapide d'un document à l'autre (Ctrl+K dans un outil) : même raison.
   { ...common, entryPoints: [join(rootDir, "sdk/palette.ts")], outfile: join(dist, "palette.js"), format: "iife", platform: "browser" },
   // Flèches d'une commande à l'autre : après les deux panneaux, qui gardent les leurs.
+  // Lettres sur Alt, retour au lieu précédent.
+  { ...common, entryPoints: [join(rootDir, "sdk/keys.ts")], outfile: join(dist, "keys.js"), format: "iife", platform: "browser" },
   { ...common, entryPoints: [join(rootDir, "sdk/arrows.ts")], outfile: join(dist, "arrows.js"), format: "iife", platform: "browser" }
 ];
 
@@ -50,7 +52,7 @@ copyFileSync(join(rootDir, "hub/window-dark.png"), join(dist, "icon-dark.png"));
 // Edge garde les icônes en cache par adresse : elle change avec l'image.
 const iconVersion = createHash("sha1").update(readFileSync(join(dist, "icon.png"))).update(readFileSync(join(dist, "icon-dark.png"))).digest("hex").slice(0, 8);
 /** Icône et apparence commune, ajoutées en tête de chaque page. */
-const addIcon = (file, up) => writeFileSync(file, readFileSync(file, "utf8").replace("<head>", `<head>\n<link rel="icon" type="image/png" href="${up}icon.png?v=${iconVersion}" data-dark="${up}icon-dark.png?v=${iconVersion}">\n<link rel="stylesheet" href="${up}motion.css">\n<script src="${up}look.js"></script>\n<script src="${up}tasks.js"></script>\n<script src="${up}palette.js"></script>\n<script src="${up}arrows.js"></script>`));
+const addIcon = (file, up) => writeFileSync(file, readFileSync(file, "utf8").replace("<head>", `<head>\n<link rel="icon" type="image/png" href="${up}icon.png?v=${iconVersion}" data-dark="${up}icon-dark.png?v=${iconVersion}">\n<link rel="stylesheet" href="${up}motion.css">\n<script src="${up}look.js"></script>\n<script src="${up}tasks.js"></script>\n<script src="${up}palette.js"></script>\n<script src="${up}keys.js"></script>\n<script src="${up}arrows.js"></script>`));
 addIcon(join(dist, "index.html"), "");
 
 /* ---------- Outils ---------- */

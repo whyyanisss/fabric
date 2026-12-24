@@ -61,12 +61,12 @@ export function toolForFile(tools: ToolManifest[], path: string): ToolManifest |
   return best?.t ?? null;
 }
 
-export interface OpenParams { file?: string; action?: string; template?: string; name?: string; dir?: string }
+export interface OpenParams { file?: string; action?: string; template?: string; name?: string; dir?: string; /** Endroit du document (places.ts). */ at?: string }
 
 /** Adresse de la page d'un outil, sur un fichier ou pour une action ; note aussi qu'il vient de servir. */
 export function toolUrl(tool: ToolManifest, params: OpenParams = {}): URL {
   const q = new URLSearchParams();
-  for (const k of ["file", "action", "template", "name", "dir"] as const) if (params[k]) q.set(k, params[k]);
+  for (const k of ["file", "action", "template", "name", "dir", "at"] as const) if (params[k]) q.set(k, params[k]);
   localStorage.setItem(USED_KEY, JSON.stringify({ ...lastUses(), [tool.id]: Date.now() }));
   return new URL(`tools/${tool.id}/index.html?${q}`, appRoot());
 }
