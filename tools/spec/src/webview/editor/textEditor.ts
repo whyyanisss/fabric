@@ -42,6 +42,8 @@ export interface TextEditorOptions {
   /** Le curseur a bougé ou le texte a changé (réglages du code dans le panneau). */
   onState?(): void;
   math?: MathHooks;
+  /** Dessin (SVG) d'un objet ancré dans le texte, et sa largeur en mm ; null : une boîte le remplace. */
+  drawn?(ref: string, kind: string): { svg: string; w: number } | null;
   /** Conteneur positionné (la feuille de la page) dans lequel la surcouche est placée. */
   host: HTMLElement;
   /** Position et largeur de la zone de texte, en mm. */
@@ -136,6 +138,7 @@ export class TextEditor {
     this.written = JSON.stringify(withoutSpare(doc).toJSON());
     this.view = new EditorView(this.root, {
       state: EditorState.create({ doc, plugins: [history(), codeBlocks(o.w, o.fonts), calloutSpare(), mathPair(o.math), markdownRules(o.math), pasteImages(o.onImage), ...(o.links ? [linkMenu(o.links)] : []), slashMenu(slashItems(o), o.onPhrase && (text => { const p = /^fsm\s|>|→/i.test(text) ? null : parsePhrase(text); return p && { label: p.label, hint: p.hint, run: () => o.onPhrase!(p) }; })), keymap(editorKeys(() => this.close(true), this.k, o.onTab ? back => { this.close(true); o.onTab!(back); } : undefined, o.cell, o.onSpace && (dir => { o.onSpace!(dir, this.view.coordsAtPos(this.view.state.selection.head).bottom); return true; }))), keymap(baseKeymap)] }),
+      ...(o.drawn ? { nodeViews: { embed: (n: PMNode) => this.embedView(n) } } : {}),
       attributes: { class: `spec-rt${o.lead ? " lead" : ""}`, spellcheck: "true" }, // correcteur du navigateur : langues de son profil
       dispatchTransaction: (tr: Transaction) => {
         this.view.updateState(this.view.state.apply(tr));
@@ -158,6 +161,24 @@ export class TextEditor {
     this.view.dispatch(this.view.state.tr.setSelection(o.selectAll ? TextSelection.between(d0.resolve(0), d0.resolve(d0.content.size)) : TextSelection.atEnd(d0)));
   }
 
+  /** Un objet ancré se voit pendant qu'on écrit autour. */
+  private embedView(node: PMNode): { dom: HTMLElement } {
+    const { dom } = DOMSerializer.renderSpec(document, node.type.spec.toDOM!(node)) as { dom: HTMLElement }, a = node.attrs as { ref: string; kind: string; dx: number };
+    const paint = () => {
+      const d = this.opts.drawn!(a.ref, a.kind);
+      if (!d) return;
+      dom.classList.add("drawn");
+      dom.innerHTML = d.svg;
+      Object.assign((dom.firstElementChild as SVGElement).style, { width: `${d.w / this.k}mm`, marginLeft: `${a.dx / this.k}mm` });
+    };
+    paint();
+    this.embeds.set(dom, paint);
+    return { dom };
+  }
+  private readonly embeds = new Map<HTMLElement, () => void>();
+  /** Images arrivées après l'ouverture. */
+  redraw(): void { for (const [dom, paint] of this.embeds) { if (dom.isConnected) paint(); else this.embeds.delete(dom); } }
+
   /** Repère d'un objet ancré (tableau) après le bloc du curseur ; un paragraphe vide suit s'il est dernier. */
   insertEmbed(ref: string, h: number, kind = "", dx = 0): void {
     const { state } = this.view, at = state.selection.$from.depth ? state.selection.$from.after(1) : state.selection.from;
@@ -167,6 +188,16 @@ export class TextEditor {
     const nodes = [N.embed!.create({ ref, h, kind, dx }), ...(below ? [] : [N.paragraph!.create()])];
     const tr = state.tr.replaceWith(from, at, nodes);
     this.view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(from + nodes[0]!.nodeSize))).scrollIntoView());
+    this.view.focus();
+  }
+
+  get caret(): number { return this.view.state.selection.head; }
+  /** Rang du bloc où est ce point. */
+  blockAt(pos: number): number { const { doc } = this.view.state; return doc.resolve(Math.min(pos, doc.content.size)).index(0); }
+  /** Curseur là où il était, ou au plus près si le texte a changé. */
+  restore(pos: number): void {
+    const { doc } = this.view.state;
+    this.view.dispatch(this.view.state.tr.setSelection(TextSelection.near(doc.resolve(Math.min(pos, doc.content.size)))).scrollIntoView());
     this.view.focus();
   }
 

@@ -16,7 +16,7 @@ export function fontClassesCss(): string {
     const f = FONT_FACES[k];
     const fb = f.family === "sans" || f.family === "mono" ? "" : `,"${CSS_FAMILY.sans}"`; // emplacement libre : police du texte
     return `.f-${k}{font-family:"${CSS_FAMILY[f.family]}"${fb};font-weight:${f.weight};font-style:${f.italic ? "italic" : "normal"}}`;
-  }).join("\n") + `\nsvg.page text{white-space:pre;${CSS_FONT_RULES}text-rendering:geometricPrecision}`;
+  }).join("\n") + `\nsvg.page text,.spec-embed.drawn text{white-space:pre;${CSS_FONT_RULES}text-rendering:geometricPrecision}`;
 }
 
 /** Contenu SVG d'un élément, dans son repère (sans son groupe englobant ni sa transformation). */

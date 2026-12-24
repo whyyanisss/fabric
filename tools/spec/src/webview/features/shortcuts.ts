@@ -18,6 +18,7 @@ export const TOPICS: Topic[] = [
     ["Alt", "Maintenu : la lettre de chaque commande"],
     ["Alt+← →", "Lieu précédent, suivant"],
     ["Ctrl+K", "Commandes et autres documents"],
+    ["Ctrl+J", "Mur du cours, et retour à mes notes"],
     ["Ctrl+Espace", "Tâches"],
     ["Ctrl+Z", "Annuler"],
     ["Ctrl+Y", "Rétablir"],

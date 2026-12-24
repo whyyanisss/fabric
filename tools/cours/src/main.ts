@@ -1,8 +1,9 @@
 import type { PDFPageProxy } from "pdfjs-dist";
-import { addRecent, bus, files, fs, listTools, openTool, path, shell, ui, win, toBase64 } from "../../../sdk/index.ts";
+import { addRecent, bus, files, fs, listTools, path, shell, ui, win, toBase64, toolUrl } from "../../../sdk/index.ts";
 import { scan, stem, type Found } from "../../../sdk/find.ts";
 import { isPdf, keyOf, load, search, type Hit, type Index } from "../../../sdk/pdf-index.ts";
 import { send } from "../../../sdk/slides.ts";
+import * as shuttle from "../../../sdk/shuttle.ts";
 import { filesOf } from "../../../sdk/subject.ts";
 import { fold } from "../../../sdk/text.ts";
 import { arrive, depart, lastPlace } from "../../../sdk/trail.ts";
@@ -12,7 +13,8 @@ import { below, rowsOf } from "./wall.ts";
 
 /**
  * Lecteur de cours. Le mur montre toutes les pages d'un PDF ; taper cherche dans tous ceux de la matière et ne garde sur
- * le mur que les pages trouvées. Entrée agrandit une page, Échap revient au mur, Ctrl+Entrée l'envoie dans ses notes.
+ * le mur que les pages trouvées. Entrée agrandit une page, Échap revient au mur, Ctrl+Entrée la pose dans ses
+ * notes et y va, Ctrl+J fait l'aller-retour.
  */
 
 interface Doc { path: string; name: string; dir: string }
@@ -26,7 +28,7 @@ const h = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", ...content: 
 };
 const params = () => new URLSearchParams(location.search);
 
-const logo = h("span", "logo", "COURS"), title = h("span", "doc"), box = h("input"), outside = h("button", "quiet", "ouvrir dans Windows"), top = h("header", "", logo, title, h("span", "grow"), box, outside);
+const logo = h("span", "logo", "COURS"), title = h("span", "doc"), box = h("input"), outside = h("button", "quiet", "ouvrir dans Windows"), pen = h("button", "", "mes notes"), top = h("header", "", logo, title, h("span", "grow"), box, outside, pen);
 const list = h("nav"), wall = h("div"), sheet = h("div"), ws = h("main", "", wall, sheet), count = h("span"), reading = h("span"), keys = h("span"), status = h("footer", "", count, reading, h("span", "grow"), keys);
 top.id = "top"; list.id = "panel"; ws.id = "ws"; wall.id = "wall"; sheet.id = "sheet"; status.id = "status"; box.id = "q";
 box.type = "search"; box.placeholder = "Chercher dans la matière"; box.spellcheck = false; box.setAttribute("aria-label", box.placeholder);
@@ -291,9 +293,35 @@ async function target(again = false): Promise<string | null> {
   return to;
 }
 
-/** Une page, ou un morceau (en fractions de la page). */
-async function toNotes(t: { file: string; page: number }, part = { x: 0, y: 0, w: 1, h: 1 }, again = false): Promise<void> {
-  const doc = await target(again);
+/** Où revenir : le document, la page, la recherche. */
+function placeNow(): string {
+  const t = current(), q = new URLSearchParams({ file: t?.file ?? file });
+  if (t) q.set("at", `${big ? "p" : "m"}:${t.page}`);
+  if (query) q.set("q", query);
+  if (query && only) q.set("seul", "1");
+  return `${location.pathname}?${q}`;
+}
+
+/** Dans mes notes, là où j'écrivais ; déjà ouvertes à côté, elles y restent et le mur aussi. */
+async function goNotes(doc: string | null = null): Promise<void> {
+  doc ??= await target();
+  const tool = doc && (await listTools()).find(x => x.id === "spec");
+  if (!doc || !tool) return;
+  if (await shuttle.elsewhere(doc)) { ui.toast(`« ${stem(doc)} » est déjà ouvert dans une autre fenêtre.`); return; }
+  shuttle.toNotes(doc, placeNow());
+  await win.go(toolUrl(tool, { file: doc }).href);
+}
+
+let sending = false;
+/** Une page, ou un morceau (en fractions de la page) ; puis on va écrire dessous, sauf si on reste (`stay`). */
+async function toNotes(t: { file: string; page: number }, part = { x: 0, y: 0, w: 1, h: 1 }, stay = false): Promise<void> {
+  // Une touche tenue n'envoie qu'une fois.
+  if (sending) return;
+  sending = true;
+  try { await copy(t, part, stay); } finally { sending = false; }
+}
+async function copy(t: { file: string; page: number }, part: { x: number; y: number; w: number; h: number }, stay: boolean): Promise<void> {
+  const doc = await target();
   if (!doc) return;
   const page = await (await open(t.file)).getPage(t.page), full = await draw(page, Math.min(5000, 1600 / Math.max(part.w, .3)));
   const c = h("canvas");
@@ -305,11 +333,8 @@ async function toNotes(t: { file: string; page: number }, part = { x: 0, y: 0, w
   // Une page numérisée pèse dix fois moins en JPEG.
   if (b.size > 1_500_000) b = await blob("image/jpeg");
   await send({ doc, mime: b.type, data: toBase64(new Uint8Array(await b.arrayBuffer())) });
-  const tool = (await listTools()).find(x => x.id === "spec");
-  ui.toast(`p. ${t.page} → ${stem(doc)}`, { kind: "ok", actions: [
-    ...(tool ? [{ label: "Ouvrir", run: () => void openTool(tool, { file: doc }) }] : []),
-    ...(notes.length > 1 ? [{ label: "Autres notes…", run: () => void target(true) }] : [])
-  ] });
+  if (!stay && !(await shuttle.elsewhere(doc))) { await goNotes(doc); return; }
+  ui.toast(`p. ${t.page} → ${stem(doc)}`, { kind: "ok", actions: notes.length > 1 ? [{ label: "Autres notes…", run: () => void target(true) }] : [] });
 }
 const current = () => big ?? tiles[sel] ?? null;
 const guard = (p: Promise<unknown>) => void p.catch(e => ui.toast(String((e as Error).message ?? e), { kind: "error" }));
@@ -345,7 +370,7 @@ function tell(): void {
   const t = current();
   count.textContent = big ? `${big.page} / ${query ? `${tiles.length} pages trouvées` : tiles.length}` : query ? `${hits.length} page${hits.length > 1 ? "s" : ""}` : `${tiles.length} page${tiles.length > 1 ? "s" : ""}`;
   if (big && query) count.textContent = `p. ${big.page} · ${tiles.findIndex(x => x.page === big!.page && same(x.file, big!.file)) + 1} / ${tiles.length}`;
-  keys.textContent = !t ? "" : big ? "← → page · Ctrl+Entrée dans mes notes · Maj+glisser un morceau · Échap mur" : "Entrée agrandir · Ctrl+Entrée dans mes notes · Ctrl+molette taille";
+  keys.textContent = !t ? "" : big ? "← → page · Ctrl+Entrée copier et noter (Maj : copier et rester) · Maj+glisser un morceau · Ctrl+J mes notes · Échap mur" : "Entrée agrandir · Ctrl+Entrée copier et noter (Maj : copier et rester) · Ctrl+J mes notes · Ctrl+molette taille";
 }
 
 /* ---------- Clavier et souris ---------- */
@@ -366,7 +391,8 @@ addEventListener("keydown", e => {
   if (e.defaultPrevented || document.querySelector("dialog[open],.fx-modal")) return;
   const at = document.activeElement as HTMLElement | null, inBox = at === box, inList = !!at && list.contains(at), take = () => { e.preventDefault(); e.stopPropagation(); };
   const mod = e.ctrlKey || e.metaKey;
-  if (mod && e.key === "Enter") { take(); const t = current(); if (t) guard(toNotes(t)); return; }
+  if (mod && e.key === "Enter") { take(); const t = current(); if (t && !e.repeat) guard(toNotes(t, undefined, e.shiftKey)); return; }
+  if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "j") { take(); if (!e.repeat) guard(goNotes()); return; }
   if (mod && !e.altKey && e.key.toLowerCase() === "f") { take(); shut(); box.focus(); box.select(); return; }
   if (mod && (e.key === "+" || e.key === "=" || e.key === "-")) { take(); scale(e.key === "-" ? 1 / 1.2 : 1.2); return; }
   if (mod || e.altKey) return;
@@ -450,6 +476,8 @@ async function ask(): Promise<void> {
 }
 let typing: ReturnType<typeof setTimeout> | undefined;
 box.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => void ask(), 140); });
+pen.title = "Là où j'écrivais (Ctrl+J)";
+pen.onclick = () => guard(goNotes());
 outside.onclick = () => guard(shell.open(current()?.file ?? file));
 
 /* ---------- Lieux et commandes (Alt+←, Ctrl+K) ---------- */
@@ -471,6 +499,8 @@ addEventListener("fabric:commands", e => {
   const t = current();
   (e as CustomEvent<{ name: string; detail: string; run: () => void }[]>).detail.push(
     ...(t ? [{ name: `page ${t.page} dans mes notes`, detail: "Ctrl+Entrée", run: () => guard(toNotes(t)) }] : []),
+    { name: "mes notes", detail: "Ctrl+J", run: () => guard(goNotes()) },
+    { name: "choisir d'autres notes", detail: "où vont les pages", run: () => guard(target(true)) },
     { name: "ouvrir dans Windows", detail: "", run: () => guard(shell.open(file)) }
   );
 });
@@ -511,16 +541,25 @@ async function main(): Promise<void> {
   addRecent(file, "cours");
   history.replaceState(null, "", `?file=${encodeURIComponent(file)}`);
   title.textContent = stem(file);
-  const ready = Promise.all([gather(), load().then(i => { index = i; })]);
+  const from = shuttle.fromNotes();
+  const ready = Promise.all([gather().then(() => {
+    // Venu de ces notes : c'est là que vont les pages.
+    if (from && notes.some(n => same(n.path, from))) localStorage.setItem(NOTES, JSON.stringify({ ...chosen(), [scope]: from }));
+  }), load().then(i => { index = i; })]);
   box.value = query = (q.get("q") ?? "").trim();
-  if (query) await ready;
+  if (query) { await ready; if (q.get("seul")) only = file; }
   const n = placed(at ?? lastPlace(file));
   if (at?.startsWith("p:")) {
     await show(n - 1);
     const i = tiles.findIndex(t => t.page === n && same(t.file, file));
     if (i >= 0) select(i, "center");
     grow({ file, page: n }, null);
-  } else await show(n - 1);
+  } else {
+    await show(n - 1);
+    // De retour pendant une recherche : la page quittée, et non la meilleure.
+    const i = query && at ? tiles.findIndex(t => t.page === n && same(t.file, file)) : -1;
+    if (i >= 0) select(i, "center");
+  }
   await ready;
   await turnTo(file);
   drawList();
