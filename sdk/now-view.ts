@@ -9,6 +9,7 @@ import { settle } from "./motion.ts";
 import { platform } from "./platform/index.ts";
 import { listTools, toolForFile, toolUrl, type ToolManifest } from "./registry.ts";
 import { appRoot } from "./root.ts";
+import { leads } from "./lead.ts";
 import { filesOf, homeOf, momentOf, subjectOf, type Moment } from "./subject.ts";
 import { dayKey, daysLeft, dueLabel, minsLabel, type Task } from "./tasks-list.ts";
 import { fold } from "./text.ts";
@@ -117,8 +118,8 @@ function render(): void {
   const out: (Row | string)[] = [];
   if (subject) {
     out.push(s.at ? [subject, `jusqu'à ${week.clock(s.at.end)}`, s.room].filter(Boolean).join(" · ") : [subject, week.clock(s.next!.start), s.room].filter(Boolean).join(" · "));
-    const home = homeOf(s.all, subject);
-    if (home) out.push({ key: "folder", run: () => { host.close(); openFolder(home); }, cells: [el("span", {}, home.slice(home.lastIndexOf("/") + 1), el("i", {}, "/")), el("em", {}, home.split("/").slice(1, -1).join(" / "))] });
+    const home = homeOf(s.all, subject), to = s.all.find(f => f.dir && f.rel === home)?.to;
+    if (home) out.push({ key: "folder", run: () => { host.close(); openFolder(home); }, cells: [el("span", {}, home.slice(home.lastIndexOf("/") + 1)), el("em", {}, to ? leads(to) : home.split("/").slice(1, -1).join(" / "))] });
   }
   const task = (t: Task): Row => {
     const text = el("span", {}); text.append(...host.tagged(t.text));

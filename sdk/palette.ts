@@ -10,7 +10,7 @@ import { Contents, onlyNamed, pointersNamed, scan, splitNear, stem, trail, type 
 import { carry } from "./handoff.ts";
 import { settle } from "./motion.ts";
 import { distinct, isPdf, type Hit, load as loadPdf, search as searchPdf } from "./pdf-index.ts";
-import { tail } from "./lead.ts";
+import { leads } from "./lead.ts";
 import { situation, type Situation } from "./now-view.ts";
 import * as path from "./path.ts";
 import { Places, type Place } from "./places.ts";
@@ -58,7 +58,6 @@ const CSS = `
 .fx-palette .p-tile[aria-selected=true] svg{color:var(--t-sel)}
 .fx-palette .p-tile[aria-selected=true] svg [fill="#fff"]{fill:var(--t-hover)}
 .fx-palette .p-3{grid-column:span 2}.fx-palette .p-2{grid-column:span 3}
-.fx-palette [role=option].p-goes>b::after{content:" →";color:var(--t-sel);font-weight:400}
 .fx-palette p{margin:0;padding:2px 12px}
 .fx-palette .p-view{min-width:0;min-height:0;display:flex;flex-direction:column;border-left:1px solid var(--t-line);
   background:linear-gradient(var(--t-grid) 1px,transparent 1px) 0 -1px/13px 13px,linear-gradient(90deg,var(--t-grid) 1px,transparent 1px) -1px 0/13px 13px}
@@ -151,7 +150,7 @@ const place = (file: string) => {
 function pointerItem(f: Found): Item {
   const url = new URL(appRoot().href), parts = f.rel.split("/");
   url.searchParams.set("folder", f.rel);
-  return { group: "pointer", name: parts.at(-1)!, detail: tail(f.path, parts.at(-1)!), more: f.path, to: f.path, run: beside => go({ url: url.href, beside }) };
+  return { group: "pointer", name: parts.at(-1)!, detail: leads(f.path), more: f.path, to: f.path, run: beside => go({ url: url.href, beside }) };
 }
 
 function commands(): Item[] {
@@ -281,7 +280,6 @@ function draw(): void {
     s.textContent = it.detail;
     li.title = it.more ?? it.detail;
     li.append(b);
-    if (it.to) li.classList.add("p-goes");
     // Une application : son icône et son nom ; ce qu'elle fera se lit à droite.
     if (it.detail && !it.tool) li.append(s);
     li.onclick = e => run(i, e.shiftKey);

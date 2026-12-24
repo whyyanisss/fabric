@@ -72,9 +72,8 @@ body.drop::after{content:"Déposer pour ouvrir";position:fixed;inset:6px;z-index
 #keys button{border-radius:6px}
 #head button:hover,#keys button:hover{color:var(--sel)}
 #head .sep{color:var(--dim)}
-#menu .name i{font-style:normal;font-weight:400;color:var(--dim)}
+#menu .name i{white-space:pre;font-style:normal;font-weight:400;color:var(--dim)}
 #menu .name.dir{color:var(--fg);font-weight:600}
-#menu .goes{color:var(--sel);font-weight:400}
 #menu .rename{font:inherit;color:var(--fg);background:var(--surface);border:0;border-bottom:1px solid var(--sel);outline:0;padding:0;width:100%}
 #menu .rename::placeholder{color:var(--mut)}
 #menu .over{outline:1px dashed var(--sel);outline-offset:-1px}

@@ -8,6 +8,7 @@ import { parse as parseTasks } from "../sdk/tasks-list.ts";
 import { situation, type Situation } from "../sdk/now-view.ts";
 import { distinct, isPdf, load as loadPdf, missing, search as searchPdf } from "../sdk/pdf-index.ts";
 import { quick } from "../sdk/quick.ts";
+import { leads } from "../sdk/lead.ts";
 import { filesOf, homeOf } from "../sdk/subject.ts";
 import { page as subjectPage } from "../sdk/subject-view.ts";
 import { toggle, type Task } from "../sdk/tasks-list.ts";
@@ -578,9 +579,9 @@ const span = (cls: string, ...content: (string | Node)[]) => {
 };
 const tag = (name: "i" | "b", text: string) => { const e = document.createElement(name); e.textContent = text; return e; };
 
-/** Nom d'un dossier ; une flèche s'il mène ailleurs (l'endroit se lit en bas, sur la ligne choisie). */
+/** Nom d'un dossier ; s'il mène ailleurs, où : « S1  → /M1/ARCHI ». */
 const dirName = (name: string, to?: string): HTMLElement => {
-  const s = span("name dir", name, to ? span("goes", " →") : tag("i", "/"));
+  const s = span("name dir", name, to ? tag("i", `  ${leads(to)}`) : tag("i", "/"));
   if (to) s.title = to;
   return s;
 };
