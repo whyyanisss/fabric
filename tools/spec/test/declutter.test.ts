@@ -10,7 +10,7 @@ import { FONTS } from "./fonts.ts";
 test("textes des fils : une étiquette posée sur un objet est décalée ; rien à faire sinon ; décalage retiré s'il ne sert plus", () => {
   const d = createDocument("D", "2026-12-03T10:00:00.000Z"), page = d.pages[0]!.id;
   const put = (o: SpecObject) => { d.objects[o.id] = o; d.pages[0]!.order.push(o.id); return o; };
-  const r = put(createBlock("reg", page, 20, 20, FONTS, { doc: d })), a = put(createBlock("add", page, 75, 20, FONTS, { doc: d }));
+  const r = put(createBlock("shl", page, 20, 20, FONTS, { doc: d })), a = put(createBlock("add", page, 75, 20, FONTS, { doc: d }));
   const c = put(createConnector(d, newId("o"), page, { obj: r.id, port: blockProps(r).ports.find(p => p.dir === "out")!.id }, { obj: a.id, port: blockProps(a).ports.find(p => p.dir === "in")!.id }));
   c.props = { ...c.props, label: "somme" };
   relayoutConnectors(d);

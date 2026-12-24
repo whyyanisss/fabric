@@ -179,3 +179,47 @@ export function palette(list: { text: string }[]): Map<string, number> {
   }
   return out;
 }
+
+/* ---------- Placement automatique ---------- */
+
+export interface ToPlace { text: string; mins?: number; due?: string }
+/** Heures où l'on travaille d'habitude, d'après ses blocs ; 9h – 20h sans assez d'exemples. */
+export function habit(plan: Plan): { from: number; to: number } {
+  const all = [plan.type, ...Object.values(plan.weeks)].flat();
+  if (all.length < 5) return { from: 9 * 60, to: 20 * 60 };
+  // Le quart le plus tôt et le quart le plus tard : un seul matin d'examen ne fait pas une habitude.
+  const at = (l: number[], q: number) => [...l].sort((a, b) => a - b)[Math.floor(q * (l.length - 1))]!;
+  return { from: at(all.map(b => b.start), 0.25), to: at(all.map(b => b.end), 0.75) };
+}
+
+/**
+ * Pose chaque tâche dans les premiers trous avant son échéance (sept jours sans date) : trois heures au plus par jour
+ * et par tâche, en morceaux d'une demi-heure au moins, hors des blocs déjà là (`busy` : les cours). Renvoie les blocs à ajouter par semaine,
+ * et les tâches qui n'ont pas toute leur place.
+ */
+export function fill(plan: Plan, tasks: ToPlace[], busy: (key: string) => Block[], now: Date, id: () => string): { add: Map<string, Block[]>; short: string[] } {
+  const { from, to } = habit(plan), monday = mondayOf(now), today = (now.getDay() + 6) % 7, minute = now.getHours() * 60 + now.getMinutes();
+  const add = new Map<string, Block[]>(), short: string[] = [];
+  const taken = (key: string, day: number) => [...blocksOf(plan, key), ...busy(key), ...(add.get(key) ?? [])].filter(b => b.day === day).sort((a, b) => a.start - b.start);
+  for (const t of [...tasks].sort((a, b) => (a.due ?? "9").localeCompare(b.due ?? "9"))) {
+    let left = snap(t.mins ?? 60);
+    const last = t.due ? Math.round((utc(t.due) - utc(monday)) / DAY_MS) : today + 7;
+    // La veille au plus tard ; pour le jour même, ce jour-là.
+    for (let d = today; d <= Math.max(today, t.due ? last - 1 : last) && left > 0; d++) {
+      const key = shiftWeek(monday, Math.floor(d / 7)), day = d % 7;
+      let quota = Math.min(left, 180);
+      let at = Math.max(from, d === today ? Math.ceil((minute + 5) / 30) * 30 : 0);
+      for (const b of [...taken(key, day), { start: to, end: to }]) {
+        const room = Math.min(b.start, to) - at, piece = Math.min(quota, Math.floor(room / STEP) * STEP);
+        if (quota > 0 && piece >= Math.min(30, quota)) {
+          add.set(key, [...(add.get(key) ?? []), { id: id(), day, start: at, end: at + piece, text: t.text }]);
+          left -= piece;
+          quota -= piece;
+        }
+        at = Math.max(at, b.end);
+      }
+    }
+    if (left > 0) short.push(t.text);
+  }
+  return { add, short };
+}

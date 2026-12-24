@@ -467,7 +467,7 @@
         "compact": true,
         "ports": [
           {
-            "id": "pt_b217jmvvu7",
+            "id": "pt_lbezhn39p6",
             "name": "y",
             "dir": "out",
             "width": 8,
@@ -498,20 +498,18 @@
         "compact": true,
         "ports": [
           {
-            "id": "pt_r9lu57cqq0",
+            "id": "pt_1u0782s0p4",
             "name": "d",
             "dir": "in",
             "width": 8,
-            "side": "left",
-            "t": 0.3333333333333333
+            "side": "left"
           },
           {
-            "id": "pt_om9oskkher",
+            "id": "pt_dphvma6imv",
             "name": "q",
             "dir": "out",
             "width": 8,
-            "side": "right",
-            "t": 0.3333333333333333
+            "side": "right"
           }
         ],
         "preset": "reg",
@@ -539,21 +537,21 @@
         "glyph": "+",
         "ports": [
           {
-            "id": "pt_betxsx0fty",
+            "id": "pt_gyh8fu7aaq",
             "name": "a",
             "dir": "in",
             "width": 8,
             "side": "left"
           },
           {
-            "id": "pt_5gppp83uja",
+            "id": "pt_hpo88xyewd",
             "name": "b",
             "dir": "in",
             "width": 8,
             "side": "left"
           },
           {
-            "id": "pt_9d3wvpdzm3",
+            "id": "pt_pw8fdidz19",
             "name": "y",
             "dir": "out",
             "width": 8,
@@ -572,9 +570,9 @@
       "page": "p_ref",
       "type": "connector",
       "x": 110,
-      "y": 35,
+      "y": 37.5,
       "w": 15,
-      "h": 2.5,
+      "h": 0,
       "rot": 0,
       "locked": false,
       "hidden": false,
@@ -582,11 +580,11 @@
       "props": {
         "from": {
           "obj": "o_ref004",
-          "port": "pt_b217jmvvu7"
+          "port": "pt_lbezhn39p6"
         },
         "to": {
           "obj": "o_ref005",
-          "port": "pt_r9lu57cqq0"
+          "port": "pt_1u0782s0p4"
         },
         "route": "orthogonal",
         "heads": {
@@ -596,14 +594,6 @@
         "points": [
           [
             0,
-            2.5
-          ],
-          [
-            10,
-            2.5
-          ],
-          [
-            10,
             0
           ],
           [
@@ -620,9 +610,9 @@
       "page": "p_ref",
       "type": "connector",
       "x": 135,
-      "y": 35,
+      "y": 37.5,
       "w": 20,
-      "h": 2.5,
+      "h": 0,
       "rot": 0,
       "locked": false,
       "hidden": false,
@@ -630,11 +620,11 @@
       "props": {
         "from": {
           "obj": "o_ref005",
-          "port": "pt_om9oskkher"
+          "port": "pt_dphvma6imv"
         },
         "to": {
           "obj": "o_ref006",
-          "port": "pt_betxsx0fty"
+          "port": "pt_gyh8fu7aaq"
         },
         "route": "orthogonal",
         "heads": {
@@ -647,16 +637,8 @@
             0
           ],
           [
-            15,
-            0
-          ],
-          [
-            15,
-            2.5
-          ],
-          [
             20,
-            2.5
+            0
           ]
         ],
         "bus": 8

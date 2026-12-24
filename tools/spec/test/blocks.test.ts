@@ -49,6 +49,8 @@ test("grille : un bloc posé sur la grille a tous ses ports sur la grille (pas d
       if ((pl.nx && o.h === PITCH) || (!pl.nx && o.w === PITCH)) continue;
       // Bloc simple de 10 mm : ses deux ports d'un côté sont à 2,5 et 7,5 mm.
       if ((pl.nx ? o.h : o.w) === 2 * PITCH && blockProps(o).ports.filter(q => q.side === pl.port.side).length === 2) continue;
+      // Registre de 15 mm : D et Q au milieu (7,5 mm), en face du second port d'un bloc de 10 mm.
+      if (pr.id === "reg") continue;
       if (pl.nx) assert.ok(onGrid(o.y + pl.y), `${pr.id}.${pl.port.name} y=${o.y + pl.y}`);
       else assert.ok(onGrid(o.x + pl.x), `${pr.id}.${pl.port.name} x=${o.x + pl.x}`);
     }
@@ -255,10 +257,10 @@ test("blocs simples : 10 × 10 mm, symbole seul, nom affiché dès 20 mm de haut
   assert.ok(!texts(10).includes("a1") && texts(20).includes("a1"));
 });
 
-test("registre : 10 × 15 mm, D et Q à 5 mm du haut, en face d'un bloc de 10 mm ; un ancien registre garde sa taille", () => {
+test("registre : 10 × 15 mm, D et Q au milieu ; un ancien registre garde sa taille", () => {
   const o = createBlock("reg", "", 0, 20, FONTS);
   assert.deepEqual([o.w, o.h], [10, 15]);
-  assert.deepEqual(portPlaces(o).map(p => [p.x, p.y]), [[0, 5], [10, 5]]);
+  assert.deepEqual(portPlaces(o).map(p => [p.x, p.y]), [[0, 7.5], [10, 7.5]]);
   assert.deepEqual(blockNaturalSize(o, FONTS), { w: 10, h: 15 });
   assert.equal(blockTightSize(o, FONTS).h, 10);
   const old = { ...o, h: 10 };

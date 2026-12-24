@@ -1,6 +1,6 @@
 import { textScale } from "../text/styles.ts";
 import type { Id, Page, SpecDocument, SpecObject } from "../model/types.ts";
-import { embedsOf, flowBreakList, isFlow, layoutTextFull, layoutTextObject, syncEmbeds } from "../text/textobject.ts";
+import { SCHEMA, embedsOf, flowBreakList, isFlow, layoutTextFull, layoutTextObject, syncEmbeds } from "../text/textobject.ts";
 import { flowBreaks } from "../text/layout.ts";
 import { newId } from "../model/ids.ts";
 import type { FontSet, FontKey } from "../text/fonts.ts";
@@ -9,6 +9,8 @@ import type { RtDoc } from "../text/richtext.ts";
 import { PT_MM } from "../text/styles.ts";
 import { fitCode } from "../code/code.ts";
 import { computeBreaks, fitTable, fragmentProps, layoutCell, layoutTable, tableProps } from "../tables/tables.ts";
+import { union } from "../geometry/geometry.ts";
+import { boundsOf, moveObjects } from "../model/objectOps.ts";
 import { insertPage, setupOf } from "../model/pageOps.ts";
 import type { ScenePath } from "../shapes/shapes.ts";
 
@@ -424,11 +426,11 @@ function flowText(doc: SpecDocument, page: Page, o: SpecObject, fonts: FontSet, 
   if (!isFlow(o) && !was && !anchored) return;
   if (anchored) {
     // Les repères suivent leurs objets : hauteur à jour, repère retiré si l'objet a disparu.
-    const content = syncEmbeds(textContentOf(o), ref => {
+    const content = syncEmbeds(textContentOf(o), (ref, kind) => {
       const t = doc.objects[ref];
       if (!t || t === o) return undefined;
       if (t.type === "table") fitTable(t, fonts); else if (t.type === "code") fitCode(t, fonts);
-      return t.h;
+      return (kind === SCHEMA ? schemaOf(doc, t) : null)?.box.h ?? t.h;
     });
     if (content !== o.props.content) o.props = { ...o.props, content };
   }
@@ -455,21 +457,33 @@ function flowText(doc: SpecDocument, page: Page, o: SpecObject, fonts: FontSet, 
   }
   if (!anchored || o.hidden || o.rot !== 0) return;
   // Objets ancrés : posés à l'emplacement de leur repère, sur la page de la partie qui le porte.
-  const suites = suitePages(doc, o.id), dxOf = new Map(embedsOf(o).map(e => [e.ref, e.dx ?? 0]));
+  const suites = suitePages(doc, o.id), marks = embedsOf(o), dxOf = new Map(marks.map(e => [e.ref, e.dx ?? 0])), whole = new Set(marks.filter(e => e.kind === SCHEMA).map(e => e.ref));
   for (const ln of full.lines) {
     const t = ln.ref ? doc.objects[ln.ref] : undefined;
     if (!t) continue;
     const part = breaks.filter(b => b[0] <= ln.top + 1e-6).length, target = part ? suites[part - 1] ?? page : page;
     const x = o.x + (dxOf.get(ln.ref!) ?? 0), y = (part ? target.margins[0] : o.y) + ln.top - (part ? breaks[part - 1]![0] : 0);
+    const schema = whole.has(t.id) ? schemaOf(doc, t) : null, ids = schema?.ids ?? [t.id];
     if (t.page !== target.id) {
       const from = doc.pages.find(p => p.id === t.page);
-      if (from) from.order = from.order.filter(i => i !== t.id);
-      target.order = [...target.order.filter(i => i !== t.id), t.id]; // au-dessus du texte
-      t.page = target.id;
+      if (from) from.order = from.order.filter(i => !ids.includes(i));
+      target.order = [...target.order.filter(i => !ids.includes(i)), ...ids]; // au-dessus du texte
+      for (const i of ids) doc.objects[i]!.page = target.id;
+    }
+    if (schema) {
+      if (Math.abs(schema.box.x - x) > 1e-3 || Math.abs(schema.box.y - y) > 1e-3) moveObjects(doc, ids, x - schema.box.x, y - schema.box.y);
+      continue;
     }
     if (Math.abs(t.x - x) > 1e-4) t.x = x;
     if (Math.abs(t.y - y) > 1e-4) t.y = y;
   }
+}
+
+/** Schéma ancré : les membres du groupe et leur encombrement, fils à part (leur tracé suit). */
+function schemaOf(doc: SpecDocument, t: SpecObject): { ids: Id[]; box: { x: number; y: number; w: number; h: number } } | null {
+  const ids = t.group ? doc.groups[t.group]?.members.filter(i => doc.objects[i]) : undefined;
+  const box = ids && union(ids.map(i => doc.objects[i]!).filter(m => m.type !== "connector").map(boundsOf));
+  return ids && box ? { ids, box } : null;
 }
 
 const textContentOf = (o: SpecObject): RtDoc => o.props.content as RtDoc;

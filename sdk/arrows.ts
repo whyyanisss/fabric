@@ -3,6 +3,7 @@
  *   Flèches         d'une commande à sa voisine, telles qu'on les voit ; Entrée active, Échap revient au travail.
  *   Ctrl+flèches    d'une zone à l'autre (barre, panneaux, plan de travail), d'où qu'on soit.
  *   Ctrl+↑          depuis le plan de travail d'un outil qui écoute LEAVE : quitte ce qu'on y faisait et montre le curseur.
+ *                   Les autres sens : l'outil qui écoute TOWARD s'en sert pour l'objet choisi ; Ctrl+Maj+flèche change toujours de zone.
  * Ce qu'un outil fait déjà des flèches passe avant : listes, objets choisis, cases, menus. On n'intercepte une touche
  * que si une commande a été atteinte au clavier ; sinon on attend que personne d'autre ne l'ait prise.
  */
@@ -20,6 +21,8 @@ const OVER = ".fx-modal,dialog[open],.ae,.sheet-back>.box,body>.menu,.popover,.c
 
 /** L'outil termine ce qui est en cours (saisie, sélection) et l'annonce par `preventDefault` ; le curseur va sur `[data-home]`. */
 export const LEAVE = "fabric:leave";
+/** Ctrl+→ ← ↓ sur le plan de travail : l'outil s'en sert pour l'objet choisi (`detail` : le sens) et l'annonce de même. */
+export const TOWARD = "fabric:toward";
 
 interface Spot { el: HTMLElement; box: Box; zone: Element | null; row: boolean }
 
@@ -223,8 +226,10 @@ addEventListener("keydown", e => {
   if (e.isComposing) return;
   const el = active(), dir = DIRS[e.key], walking = !!walked && walked === el;
   if (!dir) { if (walking) other(e, el!); return; }
-  if (e.altKey || e.shiftKey || e.metaKey || document.querySelector("#present")) return;
+  if (e.altKey || (e.shiftKey && !e.ctrlKey) || e.metaKey || document.querySelector("#present")) return;
   if (e.ctrlKey && dir === "up" && (el?.closest("[data-leave]") || (!over() && (idle(el) || el!.closest("#ws")))) && leave()) { take(e); return; }
+  if (e.shiftKey && el && isText(el)) return; // Ctrl+Maj+flèche étend la sélection d'un champ
+  if (e.ctrlKey && dir !== "up" && !e.shiftKey && !over() && (idle(el) || el!.closest("#ws") || (el!.matches(".bf-inline") && atEdge(el as HTMLInputElement, dir))) && !dispatchEvent(new CustomEvent(TOWARD, { cancelable: true, detail: dir }))) { take(e); return; }
   if (el?.isContentEditable) return;
   const scope = over();
   if (el?.closest("[role=menu]:not(body>.menu),[role=listbox]:not(#menu)") && !el.closest("[data-arrows]")) return;

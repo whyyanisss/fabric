@@ -88,7 +88,7 @@ function fill(m: HTMLElement, items: (MenuItem | "-")[], sub: boolean): void {
 /** Sans accents ni casse : « memoire » trouve « Mémoire ». */
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-export function showMenu(x: number, y: number, items: (MenuItem | "-")[], opts: { search?: string; typedOnly?: boolean } = {}): void {
+export function showMenu(x: number, y: number, items: (MenuItem | "-")[], opts: { search?: string; typedOnly?: boolean; /** Entrée déduite de la saisie entière, en tête de liste. */ phrase?(text: string): MenuItem | null; /** Fréquence d'usage d'une entrée : départage, et propose d'emblée les plus utilisées. */ used?(label: string): number } = {}): void {
   closeMenu();
   const m = document.createElement("div");
   m.className = "ctxmenu";
@@ -104,7 +104,11 @@ export function showMenu(x: number, y: number, items: (MenuItem | "-")[], opts: 
   const initial = [...m.children].filter(el => el !== input); // le champ ne bouge pas : le déplacer lui ferait perdre le curseur
   // `typedOnly` : seul le champ s'affiche tant qu'on n'a rien tapé.
   const idle = (words: string[]) => !!opts.typedOnly && !words.length;
-  if (opts.typedOnly) for (const el of initial) (el as HTMLElement).hidden = true;
+  const label = (el: Element) => el.querySelector("span")?.textContent ?? "", used = (el: Element) => (el instanceof HTMLButtonElement ? opts.used?.(label(el)) ?? 0 : 0);
+  // Champ vide : les ajouts les plus fréquents, prêts à reprendre d'un Entrée.
+  const habits = new Set(initial.filter(el => used(el) > 0).sort((a, b) => used(b) - used(a)).slice(0, 6));
+  if (opts.typedOnly) { for (const el of initial) (el as HTMLElement).hidden = !habits.has(el); m.append(...habits, ...initial.filter(el => !habits.has(el))); }
+  let phrase: HTMLElement | null = null;
   if (input) m.append(none);
   input?.addEventListener("input", () => {
     closeChild();
@@ -115,12 +119,21 @@ export function showMenu(x: number, y: number, items: (MenuItem | "-")[], opts: 
       const name = fold(el.querySelector("span")!.textContent!), q = words.join(" ");
       return name === q ? 0 : name.startsWith(q) ? 1 : el.dataset.searchOnly ? 4 : ` ${name}`.includes(` ${words[0]}`) ? 2 : ` ${el.dataset.find}`.includes(` ${words[0]}`) ? 3 : 4;
     };
-    m.append(...[...initial].sort((a, b) => rank(a) - rank(b)));
+    phrase?.remove();
+    phrase = null;
+    const said = opts.phrase?.(input!.value);
+    m.append(...[...initial].sort((a, b) => rank(a) - rank(b) || used(b) - used(a)));
     for (const el of initial) {
-      if (el instanceof HTMLButtonElement) el.hidden = idle(words) || (!words.length && !!el.dataset.searchOnly) || !words.every(w => el.dataset.find!.includes(w));
+      if (el instanceof HTMLButtonElement) el.hidden = (idle(words) && !habits.has(el)) || (!words.length && !!el.dataset.searchOnly) || !words.every(w => el.dataset.find!.includes(w));
       else if (el instanceof HTMLHRElement) el.hidden = idle(words) || words.length > 0;
     }
-    none.hidden = !words.length || initial.some(el => el instanceof HTMLButtonElement && !el.hidden);
+    if (said) {
+      const box = document.createElement("div");
+      fill(box, [said], false);
+      phrase = box.firstElementChild as HTMLElement;
+      input!.after(phrase);
+    }
+    none.hidden = !words.length || !!phrase || initial.some(el => el instanceof HTMLButtonElement && !el.hidden);
   });
   input?.addEventListener("keydown", e => {
     if (e.key !== "Enter") return;

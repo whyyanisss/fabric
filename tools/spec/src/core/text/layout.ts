@@ -30,6 +30,8 @@ export interface TextFragment {
   color: string;
   /** Rôle (textes des fils : « bus », « label ») : sert au calcul anti-chevauchement, ignoré par les rendus. */
   role?: string;
+  /** Adresse du lien qui porte ce texte. */
+  href?: string;
 }
 
 export interface TextRect {
@@ -92,6 +94,7 @@ interface Style {
   /** Mots d'un autre corps (aspect d'un titre, taille choisie) : leur ligne prend la hauteur qu'il leur faut. */
   title?: BlockStyle;
   underline?: boolean;
+  href?: string;
   strike?: boolean;
   /** Couleur du surlignage. */
   highlight?: string;
@@ -174,7 +177,7 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
       font: pickFont(family, weight, has("em")), size: script ? size * SCRIPT.scale : size, color, shift: script * size,
       ...(title ? { title } : {}),
       ...(math ? { math: { r: math, k: base.size / INLINE_MATH_PT } } : {}),
-      ...(has("underline") || has("link") ? { underline: true } : {}), ...(has("strike") ? { strike: true } : {}), ...(has("highlight") ? { highlight: marks.find(m => m.type === "highlight")?.attrs?.color ?? HIGHLIGHT_COLOR } : {})
+      ...(has("underline") || has("link") ? { underline: true } : {}), ...(has("link") ? { href: marks.find(m => m.type === "link")!.attrs?.href ?? "" } : {}), ...(has("strike") ? { strike: true } : {}), ...(has("highlight") ? { highlight: marks.find(m => m.type === "highlight")?.attrs?.color ?? HIGHLIGHT_COLOR } : {})
     };
   };
 
@@ -378,9 +381,9 @@ export function layoutRichText(doc: RtDoc, width: number, fonts: FontSet, opts: 
             continue;
           }
           const py = y + p.style.shift;
-          if (frag && frag.font === p.style.font && frag.color === p.style.color && frag.size === p.style.size && frag.y === py) frag.text += p.text;
+          if (frag && frag.font === p.style.font && frag.color === p.style.color && frag.size === p.style.size && frag.y === py && frag.href === p.style.href) frag.text += p.text;
           else {
-            frag = { x, y: py, text: p.text, font: p.style.font, size: p.style.size, color: p.style.color };
+            frag = { x, y: py, text: p.text, font: p.style.font, size: p.style.size, color: p.style.color, ...(p.style.href ? { href: p.style.href } : {}) };
             out.fragments.push(frag);
           }
           decorate(p, x, y);

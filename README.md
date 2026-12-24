@@ -13,8 +13,14 @@ SPEC emmène ses images et garde ses liens vers les sources Verilog.
   dedans ; un PDF s'ouvre avec l'application de Windows. Rien n'y est
   modifié : F2 et Suppr ne touchent que le pointer. Il est noté dans `.pointer.json` et suit le dossier.
 - **Chercher** : la liste filtre sur les noms ; à partir de trois lettres, elle cherche aussi dans le texte des documents.
-- **Ctrl+K**, dans un outil : aller à un autre document (nom ou mots du contenu ; ceux du même dossier d'abord), à un outil ou aux versions, sans repasser
-  par le lanceur. À droite, l'aperçu : la page (SPEC), le schéma (CMOS) ou le code (MIPS), à l'endroit des mots cherchés. Maj+Entrée ouvre dans une nouvelle fenêtre.
+- **Première ligne** : le dossier du cours du moment, ou du prochain de la journée. Taper le nom d'une matière mène à sa page :
+  documents, tâches, prochaines séances, examen, fichiers du pointer.
+- **Sur place**, au lanceur comme dans Ctrl+K : `tâche rendre TD vendredi`, `24/7*3`, `0x3F en binaire`, `64Ki/64` (Entrée copie le
+  résultat).
+- **Ctrl+K**, dans un outil : aller à un autre document (nom ou mots du contenu ; ceux du même dossier d'abord), à un titre, une
+  figure ou une page de n'importe quel cours (`archi p12`), à un outil ou aux versions, sans repasser par le lanceur. À droite, l'aperçu : la page (SPEC), le schéma (CMOS) ou le code (MIPS), à l'endroit des mots cherchés. Maj+Entrée ouvre dans une nouvelle fenêtre.
+- **Alt+← / Alt+→** : lieu précédent, suivant, d'un document ou d'un outil à l'autre.
+- **Alt maintenu** : une lettre sur chaque commande ; la taper l'active (pas dans MIPS, CMOS et Elastic Search).
 - **Épingler** : clic droit sur un fichier ; il reste en tête de l'accueil.
 - **Bin** (la corbeille) : la ligne « bin » apparaît quand il contient quelque chose ; Entrée remet un fichier à sa place.
   « flush bin » supprime tout pour de bon, après confirmation. Les fichiers sont dans `data/.corbeille/`.
@@ -67,6 +73,11 @@ remplit avec le modèle, « copier sur la suivante » la reporte, « vider » ô
 
 Une tâche se glisse sur la grille ; une fois posée, elle passe dans « déjà placées » avec son horaire. Au clavier : ↑↓ choisit
 un bloc, Maj + flèches le déplace, Alt + ↑↓ change sa fin, F2 le renomme, Suppr l'ôte.
+
+L'onglet **Maintenant** montre le bloc en cours, le dossier et les tâches de sa matière, la suite de la journée et les examens.
+
+L'emploi du temps du master (cal.ufr-info-p6.jussieu.fr) est relu avec `npm start`, toutes les trois heures au plus, et gardé dans
+`data/.cours.json`. « mes cours » choisit les parcours, les matières et les groupes suivis ; ces blocs se lisent, ils ne se déplacent pas.
 
 ## Tracfin
 

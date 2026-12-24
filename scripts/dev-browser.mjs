@@ -14,6 +14,7 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { emptyBin } from "./bin.ts";
 import { phoneCommands } from "./phone.ts";
+import { masterCalendar } from "./calendar.ts";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 
@@ -150,6 +151,7 @@ const commands = {
   data_dir: () => dataDir,
   empty_bin: () => emptyBin(dataDir),
   http_fetch: jobFetch,
+  master_calendar: masterCalendar,
   // Banc d'essai : la page du téléphone reste sur cette machine (pas de demande du pare-feu).
   ...phoneCommands(app ? {} : { host: "127.0.0.1" }),
   ...(app ? { dialog } : {})

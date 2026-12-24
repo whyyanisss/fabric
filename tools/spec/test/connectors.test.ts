@@ -37,9 +37,9 @@ const orthogonalOnly = (p: [number, number][]) => p.every((q, i) => i === 0 || q
 
 test("deux ports face à face à la même hauteur : fil droit, sans coude", () => {
   const { d, page, add } = setup();
-  const r = add(createBlock("reg", page, 20, 40, FONTS, { doc: d }));
+  const r = add(createBlock("shl", page, 20, 40, FONTS, { doc: d }));
   const a = add(createBlock("shl", page, 70, 40, FONTS, { doc: d }));
-  const c = wire(d, page, { obj: r.id, port: port(r, "q") }, { obj: a.id, port: port(a, "a") });
+  const c = wire(d, page, { obj: r.id, port: port(r, "y") }, { obj: a.id, port: port(a, "a") });
   const p = pts(c);
   assert.equal(p.length, 2);
   assert.equal(p[0]![1], p[1]![1]);
@@ -97,9 +97,9 @@ test("supprimer un bloc supprime ses connexions ; dupliquer deux blocs duplique 
 
 test("coller un fil sans sa cible : l'extrémité devient un point libre à sa position", () => {
   const { d, page, add } = setup();
-  const r = add(createBlock("reg", page, 20, 40, FONTS, { doc: d }));
+  const r = add(createBlock("shl", page, 20, 40, FONTS, { doc: d }));
   const a = add(createBlock("shl", page, 70, 40, FONTS, { doc: d }));
-  const c = wire(d, page, { obj: r.id, port: port(r, "q") }, { obj: a.id, port: port(a, "a") });
+  const c = wire(d, page, { obj: r.id, port: port(r, "y") }, { obj: a.id, port: port(a, "a") });
   const clip = copyObjects(d, [c.id]);
   const [nid] = pasteObjects(d, clip, page, 0, 10);
   relayoutConnectors(d);
@@ -154,9 +154,9 @@ test("courbe : quatre points, tangente au port de départ", () => {
 
 test("scène : fil en premier (zone de clic), pointe, notation de bus, étiquette sur fond blanc", () => {
   const { d, page, add } = setup();
-  const r = add(createBlock("reg", page, 20, 40, FONTS, { doc: d }));
+  const r = add(createBlock("shl", page, 20, 40, FONTS, { doc: d }));
   const a = add(createBlock("shl", page, 90, 60, FONTS, { doc: d }));
-  const c = wire(d, page, { obj: r.id, port: port(r, "q") }, { obj: a.id, port: port(a, "a") });
+  const c = wire(d, page, { obj: r.id, port: port(r, "y") }, { obj: a.id, port: port(a, "a") });
   c.props = { ...c.props, label: "data[7:0]" };
   const s = connectorScene(c, FONTS);
   assert.ok(s.paths[0]!.d.startsWith("M") && s.paths[0]!.fill === null, "le fil d'abord");

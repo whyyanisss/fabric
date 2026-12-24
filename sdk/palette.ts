@@ -1,21 +1,29 @@
 /**
  * Ctrl+K dans un outil : aller à un autre document sans repasser par le lanceur. On tape un nom ou des mots du
- * contenu ; sans rien taper, les documents du même dossier, les derniers fichiers, les outils et quelques commandes. Le
+ * contenu, un titre ou une figure de n'importe quel cours, un calcul ou « tâche … » ; sans rien taper, les documents du même dossier, les derniers fichiers, les outils et quelques commandes. Le
  * dossier du document ouvert passe toujours en premier. À droite, l'aperçu du document choisi (thumbnail.ts). Chargé sur chaque page par
  * scripts/build.mjs : il ne connaît pas le document ouvert et passe par « fabric:go » (window.ts) pour naviguer.
  * Ne pas importer window.ts ni tools.ts ici : leurs raccourcis seraient posés une seconde fois, sans la garde du document.
  */
 
 import { Contents, onlyNamed, pointersNamed, scan, splitNear, stem, trail, type Found } from "./find.ts";
+import { carry } from "./handoff.ts";
 import { settle } from "./motion.ts";
+import { lead, leadCss, tail } from "./lead.ts";
+import { situation, type Situation } from "./now-view.ts";
 import * as path from "./path.ts";
+import { Places, type Place } from "./places.ts";
 import { platform } from "./platform/index.ts";
+import { quick } from "./quick.ts";
 import { byLastUse, listTools, recentFiles, toolForFile, toolUrl, type ToolManifest } from "./registry.ts";
 import { appRoot } from "./root.ts";
 import { step, type Dir } from "./spatial.ts";
-import { matches } from "./text.ts";
+import * as taskStore from "./tasks-store.ts";
+import { fold, matches } from "./text.ts";
 import { preview, type Preview } from "./thumbnail.ts";
+import { hop } from "./trail.ts";
 import { dayLabel, openVersions } from "./versions-view.ts";
+import { parse as parsePlan } from "./week-plan.ts";
 import type { GoRequest } from "./window.ts";
 
 const CSS = `
@@ -49,6 +57,8 @@ const CSS = `
 .fx-palette .p-tile[aria-selected=true] svg{color:var(--t-sel)}
 .fx-palette .p-tile[aria-selected=true] svg [fill="#fff"]{fill:var(--t-hover)}
 .fx-palette .p-3{grid-column:span 2}.fx-palette .p-2{grid-column:span 3}
+${leadCss(".fx-palette")}
+.fx-palette [role=option]>.lead+span{flex:none;max-width:60%}
 .fx-palette p{margin:0;padding:2px 12px}
 .fx-palette .p-view{min-width:0;min-height:0;display:flex;flex-direction:column;border-left:1px solid var(--t-line);
   background:linear-gradient(var(--t-grid) 1px,transparent 1px) 0 -1px/13px 13px,linear-gradient(90deg,var(--t-grid) 1px,transparent 1px) -1px 0/13px 13px}
@@ -68,7 +78,7 @@ const CSS = `
  * `columns` : applications et commandes sont des cases, sur 2 ou 3 colonnes ; un document est une ligne. `detail` : court, à droite. `more` : le reste, en infobulle ; on peut aussi
  * le chercher. À droite de la liste : l'aperçu de `file`, ce que fera `tool` ou, pour une commande, le document ouvert.
  */
-interface Item { columns?: 2 | 3; group: string; name: string; detail: string; more?: string; file?: string; tool?: ToolManifest; /** Dossier visé, pour un pointer. */ to?: string; run: (beside: boolean) => unknown }
+interface Item { columns?: 2 | 3; group: string; name: string; detail: string; more?: string; file?: string; tool?: ToolManifest; /** Dossier visé, pour un pointer. */ to?: string; /** Ce qu'on cherche dans l'aperçu, si ce n'est pas le texte tapé. */ look?: string; /** Page à montrer. */ page?: number; run: (beside: boolean) => unknown }
 
 let dialog: HTMLDialogElement | null = null;
 let field: HTMLInputElement, listing: HTMLUListElement, view: HTMLElement;
@@ -83,6 +93,11 @@ let root = "";
 let items: Item[] = [], index = 0;
 let inside: Item[] = [], insideFor = "";
 let listed: Promise<void> = Promise.resolve(), scanned = listed;
+/** Titres et légendes de tous les cours. */
+let spots = new Map<string, Place[]>();
+const places = new Places(platform.fs);
+/** Matières, pour leur page. */
+let day: Situation | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const contents = new Contents(platform.fs);
 /** Aperçu affiché ou en cours, et ceux déjà faits depuis l'ouverture. */
@@ -96,9 +111,9 @@ const key = (p: string) => path.normalize(p).toLowerCase();
 const same = (a: string, b: string) => key(a) === key(b);
 const unique = (files: string[]) => [...new Map(files.map(f => [key(f), f])).values()];
 
-function openFile(file: string, beside: boolean): void {
+function openFile(file: string, beside: boolean, at?: string): void {
   const tool = toolForFile(tools, file);
-  if (tool) go({ url: toolUrl(tool, { file }).href, size: tool.window, beside });
+  if (tool) go({ url: toolUrl(tool, { file, at }).href, size: tool.window, beside });
 }
 
 /** Outil à fichier unique : son fichier, créé la première fois. */
@@ -134,7 +149,7 @@ const place = (file: string) => {
 function pointerItem(f: Found): Item {
   const url = new URL(appRoot().href), parts = f.rel.split("/");
   url.searchParams.set("folder", f.rel);
-  return { group: "pointer", name: `→ ${parts.at(-1)}/`, detail: parts.slice(1, -1).join(" / "), more: f.path, to: f.path, run: beside => go({ url: url.href, beside }) };
+  return { group: "pointer", name: parts.at(-1)!, detail: tail(f.path, parts.at(-1)!), more: f.path, to: f.path, run: beside => go({ url: url.href, beside }) };
 }
 
 function commands(): Item[] {
@@ -160,6 +175,42 @@ async function listSiblings(): Promise<string[]> {
   const dir = path.dirname(here), list = await platform.fs.listDir(dir).catch(() => []);
   return list.filter(e => !e.dir && !e.name.startsWith(".")).map(e => path.join(dir, e.name))
     .sort((a, b) => stem(a).localeCompare(stem(b), "fr", { numeric: true, sensitivity: "base" }));
+}
+
+/** Un titre, une figure ou une page (« archi p12 ») ; dans le document ouvert, on y va sans le recharger. */
+function spotItems(line: string): Item[] {
+  const here = current(), words = fold(line).split(/\s+/).filter(Boolean), page = /^(.*?)\s*\bp(?:age|\.)?\s*(\d+)$/i.exec(line);
+  const item = (file: string, name: string, n: number, at: string, look?: string): Item => ({ group: "endroits", name, detail: `${same(file, here) ? "ici" : stem(file)} · p. ${n}`, more: place(file), file, look, page: n,
+    run: beside => { if (beside || !same(file, here)) openFile(file, beside, at); else { hop(); dispatchEvent(new CustomEvent("fabric:place", { detail: at })); } } });
+  const files = [...spots.keys()].sort((a, b) => Number(same(b, here)) - Number(same(a, here)));
+  if (page) {
+    const n = +page[2]!, docs = page[1] ? files.filter(f => matches(`${place(f)} ${stem(f)}`, page[1]!)) : files.filter(f => same(f, here));
+    if (n && docs.length) return docs.slice(0, 5).map(f => item(f, `page ${n}`, n, `p:${n}`, ""));
+  }
+  if (line.length < 2) return [];
+  const out: Item[] = [];
+  for (const f of files) for (const p of spots.get(f)!) {
+    const text = fold(p.text);
+    // Le nom du cours peut compléter la recherche, pas la remplir à lui seul.
+    if (words.some(w => text.includes(w)) && matches(`${stem(f)} ${folder(f)} ${p.text}`, line)) out.push(item(f, p.text, p.page, p.at, p.text.replace(/^\S+ \d+( · |$)/, "")));
+  }
+  const exact = (i: Item) => Number(fold(i.name).startsWith(words[0]!));
+  return out.sort((a, b) => exact(b) - exact(a)).slice(0, 12);
+}
+
+/** La page d'une matière, dès qu'on tape son nom. */
+function subjectItems(line: string): Item[] {
+  return (day?.subjects ?? []).filter(n => fold(n).startsWith(fold(line))).slice(0, 3).map((name): Item => {
+    const url = new URL(appRoot().href);
+    url.searchParams.set("subject", name);
+    return { group: "matière", name, detail: "", run: beside => go({ url: url.href, beside }) };
+  });
+}
+
+async function readDay(): Promise<void> {
+  if (platform.kind !== "desktop") return;
+  const plan = path.join(root, ".semaine.json");
+  day = await situation(await taskStore.read().catch(() => []), (await platform.fs.exists(plan)) ? parsePlan(await platform.fs.readText(plan)) : { type: [], weeks: {} });
 }
 
 const hidden = (file: string, line: string) => { const f = behind.get(key(file)); return !!f && onlyNamed(f, line); };
@@ -190,10 +241,14 @@ function compute(): Item[] {
   // Déjà trouvé par son nom : pas une seconde fois pour son texte, l'aperçu montre l'endroit.
   const named = new Set([...near.slice(0, 30), ...far.slice(0, 30)].map(key));
   const extra = insideFor === line ? inside.filter(i => !named.has(key(i.file!))) : [];
+  const now = quick(line).map((q): Item => ({ group: q.group, name: q.name, detail: q.detail, run: q.run }));
   return [
+    ...now,
     ...pointersNamed(found, line).slice(0, 5).map(pointerItem),
     ...near.slice(0, 30).map(p => fileItem(nearby, p, about(p, ""))),
     ...far.slice(0, 30).map(p => fileItem("documents", p)),
+    ...subjectItems(line),
+    ...spotItems(line),
     ...toolCommands().filter(c => matches(`${c.name} ${c.detail} ${c.more ?? ""}`, line)),
     ...toolItems.filter(t => matches(`${t.name} ${t.detail} ${t.more ?? ""}`, line)),
     ...commands().filter(c => matches(`${c.name} ${c.detail} ${c.more ?? ""}`, line)),
@@ -224,6 +279,7 @@ function draw(): void {
     s.textContent = it.detail;
     li.title = it.more ?? it.detail;
     li.append(b);
+    if (it.to) li.append(lead());
     // Une application : son icône et son nom ; ce qu'elle fera se lit à droite.
     if (it.detail && !it.tool) li.append(s);
     li.onclick = e => run(i, e.shiftKey);
@@ -260,9 +316,10 @@ const HOUR = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digi
 /** Aperçu de la ligne choisie. L'ancien reste jusqu'à ce que le nouveau soit prêt : rien ne clignote en parcourant la liste. */
 function look(): void {
   const it = items[index], line = field.value.trim(), here = current();
-  const file = it?.file ?? (it && !it.tool && !it.to ? here : ""), tool = file ? toolForFile(tools, file) : it?.tool;
-  const query = it?.file && line.length >= 3 ? line : "";
-  const id = it ? [file, query, tool?.id, it.to].join("\n") : "";
+  const file = it?.file ?? (it && !it.tool && !it.to && it.columns ? here : ""), tool = file ? toolForFile(tools, file) : it?.tool;
+  const query = it?.look ?? (it?.file && line.length >= 3 ? line : "");
+  const page = it?.page ?? 0;
+  const id = it ? [file, page, query, tool?.id, it.to, file ? "" : it.name].join("\n") : "";
   if (id === viewing) return;
   viewing = id;
   clearTimeout(viewTimer);
@@ -272,16 +329,16 @@ function look(): void {
     return;
   }
   if (!file || !tool) {
-    const act = it?.tool ? it.detail || "ouvrir" : "";
+    const act = it?.tool ? it.detail || "ouvrir" : it?.group === "calcul" ? it.name : "";
     view.replaceChildren(el("div", "p-sheet", el("div", "p-act", act.charAt(0).toUpperCase() + act.slice(1))));
     return;
   }
   viewTimer = setTimeout(async () => {
-    const k = `${key(file)}\n${query}`;
+    const k = `${key(file)}\n${page}\n${query}`;
     let ready = previews.get(k);
     if (!ready) {
       const mark = getComputedStyle(dialog!).getPropertyValue("--t-sel").trim();
-      ready = Promise.all([preview(tool, file, query, mark).catch(() => null), platform.fs.mtimes([file]).catch(() => [null])])
+      ready = Promise.all([preview(tool, file, query, mark, page).catch(() => null), platform.fs.mtimes([file]).catch(() => [null])])
         .then(([p, times]) => ({ preview: p, at: times[0] ?? null }));
       previews.set(k, ready);
     }
@@ -313,8 +370,11 @@ function forget(): void {
 function run(i: number, beside: boolean): void {
   const it = items[i];
   if (!it) return;
+  // L'aperçu affiché est celui de cette ligne : il part avec elle.
+  const img = !beside && it.file?.toLowerCase().endsWith(".spec.json") && !same(it.file, current()) && viewing.startsWith(`${it.file}\n`) ? view.querySelector("img") : null;
+  const gone = img ? carry(img) : Promise.resolve();
   dialog!.close();
-  void it.run(beside);
+  void gone.then(() => it.run(beside));
 }
 
 function typed(): void {
@@ -384,13 +444,20 @@ async function open(): Promise<void> {
     known = new Set(found.map(f => key(f.path)));
     if (dialog?.open) { if (field.value.trim()) typed(); else draw(); }
   });
+  void scanned.then(async () => {
+    spots = await places.of(found.filter(f => !f.dir && !f.outside).map(f => f.path)).catch(() => spots);
+    if (dialog?.open && field.value.trim()) draw();
+  });
+  void listed.then(readDay).then(() => { if (dialog?.open && field.value.trim()) draw(); }, () => {});
   await scanned;
 }
 
 /** Entrée : attend la liste qui répond à ce qui est tapé (fichiers compris), au lieu d'ouvrir une ligne périmée. */
 async function choose(beside: boolean): Promise<void> {
   const box = dialog!;
-  await (field.value.trim() ? scanned : listed);
+  // Un calcul ou une tâche n'attend rien.
+  const line = field.value.trim();
+  await (!line ? listed : quick(line).length ? undefined : scanned);
   if (box.open) run(index, beside);
 }
 

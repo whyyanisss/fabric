@@ -42,7 +42,7 @@ export function itemInner(it: SceneItem): string {
       + (p.opacity < 1 ? ` opacity="${p.opacity}"` : "") + "/>";
   }
   for (const f of it.fragments) {
-    s += `<text class="f-${f.font}" x="${n(f.x)}" y="${n(f.y)}" font-size="${n(f.size)}" fill="${f.color}">${esc(f.text)}</text>`;
+    s += `<text class="f-${f.font}" x="${n(f.x)}" y="${n(f.y)}" font-size="${n(f.size)}" fill="${f.color}"${f.href ? ` data-href="${esc(f.href)}"` : ""}>${esc(f.text)}</text>`;
   }
   return s;
 }

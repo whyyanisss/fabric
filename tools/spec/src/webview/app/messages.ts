@@ -12,6 +12,7 @@ import { dropMath, mathHistory } from "../features/mathEdit.ts";
 import { dropTree, treeHistory } from "../features/treeEdit.ts";
 import { onVerilogFile, sourceTexts } from "../features/verilog.ts";
 import { redo, undo } from "../features/objects.ts";
+import { onPlaces } from "../features/links.ts";
 import { setDefaults } from "../features/defaults.ts";
 
 /** Messages de l'hôte. */
@@ -35,6 +36,7 @@ export function install(): void {
     }
     if (m?.type === "fonts") { void applyFonts(m); return; }
     if (m?.type === "defaults") { setDefaults(m.defaults); props.render(true); return; }
+    if (m?.type === "places") { onPlaces(m.docs); return; }
     if (m?.type === "undo" || m?.type === "redo") {
       // Ctrl+Z / Ctrl+Y relayés par VS Code. Dans un champ du panneau : annulation du champ ; dans l'éditeur de
       // texte riche : déjà traitée par lui (son propre historique) ; sinon : historique du document.

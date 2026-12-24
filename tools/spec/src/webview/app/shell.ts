@@ -43,6 +43,7 @@ app.innerHTML = `
   <button data-a="check" id="checkbtn" class="stb" title="Voir ce qui est à vérifier dans le document" hidden></button>
   <span id="st-sel"></span>
   <span id="st-cursor"></span>
+  <button id="st-back" class="stb" title="Revenir au lieu précédent (Alt+←)" hidden>← retour</button>
   <span class="grow" id="st-hint"></span>
   <span id="st-sync"></span>
   <span class="zoom"><button data-a="zoomOut" class="icon" title="Dézoomer (Ctrl+−, Ctrl+molette)" aria-label="Dézoomer">${icon("minus", 14)}</button><button id="zl" data-a="zoomMenu" class="stb" title="Zoom" aria-haspopup="menu">100 %</button><button data-a="zoomIn" class="icon" title="Zoomer (Ctrl++, Ctrl+molette)" aria-label="Zoomer">${icon("plus", 14)}</button><button data-a="fitPage" class="stb" title="Ajuster à la page (Ctrl+1)">Ajuster</button></span>
