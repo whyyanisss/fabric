@@ -1,0 +1,50 @@
+/* Lecteur de cours : la coque de sdk/theme.css, sans panneau de droite. */
+#app{--lw:236px;grid-template-columns:var(--lw) minmax(0,1fr)}
+#ws{grid-column:2;overflow:hidden auto}
+#q{width:260px}
+#q::-webkit-search-cancel-button{display:none}
+
+#top .quiet{border-color:transparent;background:none;color:var(--mut)}
+#top .quiet:hover{color:var(--sel)}
+#status>span:last-child{overflow:hidden;text-overflow:ellipsis}
+
+#panel{padding:8px 6px}
+#panel h3{margin:12px 8px 3px;text-transform:none;letter-spacing:0;font-size:11px;font-weight:400}
+#panel h3:first-child{margin-top:2px}
+#panel button{display:flex;width:100%;gap:8px;border:0;background:none;padding:3px 8px;text-align:left}
+#panel button span{flex:1;overflow:hidden;text-overflow:ellipsis}
+#panel button small{color:var(--sel);font-size:11px}
+#panel button:hover{background:var(--hover)}
+#panel button.off{color:var(--mut);opacity:.65}
+#panel button.off small{color:inherit}
+#panel [aria-current]{background:var(--hover);color:var(--sel);font-weight:600}
+
+#wall{padding:18px 20px 60px}
+#wall h2{margin:26px 0 10px;font-size:13px;font-weight:600}
+#wall h2:first-child{margin-top:0}
+#wall h2 small{margin-left:1ch;color:var(--sel);font-size:11px;font-weight:400}
+#wall .none{color:var(--mut)}
+.row{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--tile)),1fr));gap:16px 14px;align-items:start}
+.tile{position:relative;cursor:zoom-in;scroll-margin:44px 0}
+.tile .n{display:block;padding-top:3px;color:var(--mut);font-size:10px;text-align:right}
+.paper{position:relative;background:#fff;box-shadow:0 0 0 1px var(--line2);overflow:hidden}
+.paper canvas{display:block;width:100%;height:100%}
+.paper .none{position:absolute;inset:0;display:grid;place-items:center;color:#73737a;font-size:10px}
+.tile[aria-selected=true] .paper{box-shadow:0 0 0 2.5px var(--sel)}
+.tile[aria-selected=true] .n{color:var(--sel);font-weight:600}
+.hit{position:absolute;background:#ffb400;opacity:.42;border-radius:2px;pointer-events:none}
+
+#sheet{position:fixed;left:var(--lw);right:0;top:40px;bottom:26px;overflow:auto;display:grid;place-items:safe center;padding:16px 24px;background:color-mix(in srgb,var(--bg) 94%,transparent)}
+#sheet .paper{box-shadow:0 1px 3px rgba(0,0,0,.2),0 0 0 1px var(--line2)}
+.frame{position:absolute;z-index:3;border:1.5px solid var(--sel);background:color-mix(in srgb,var(--sel) 14%,transparent);pointer-events:none}
+
+/* Texte à sélectionner, posé sur l'image de la page (pdf.js). */
+.textLayer{position:absolute;inset:0;overflow:clip;line-height:1;text-align:initial;transform-origin:0 0;z-index:2;
+  --min-font-size:1;--text-scale-factor:calc(var(--total-scale-factor)*var(--min-font-size));--min-font-size-inv:calc(1/var(--min-font-size));--scale-round-x:1px;--scale-round-y:1px}
+.textLayer :is(span,br){color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0 0}
+.textLayer>:not(.markedContent),.textLayer .markedContent span:not(.markedContent){
+  font-size:calc(var(--text-scale-factor)*var(--font-height));transform:rotate(var(--rotate,0deg)) scaleX(var(--scale-x,1)) scale(var(--min-font-size-inv))}
+.textLayer .markedContent{display:contents}
+.textLayer ::selection{background:color-mix(in srgb,var(--sel) 30%,transparent)}
+
+@media (max-width:760px){#app{--lw:0px}#panel{display:none}#q{width:150px}}

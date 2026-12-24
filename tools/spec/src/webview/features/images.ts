@@ -1,6 +1,9 @@
 import type { HostMessage } from "../../shared/protocol.ts";
-import type { Asset, SpecDocument } from "../../core/model/types.ts";
+import { insertPage, setupOf } from "../../core/model/index.ts";
+import { goTo } from "./links.ts";
+import type { Asset, Page, SpecDocument } from "../../core/model/types.ts";
 import { fontEpoch } from "../../core/text/fonts.ts";
+import { isFlow } from "../../core/text/textobject.ts";
 import { createImage, imageSize, isImageMime } from "../../core/images/image.ts";
 import { PDF_MIME } from "../../core/images/pdfPage.ts";
 import { hasPdf, isPdfFile, sendPdf } from "./pdf.ts";
@@ -17,7 +20,7 @@ import { currentPage, edit, flash, objects, sel, sync, vscode, workspace, ws } f
 /** Données des images (chemin relatif → URL data:), demandes en cours, images à poser à leur arrivée. */
 export const assetUrls = new Map<string, string | null>();
 export const assetsRequested = new Set<string>();
-export const pendingImages = new Map<number, { pageId: string; x: number; y: number; text?: string; max?: number } | null>();
+export const pendingImages = new Map<number, { pageId: string; x: number; y: number; text?: string; max?: number; /** Page de cours : dans le premier espace libre. */ free?: boolean } | null>();
 export let imageReq = 0;
 
 export function checkAssets(doc: SpecDocument): void {
@@ -80,8 +83,32 @@ export function requestPhonePhotos(at: { pageId: string; x: number; y: number } 
   vscode.postMessage({ type: "phonePhotos" });
 }
 
-export function onPhoto(m: { mime: string; data: string; docked: boolean }): void {
+/** Largeur d'une page de cours dans les notes (mm) : elle se lit encore, et laisse voir le texte autour. */
+const SLIDE_MM = 110;
+
+/** Sous le dernier objet de la page, sinon sur la première suivante qui a la place, sinon sur une nouvelle. */
+function freeSpot(doc: SpecDocument, from: string, h: number): { page: Page; x: number; y: number; fresh?: boolean } {
+  const pages = doc.pages.slice(doc.pages.findIndex(p => p.id === from)).filter(p => p.kind === "page");
+  for (const page of pages) {
+    const [top, , bottom, left] = page.margins, last = Math.max(top - 6, ...page.order.map(id => doc.objects[id]).filter(o => o && !o.hidden).map(o => o!.y + o!.h));
+    if (last + 6 + h <= page.size.h - bottom) return { page, x: left, y: last + 6 };
+  }
+  const base = pages.at(-1) ?? doc.pages.at(-1)!, copy = structuredClone(doc), page = insertPage(copy, copy.pages.length, setupOf(base));
+  return { page, x: page.margins[3], y: page.margins[0], fresh: true };
+}
+
+/** Une page de cours envoyée par le lecteur : dans le texte où l'on écrit, sinon dans celui de la page affichée. */
+function onSlide(m: { mime: string; data: string }): void {
+  const at = viewCenter(), page = sync.doc?.pages.find(p => p.id === at?.pageId);
+  const own = page?.order.map(id => sync.doc!.objects[id]).find(o => o?.type === "text" && isFlow(o)), text = editingId ?? page?.continues ?? own?.id;
+  const req = ++imageReq;
+  pendingImages.set(req, at && { ...at, max: SLIDE_MM, ...(text ? { text } : { free: true }) });
+  vscode.postMessage({ type: "saveAsset", req, mime: m.mime, data: m.data });
+}
+
+export function onPhoto(m: { mime: string; data: string; docked: boolean; slide?: boolean }): void {
   if (!sync.editable) return;
+  if (m.slide) { onSlide(m); return; }
   if (m.docked) {
     const c = viewCenter(), k = c ? `${c.pageId} ${Math.round(c.x)} ${Math.round(c.y)}` : "";
     if (k !== dockedAt) { dockedAt = k; photoAt = c; }
@@ -125,20 +152,26 @@ export async function onAssetSaved(m: Extract<HostMessage, { type: "assetSaved" 
     im.onerror = () => res({ w: 300, h: 150 });
     im.src = m.dataUrl;
   });
-  const page = (at0 && sync.doc?.pages.find(p => p.id === at0.pageId)) || currentPage();
+  let page = (at0 && sync.doc?.pages.find(p => p.id === at0.pageId)) || currentPage();
   if (!page || !sync.doc) return;
   const inner = page.size.w - page.margins[1] - page.margins[3];
   const maxW = at0?.max ? Math.min(inner, at0.max * Math.min(1, size.w / size.h)) : inner;
   const { w, h } = imageSize(size.w, size.h, maxW);
   let x: number, y: number;
-  if (at0) { x = at0.x - w / 2; y = at0.y - h / 2; }
+  const spot = at0?.free ? freeSpot(sync.doc, page.id, h) : null;
+  if (spot) { x = spot.x; y = spot.y; page = spot.page; }
+  else if (at0) { x = at0.x - w / 2; y = at0.y - h / 2; }
   else {
     const r = ws.getBoundingClientRect(), c = workspace.pageAt(r.left + r.width / 2, r.top + r.height / 2, true);
     x = (c?.pageId === page.id ? c.x : page.size.w / 2) - w / 2; y = (c?.pageId === page.id ? c.y : page.size.h / 3) - h / 2;
   }
   x = Math.max(0, Math.min(page.size.w - w, x)); y = Math.max(0, Math.min(page.size.h - h, y));
   const o = createImage(page.id, m.asset, Math.round(x), Math.round(y), w, h);
-  edit(d => { d.assets[m.asset.id] = m.asset; d.objects[o.id] = o; d.pages.find(p => p.id === page.id)!.order.push(o.id); }, true);
+  edit(d => {
+    if (spot?.fresh) d.pages.push(structuredClone(spot.page));
+    d.assets[m.asset.id] = m.asset; d.objects[o.id] = o; d.pages.find(p => p.id === o.page)!.order.push(o.id);
+  }, true);
+  if (spot) { sel.select([o.id]); goTo(`p:${sync.doc.pages.filter(p => p.kind !== "master").findIndex(p => p.id === o.page) + 1}@${Math.max(0, o.y - 20)}`); return; }
   // Collée dans un texte : l'image y est ancrée, à la suite du bloc courant (dans l'éditeur s'il est encore ouvert).
   if (at0?.text) {
     if (editor && editingId === at0.text) editor.insertEmbed(o.id, o.h, "Image");

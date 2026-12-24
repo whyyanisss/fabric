@@ -1,0 +1,15 @@
+{
+  "id": "cours",
+  "name": "Cours",
+  "version": "0.1.0",
+  "description": "Lecteur des PDF de cours : toutes les diapos d'une matière sur un mur, recherche dans leur texte, envoi vers ses notes SPEC.",
+  "summary": "Diapos, TD et annales.",
+  "color": "#B4472F",
+  "icon": "icon.svg",
+  "fileTypes": [{ "suffix": ".pdf", "label": "PDF" }],
+  "actions": [],
+  "viewer": true,
+  "thumbnail": true,
+  "window": { "width": 1280, "height": 860 },
+  "build": "build.mjs"
+}

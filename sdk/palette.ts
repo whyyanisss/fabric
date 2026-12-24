@@ -9,7 +9,8 @@
 import { Contents, onlyNamed, pointersNamed, scan, splitNear, stem, trail, type Found } from "./find.ts";
 import { carry } from "./handoff.ts";
 import { settle } from "./motion.ts";
-import { lead, leadCss, tail } from "./lead.ts";
+import { distinct, isPdf, type Hit, load as loadPdf, search as searchPdf } from "./pdf-index.ts";
+import { tail } from "./lead.ts";
 import { situation, type Situation } from "./now-view.ts";
 import * as path from "./path.ts";
 import { Places, type Place } from "./places.ts";
@@ -57,8 +58,7 @@ const CSS = `
 .fx-palette .p-tile[aria-selected=true] svg{color:var(--t-sel)}
 .fx-palette .p-tile[aria-selected=true] svg [fill="#fff"]{fill:var(--t-hover)}
 .fx-palette .p-3{grid-column:span 2}.fx-palette .p-2{grid-column:span 3}
-${leadCss(".fx-palette")}
-.fx-palette [role=option]>.lead+span{flex:none;max-width:60%}
+.fx-palette [role=option].p-goes>b::after{content:" →";color:var(--t-sel);font-weight:400}
 .fx-palette p{margin:0;padding:2px 12px}
 .fx-palette .p-view{min-width:0;min-height:0;display:flex;flex-direction:column;border-left:1px solid var(--t-line);
   background:linear-gradient(var(--t-grid) 1px,transparent 1px) 0 -1px/13px 13px,linear-gradient(90deg,var(--t-grid) 1px,transparent 1px) -1px 0/13px 13px}
@@ -111,9 +111,9 @@ const key = (p: string) => path.normalize(p).toLowerCase();
 const same = (a: string, b: string) => key(a) === key(b);
 const unique = (files: string[]) => [...new Map(files.map(f => [key(f), f])).values()];
 
-function openFile(file: string, beside: boolean, at?: string): void {
+function openFile(file: string, beside: boolean, at?: string, q?: string): void {
   const tool = toolForFile(tools, file);
-  if (tool) go({ url: toolUrl(tool, { file, at }).href, size: tool.window, beside });
+  if (tool) go({ url: toolUrl(tool, { file, at, q }).href, size: tool.window, beside });
 }
 
 /** Outil à fichier unique : son fichier, créé la première fois. */
@@ -139,6 +139,8 @@ const about = (file: string, dir = folder(file)) => {
   return [tool?.id === toolForFile(tools, current())?.id ? "" : tool?.name, dir].filter(Boolean).join(" · ");
 };
 const fileItem = (group: string, file: string, detail = about(file)): Item => ({ group, name: stem(file), detail, more: place(file), file, run: beside => openFile(file, beside) });
+/** Une page d'un PDF de cours où le texte tapé a été trouvé. */
+const pageItem = ({ file, page, line }: Hit, look: string): Item => ({ group: "dans les cours", name: line, detail: `p. ${page} · ${stem(file)}`, more: place(file), file, look, page, run: beside => openFile(file, beside, `p:${page}`, look) });
 /** Emplacement court : relatif à `data/` quand c'est possible. */
 const place = (file: string) => {
   const dir = path.dirname(path.normalize(file));
@@ -228,7 +230,7 @@ function compute(): Item[] {
   const recents = recentFiles().map(r => r.path);
   const open = toolForFile(tools, here), nearby = `ce dossier${here && folder(here) ? `\n${folder(here)}` : ""}`;
   /* L'outil déjà ouvert n'est proposé que s'il peut créer un autre document. */
-  const toolItems = byLastUse(tools.filter(t => !t.preview && !(t.single && t.id === open?.id))).map((t): Item => (t.single
+  const toolItems = byLastUse(tools.filter(t => !t.preview && !t.viewer && !(t.single && t.id === open?.id))).map((t): Item => (t.single
     ? { columns: 3, group: "applications", name: t.name, detail: "", more: t.summary, tool: t, run: beside => openSingle(t, beside) }
     : { columns: 3, group: "applications", name: t.name, detail: t.actions?.find(a => a.id === "new")?.label.toLowerCase() ?? "nouveau", more: t.summary, tool: t, run: beside => go({ url: toolUrl(t, { action: "new" }).href, size: t.window, beside }) }));
   if (!line) {
@@ -240,7 +242,7 @@ function compute(): Item[] {
   const { near, far } = splitNear(all.filter(p => matches(`${inData(p) ? place(p) : folder(p)} ${stem(p)}`, line)), here);
   // Déjà trouvé par son nom : pas une seconde fois pour son texte, l'aperçu montre l'endroit.
   const named = new Set([...near.slice(0, 30), ...far.slice(0, 30)].map(key));
-  const extra = insideFor === line ? inside.filter(i => !named.has(key(i.file!))) : [];
+  const extra = insideFor === line ? inside.filter(i => i.page || !named.has(key(i.file!))) : [];
   const now = quick(line).map((q): Item => ({ group: q.group, name: q.name, detail: q.detail, run: q.run }));
   return [
     ...now,
@@ -279,7 +281,7 @@ function draw(): void {
     s.textContent = it.detail;
     li.title = it.more ?? it.detail;
     li.append(b);
-    if (it.to) li.append(lead());
+    if (it.to) li.classList.add("p-goes");
     // Une application : son icône et son nom ; ce qu'elle fera se lit à droite.
     if (it.detail && !it.tool) li.append(s);
     li.onclick = e => run(i, e.shiftKey);
@@ -387,7 +389,9 @@ function typed(): void {
     const { near, far } = splitNear(unique([...siblings, ...found.filter(f => !f.dir).map(f => f.path)]).filter(p => !hidden(p, line) && isDocument(p)), current());
     const hits = await contents.search([...near, ...far], line).catch(() => []);
     if (field.value.trim() !== line) return;
-    inside = hits.map(h => fileItem("dans le texte", h.file, h.line));
+    const pages = searchPdf(await loadPdf().catch(() => ({})), [...near, ...far].filter(isPdf), line, 60);
+    if (field.value.trim() !== line) return;
+    inside = [...hits.map(h => fileItem("dans le texte", h.file, h.line)), ...distinct(pages).slice(0, 12).map(h => pageItem(h, line))];
     insideFor = line;
     draw();
   }, 150);

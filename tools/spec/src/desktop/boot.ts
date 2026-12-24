@@ -58,6 +58,7 @@ async function boot(): Promise<void> {
   document.body.dataset.pdf = "";
   if (await platform.phone.available()) document.body.dataset.phone = "";
 
+  host.receiveSlides();
   await import("../webview/main.ts");
   const { commitPending, commitTyping } = await import("../webview/features/pending.ts");
   host.flush = commitPending;

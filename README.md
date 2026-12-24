@@ -10,7 +10,7 @@ SPEC emmène ses images et garde ses liens vers les sources Verilog.
 
 - **Pointer** : « + pointer », ou clic droit sur un dossier. Un dossier de Fabric pointe vers un dossier du disque, un seul
   (une UE : cours, TD, TP). On y entre comme ailleurs ; taper son nom ne montre que lui (→), un autre mot cherche
-  dedans ; un PDF s'ouvre avec l'application de Windows. Rien n'y est
+  dedans ; un PDF s'ouvre dans le lecteur de cours. Rien n'y est
   modifié : F2 et Suppr ne touchent que le pointer. Il est noté dans `.pointer.json` et suit le dossier.
 - **Chercher** : la liste filtre sur les noms ; à partir de trois lettres, elle cherche aussi dans le texte des documents.
 - **Première ligne** : le dossier du cours du moment, ou du prochain de la journée. Taper le nom d'une matière mène à sa page :
@@ -42,6 +42,7 @@ fabric/
     cmos-cells/     générateur de cellules CMOS + éditeur de layout (cahier des charges dans docs/)
     mips/           atelier MIPS32 : assembleur, simulateur, pipeline (réécriture d'un outil Python)
     elastic-search/  recherche de stages et CDI junior (profil SESI) : plein texte, filtres, suivi
+    cours/           lecteur des PDF de cours (mur de pages, recherche, envoi vers SPEC)
     tracfin/         comptes bancaires, salaire estimé depuis Kelio, objectif financier
   scripts/
     build.mjs       construit le hub et chaque outil dans dist/
@@ -78,6 +79,21 @@ L'onglet **Maintenant** montre le bloc en cours, le dossier et les tâches de sa
 
 L'emploi du temps du master (cal.ufr-info-p6.jussieu.fr) est relu avec `npm start`, toutes les trois heures au plus, et gardé dans
 `data/.cours.json`. « mes cours » choisit les parcours, les matières et les groupes suivis ; ces blocs se lisent, ils ne se déplacent pas.
+
+## Cours
+
+Un PDF s'ouvre sur un mur : toutes ses pages d'un coup, à côté de la liste des PDF de l'UE (le dossier visé par le pointer).
+
+- **Taper** cherche dans tous les PDF de l'UE : le mur ne garde que les pages trouvées, mots surlignés. Un clic dans la liste limite
+  la recherche à un document ; Échap l'efface et montre le document entier, à la page choisie.
+- **Entrée** agrandit une page, ← → passe à la suivante (la page trouvée suivante pendant une recherche), Échap revient au mur,
+  Ctrl+molette change la taille.
+- **Ctrl+Entrée** envoie la page dans les notes SPEC de la matière, **Maj+glisser** un morceau. SPEC la pose dans le texte de cours de la
+  page affichée, sinon dans le premier espace libre ; si le document est fermé, à sa prochaine ouverture.
+- Le lanceur et Ctrl+K trouvent aussi ces pages, et les ouvrent.
+
+Le texte des PDF est lu en fond par le lanceur et gardé dans `data/.pdf.json`. Un PDF numérisé ou manuscrit n'a pas de texte : il
+se feuillette, mais la recherche ne le voit pas (« scan » dans la liste).
 
 ## Tracfin
 

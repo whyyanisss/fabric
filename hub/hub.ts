@@ -6,9 +6,9 @@ import { alias, complete, fold, matches, parseCommand } from "./commands.ts";
 import { byName, Contents, onlyNamed, scan as scanData, stem, trail, type Found } from "../sdk/find.ts";
 import { parse as parseTasks } from "../sdk/tasks-list.ts";
 import { situation, type Situation } from "../sdk/now-view.ts";
+import { distinct, isPdf, load as loadPdf, missing, search as searchPdf } from "../sdk/pdf-index.ts";
 import { quick } from "../sdk/quick.ts";
 import { filesOf, homeOf } from "../sdk/subject.ts";
-import { lead, leadCss, tail } from "../sdk/lead.ts";
 import { page as subjectPage } from "../sdk/subject-view.ts";
 import { toggle, type Task } from "../sdk/tasks-list.ts";
 import * as taskStore from "../sdk/tasks-store.ts";
@@ -40,6 +40,8 @@ interface Item {
   /** Fichier récent, épinglé, ou trouvé par son contenu (`line` : la ligne trouvée). */
   file?: string;
   line?: string;
+  /** Page d'un PDF où le texte a été trouvé. */
+  page?: number;
   where?: string;
   at?: number;
   /** Ligne simple : ce qu'elle fait (Entrée ou →). */
@@ -66,7 +68,8 @@ const inFolder = () => folder.at !== null;
 const SUBJECT = "fabric.subject";
 let subject: string | null = null;
 let subjectRows: Item[] = [];
-const ready = () => tools.filter(t => !t.preview);
+/** Ceux qu'on lance ; un lecteur (cours) s'ouvre par ses fichiers. */
+const ready = () => tools.filter(t => !t.preview && !t.viewer);
 const say = (text: string) => { $("#log").textContent = text; $("#screen").scrollTop = 0; };
 
 function animate(kind: "busy" | "wave", ms = 900): void {
@@ -78,7 +81,7 @@ function animate(kind: "busy" | "wave", ms = 900): void {
 
 /* ---------- Actions ---------- */
 
-async function openFile(file: string): Promise<void> {
+async function openFile(file: string, page?: number): Promise<void> {
   const tool = toolForFile(tools, file);
   if (!tool || tool.preview) { say(`Aucun outil installé n'ouvre « ${path.basename(file)} ».`); return; }
   if (!(await fs.exists(file))) {
@@ -91,7 +94,7 @@ async function openFile(file: string): Promise<void> {
     return;
   }
   animate("busy");
-  try { await openTool(tool, { file }); }
+  try { await openTool(tool, { file, ...(page ? { at: `p:${page}`, q: contentQuery() } : {}) }); }
   catch (e) { say(`Impossible d'ouvrir ${tool.name} : ${(e as Error).message}`); }
 }
 
@@ -103,7 +106,7 @@ async function create(tool: ToolManifest, name = ""): Promise<void> {
 }
 
 async function pickAndOpen(): Promise<void> {
-  const filters = ready().flatMap(t => t.fileTypes.map(f => ({
+  const filters = tools.filter(t => !t.preview).flatMap(t => t.fileTypes.map(f => ({
     name: `${f.label} (*${f.suffix})`,
     // Le sélecteur de fichiers ne connaît que la dernière extension (`.spec.json` → `json`).
     extensions: [f.suffix.split(".").pop()!]
@@ -374,8 +377,8 @@ function fileLines(file: string): MenuLine[] {
 function recentMenu(x: number, y: number, item: Item): void {
   const file = item.file!;
   popup(x, y, [
-    ["Ouvrir", "↵", () => openFile(file)],
-    ["Ouvrir à côté", "⇧↵", () => inNewWindow(() => openFile(file))],
+    ["Ouvrir", "↵", () => openFile(file, item.page)],
+    ["Ouvrir à côté", "⇧↵", () => inNewWindow(() => openFile(file, item.page))],
     ...fileLines(file),
     ...(item.group === "récents" ? [["Retirer des récents", "Suppr", () => { removeRecent(file); render(); }] as MenuLine] : [])
   ]);
@@ -575,9 +578,9 @@ const span = (cls: string, ...content: (string | Node)[]) => {
 };
 const tag = (name: "i" | "b", text: string) => { const e = document.createElement(name); e.textContent = text; return e; };
 
-/** Nom d'un dossier ; un pointer (ou le dossier qui en porte un) file jusqu'à l'endroit visé. */
+/** Nom d'un dossier ; une flèche s'il mène ailleurs (l'endroit se lit en bas, sur la ligne choisie). */
 const dirName = (name: string, to?: string): HTMLElement => {
-  const s = span(to ? "name dir to" : "name dir", span("", name, tag("i", "/")), ...(to ? [lead(), span("dest", tail(to, name))] : []));
+  const s = span("name dir", name, to ? span("goes", " →") : tag("i", "/"));
   if (to) s.title = to;
   return s;
 };
@@ -624,7 +627,7 @@ function row(item: Item, n: number): HTMLLIElement {
     li.append(mark, span("name", item.name), span("meter"), span("what", item.where!), span("opt"));
     li.oncontextmenu = ev => { ev.preventDefault(); select(n); popup(ev.clientX, ev.clientY, [["Ouvrir", "↵", () => go(TRASH)], ["Flush bin…", "", flushBin]]); };
   } else if (item.line !== undefined) {
-    const text = span("what", item.line);
+    const text = span("what", ...(item.page ? [tag("b", `p. ${item.page} `)] : []), item.line);
     text.style.gridColumn = "4 / 6";
     text.title = item.line;
     const name = span("name", item.name);
@@ -695,7 +698,7 @@ async function openHit(hit: Found): Promise<void> {
 }
 
 /** Résultats montrés par groupe ; « + n autres » donne la suite, jusqu'au prochain texte tapé. */
-const FEW: Record<string, number> = { partout: 8, "dans le texte": 5, documents: 8, "fichiers du cours": 12 };
+const FEW: Record<string, number> = { partout: 8, "dans le texte": 5, documents: 8, "fichiers du cours": 12, "dans les cours": 6 };
 const expanded = new Set<string>();
 
 function visible(): Item[] {
@@ -752,16 +755,27 @@ async function searchDocs(query: string): Promise<void> {
   const all = (await scanData(fs, await files.dataDir())).filter(f => !f.dir && (asked || !onlyNamed(f, query)));
   const list = await contents.search(all.map(f => f.path), query);
   if (contentQuery() !== query) return;
+  // Les PDF des UE, page par page.
+  const pages = distinct(searchPdf(await loadPdf().catch(() => ({})), all.filter(f => isPdf(f.path)).map(f => f.path), query, 80)).slice(0, 40);
+  if (contentQuery() !== query) return;
   hits = list.map((h): Item => ({ key: `hit:${h.file}`, group: "dans le texte", name: stem(h.file), line: h.line, file: h.file, where: path.dirname(h.file), tool: toolForFile(tools, h.file) ?? undefined }));
+  hits.push(...pages.map((h): Item => ({ key: `page:${h.file}:${h.page}`, group: "dans les cours", name: stem(h.file), line: h.line, page: h.page, file: h.file, where: path.dirname(h.file), tool: toolForFile(tools, h.file) ?? undefined })));
   hitsFor = query;
   render();
+}
+
+async function readCourses(): Promise<void> {
+  const pdf = (await scanData(fs, await files.dataDir())).filter(f => f.outside && !f.dir && isPdf(f.path)).map(f => f.path);
+  if (!(await missing(pdf)).length) return;
+  const { update } = await import(new URL("tools/cours/indexer.js", location.href).href) as typeof import("../tools/cours/src/indexer.ts");
+  await update(pdf);
 }
 
 /** Résultats de contenu, sans les documents que la liste montre déjà. */
 function inTexts(listed: Item[]): Item[] {
   if (!hitsFor || hitsFor !== contentQuery()) return [];
   const seen = new Set(listed.flatMap(i => i.entry?.path ?? i.file ?? i.hit?.path ?? []).map(p => p.toLowerCase()));
-  return hits.filter(h => !seen.has(h.file!.toLowerCase()));
+  return hits.filter(h => h.page || !seen.has(h.file!.toLowerCase()));
 }
 
 function render(): void {
@@ -816,7 +830,7 @@ async function drawInfo(item: Item | undefined, name: string): Promise<void> {
   if (subject || !item?.tool) { box.textContent = ""; return; }
   const place = platform.kind === "web" ? "dans ce navigateur" : path.join(dir, alias(item.tool));
   box.replaceChildren(
-    item.file ? column("Modifier avec", item.tool.name) : desktop && !name ? column("Ouvrir", `les fichiers ${item.tool.name}`) : column("Nouveau", name || "nom automatique"),
+    item.file ? column(item.tool.viewer ? "Lire avec" : "Modifier avec", item.tool.name) : desktop && !name ? column("Ouvrir", `les fichiers ${item.tool.name}`) : column("Nouveau", name || "nom automatique"),
     column("Dossier", item.file ? item.where! : place)
   );
 }
@@ -840,7 +854,7 @@ async function run(): Promise<void> {
   if (inFolder()) {
     await guard(async () => {
       if (item?.entry) await openEntry(item.entry);
-      else if (item?.file) await openFile(item.file);
+      else if (item?.file) await openFile(item.file, item.page);
       else if (item?.row === "up") await go(folder.parent());
       else if (item?.row === "flush") await flushBin();
       else if (item?.row === "new") { if (line) await createHere(line); else askName(item); }
@@ -860,7 +874,7 @@ async function run(): Promise<void> {
   else if (cmd.type === "tool" && (cmd.name || (!desktop && item?.tool?.id !== cmd.tool))) await create(tools.find(t => t.id === cmd.tool)!, cmd.name);
   else if (item?.row === "tasks") { clear(); openTasks(); }
   else if (item?.row === "trash") await guard(() => go(TRASH));
-  else if (item?.file) await openFile(item.file);
+  else if (item?.file) await openFile(item.file, item.page);
   else if (item?.tool?.single && desktop) await guard(() => openSingle(item.tool!));
   else if (item?.tool) { if (desktop) await guard(() => go(alias(item.tool!))); else askName(item); }
   else if (line) shake($("#prompt"));
@@ -931,7 +945,6 @@ function keyboard(e: KeyboardEvent): void {
 }
 
 async function main(): Promise<void> {
-  document.head.append(Object.assign(document.createElement("style"), { textContent: leadCss("#menu") }));
   void win.fit(820, 660);
   tools = await listTools();
   // Au retour d'un outil, on retrouve le dossier d'où il a été ouvert.
@@ -981,6 +994,9 @@ async function main(): Promise<void> {
     note.textContent = platform.notice;
     note.hidden = false;
   }
+
+  // Le texte des PDF de cours, lu en fond : seulement les nouveaux et ceux qui ont changé.
+  if (desktop) setTimeout(() => void readCourses().catch(e => console.warn("[cours]", e)), 1500);
 
   // Une seule fois : le lanceur est rechargé à chaque retour d'un outil.
   if (sessionStorage.getItem("fabric.started")) return;

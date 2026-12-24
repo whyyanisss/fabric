@@ -39,6 +39,8 @@ export interface ToolManifest {
   single?: string;
   /** L'outil dessine l'aperçu de ses documents pour Ctrl+K (`thumbnail.js`, voir sdk/thumbnail.ts). */
   thumbnail?: boolean;
+  /** L'outil montre des fichiers qu'il ne crée pas (PDF) : ni « nouveau », ni dossier à lui. */
+  viewer?: boolean;
   /** Outil en préparation : visible dans le hub, non lançable. */
   preview?: boolean;
 }
@@ -61,12 +63,12 @@ export function toolForFile(tools: ToolManifest[], path: string): ToolManifest |
   return best?.t ?? null;
 }
 
-export interface OpenParams { file?: string; action?: string; template?: string; name?: string; dir?: string; /** Endroit du document (places.ts). */ at?: string }
+export interface OpenParams { file?: string; action?: string; template?: string; name?: string; dir?: string; /** Endroit du document (places.ts). */ at?: string; /** Ce qu'on y cherche. */ q?: string }
 
 /** Adresse de la page d'un outil, sur un fichier ou pour une action ; note aussi qu'il vient de servir. */
 export function toolUrl(tool: ToolManifest, params: OpenParams = {}): URL {
   const q = new URLSearchParams();
-  for (const k of ["file", "action", "template", "name", "dir", "at"] as const) if (params[k]) q.set(k, params[k]);
+  for (const k of ["file", "action", "template", "name", "dir", "at", "q"] as const) if (params[k]) q.set(k, params[k]);
   localStorage.setItem(USED_KEY, JSON.stringify({ ...lastUses(), [tool.id]: Date.now() }));
   return new URL(`tools/${tool.id}/index.html?${q}`, appRoot());
 }
