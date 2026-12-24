@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { diffLines, facts, readable } from "../doc-text.ts";
-import { Contents, scan, splitNear, stem } from "../find.ts";
+import { byName, Contents, onlyNamed, pointersNamed, scan, splitNear, stem, trail } from "../find.ts";
 
 const spec = JSON.stringify({ pages: [{}], objects: { a: { type: "text", props: { content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Aléa de données" }] }] } } } } });
 const TREE: Record<string, string> = { "/d/spec/a.spec.json": spec, "/d/mips/tri.asm": "main: li r4, 1 ; début\n", "/d/.versions/x.asm": "main", "/d/spec/a.assets/i.png": "main", "/d/tracfin/t.tracfin.json": "main" };
@@ -14,6 +14,28 @@ const disk = {
 
 test("scan : ni fichiers cachés, ni images, ni dossiers des outils", async () => {
   assert.deepEqual((await scan(disk, "/d")).map(f => f.rel).sort(), ["mips/tri.asm", "spec/a.spec.json", "tracfin/t.tracfin.json"]);
+});
+
+test("recherche par nom : un dossier trouvé ne fait pas venir son contenu, sauf si un mot est dans le nom", () => {
+  const all = ["spec/ARCHI", "spec/ARCHI/TD/TD1.pdf", "spec/ARCHI/Cours/CM1.pdf", "spec/vieux archi.spec.json"].map(rel => ({ rel, path: rel, dir: !rel.includes(".") }));
+  const found = (q: string) => byName(all, q).map(f => f.rel);
+  assert.deepEqual(found("archi"), ["spec/ARCHI", "spec/vieux archi.spec.json"]);
+  assert.deepEqual(found("archi td1"), ["spec/ARCHI/TD/TD1.pdf"]);
+  assert.deepEqual(found("rien"), []);
+});
+
+test("nommer un pointer le montre lui, pas son contenu ; un autre mot y cherche", () => {
+  const p = "spec/S1/ARCHI", inside = ["TD", "TD/TD3 archi.pdf", "TP/a/b/archi.asm"].map(n => ({ rel: `${p}/${n}`, path: n, dir: n === "TD", outside: true, behind: p }));
+  const all = [{ rel: "spec/S1", path: "S1", dir: true, to: "D:\\ARCHI" }, { rel: p, path: "D:\\ARCHI", dir: true, outside: true, pointer: true }, ...inside];
+  const found = (q: string) => byName(all, q).map(f => f.rel);
+  assert.deepEqual(found("archi"), [p]);
+  assert.deepEqual(found("arch"), [p], "dès les premières lettres");
+  assert.deepEqual(found("s1"), ["spec/S1"]);
+  assert.deepEqual(found("archi td3"), [`${p}/TD/TD3 archi.pdf`]);
+  assert.deepEqual(found("td3"), [`${p}/TD/TD3 archi.pdf`]);
+  assert.deepEqual(["archi", "s1", "td3"].map(q => pointersNamed(all, q).length), [1, 1, 0]);
+  assert.ok(!onlyNamed(all[1]!, "archi"), "le pointer reste");
+  assert.deepEqual(inside.map(trail), ["→ ARCHI", "→ ARCHI / TD", "→ ARCHI / … / b"]);
 });
 
 test("recherche dans le contenu : accents, un résultat par document, comptes et offres jamais lus, textes gardés", async () => {
