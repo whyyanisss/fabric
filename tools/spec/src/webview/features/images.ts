@@ -1,5 +1,5 @@
 import type { HostMessage } from "../../shared/protocol.ts";
-import { placeSlide } from "./plume.ts";
+import { placeSlides } from "./plume.ts";
 import type { Asset, SpecDocument } from "../../core/model/types.ts";
 import { fontEpoch } from "../../core/text/fonts.ts";
 import { createImage, imageSize, isImageMime } from "../../core/images/image.ts";
@@ -82,12 +82,15 @@ export function requestPhonePhotos(at: { pageId: string; x: number; y: number } 
   vscode.postMessage({ type: "phonePhotos" });
 }
 
-/** Une page de cours envoyée par le lecteur : rangée, puis posée là où l'on écrit (plume.ts), dans l'ordre d'arrivée. */
+/** Pages de cours : rangées, puis posées ensemble (plume.ts), dans l'ordre d'arrivée. `here` : sous le texte qu'on écrit. */
 let slides: Promise<unknown> = Promise.resolve();
-function onSlide(m: { mime: string; data: string }): void {
-  const req = ++imageReq, asset = new Promise<Asset>(res => waiting.set(req, res)), url = `data:${m.mime};base64,${m.data}`;
-  vscode.postMessage({ type: "saveAsset", req, mime: m.mime, data: m.data });
-  slides = slides.then(async () => placeSlide(await asset, await sizeOf(url))).catch(e => flash(String((e as Error).message ?? e)));
+export function addSlides(list: { mime: string; data: string }[], here = false): Promise<unknown> {
+  const ready = Promise.all(list.map(async m => {
+    const req = ++imageReq, asset = new Promise<Asset>(res => waiting.set(req, res)), size = sizeOf(`data:${m.mime};base64,${m.data}`);
+    vscode.postMessage({ type: "saveAsset", req, mime: m.mime, data: m.data });
+    return { asset: await asset, ...await size };
+  }));
+  return slides = slides.then(async () => placeSlides(await ready, here)).catch(e => flash(String((e as Error).message ?? e)));
 }
 
 /** Taille d'une image (px). */
@@ -100,7 +103,7 @@ const sizeOf = (url: string) => new Promise<{ w: number; h: number }>(res => {
 
 export function onPhoto(m: { mime: string; data: string; docked: boolean; slide?: boolean }): void {
   if (!sync.editable) return;
-  if (m.slide) { onSlide(m); return; }
+  if (m.slide) { void addSlides([m]); return; }
   if (m.docked) {
     const c = viewCenter(), k = c ? `${c.pageId} ${Math.round(c.x)} ${Math.round(c.y)}` : "";
     if (k !== dockedAt) { dockedAt = k; photoAt = c; }

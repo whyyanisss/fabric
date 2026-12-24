@@ -1,5 +1,5 @@
 import type { Thumbnail } from "../../../sdk/thumbnail.ts";
-import { draw, found, open } from "./pdf.ts";
+import { draw, found, open } from "../../../sdk/pdf.ts";
 
 /** La page visée, pour l'aperçu de Ctrl+K : les mots cherchés y sont surlignés. */
 export async function thumbnail(file: string, _text: string, query: string, _mark: string, page = 1): Promise<Thumbnail | null> {

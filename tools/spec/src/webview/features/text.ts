@@ -13,6 +13,7 @@ import { INLINE_MATH_PT } from "../../core/text/richtext.ts";
 import { CSS_FAMILY } from "../../core/text/fonts.ts";
 import { codeProps, DEFAULT_CODE_SIZE, type CodeProps } from "../../core/code/code.ts";
 import { codesOf, mapCode, rememberCode, type CodePatch } from "../editor/codeBlock.ts";
+import type { Files } from "../editor/files.ts";
 import { TextEditor, type MathHooks } from "../editor/textEditor.ts";
 import { linkChoices } from "./links.ts";
 import { insertPhraseInText, insertTableInText } from "./embed.ts";
@@ -34,6 +35,10 @@ const mathHooks: MathHooks = {
   load: () => loadMath(m => vscode.postMessage(m)).then(() => undefined)
 };
 export let editingId: string | null = null;
+
+/** Dossiers de cours, lus par Fabric (posés par desktop/boot.ts). */
+let courseFiles: Files | null = null;
+export const setCourseFiles = (f: Files): void => { courseFiles = f; };
 /** Le texte n'a pas changé depuis la fermeture de l'éditeur. */
 const same = (a: unknown, b: RtDoc): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -182,7 +187,7 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
     }
   }, true);
   editor = new TextEditor({
-    fonts, onState: () => { note(); props.render(); }, math: mathHooks, drawn, onTable: () => insertTableInText(), links: linkChoices, ...(o.type === "text" ? { onPhrase: p => insertPhraseInText(p) } : {}), onImage: f => void sendImageFile(f, { pageId: o.page, x: o.x, y: o.y, text: o.id }), host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
+    fonts, onState: () => { note(); props.render(); }, math: mathHooks, drawn, ...(o.type === "text" ? { files: courseFiles } : {}), onTable: () => insertTableInText(), links: linkChoices, ...(o.type === "text" ? { onPhrase: p => insertPhraseInText(p) } : {}), onImage: f => void sendImageFile(f, { pageId: o.page, x: o.x, y: o.y, text: o.id }), host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
     onSpace: (dir, clientY) => { const pageId = atPage?.id ?? o.page; spaceAt(pageId, workspace.toPage(pageId, 0, clientY).y, dir); },
     onSave: json => { if (sync.doc?.objects[id]) { write(json); hideCarried(id); } },
     onLate: (json, raw) => {

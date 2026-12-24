@@ -1,7 +1,8 @@
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
-import { platform } from "../../../sdk/platform/index.ts";
-import { appRoot } from "../../../sdk/root.ts";
-import { marks, tidy } from "../../../sdk/pdf-index.ts";
+import { toBase64 } from "./native.ts";
+import { platform } from "./platform/index.ts";
+import { appRoot } from "./root.ts";
+import { marks, tidy } from "./pdf-index.ts";
 
 /** Lecture des PDF (pdf.js, chargé au premier). Les derniers ouverts restent en mémoire. */
 
@@ -75,3 +76,16 @@ export const layer = async (page: PDFPageProxy, scale: number, into: HTMLElement
   const { TextLayer } = await engine();
   await new TextLayer({ textContentSource: page.streamTextContent(), container: into, viewport: page.getViewport({ scale }) }).render();
 };
+
+/** Une page, ou un morceau (en fractions de la page), en image à poser dans un document. */
+export async function picture(page: PDFPageProxy, part: Box = { x: 0, y: 0, w: 1, h: 1 }): Promise<{ mime: string; data: string }> {
+  const full = await draw(page, Math.min(5000, 1600 / Math.max(part.w, .3))), c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(full.width * part.w));
+  c.height = Math.max(1, Math.round(full.height * part.h));
+  c.getContext("2d")!.drawImage(full, -Math.round(full.width * part.x), -Math.round(full.height * part.y));
+  const blob = (mime: string) => new Promise<Blob>((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error("image vide"))), mime, .92));
+  let b = await blob("image/png");
+  // Une page numérisée pèse dix fois moins en JPEG.
+  if (b.size > 1_500_000) b = await blob("image/jpeg");
+  return { mime: b.type, data: toBase64(new Uint8Array(await b.arrayBuffer())) };
+}

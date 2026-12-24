@@ -91,6 +91,15 @@ export const TOPICS: Topic[] = [
     ["Tab", "Taquet suivant (après « -> » : →)"],
     ["Ctrl+Entrée", "Sortir d'un théorème, d'une remarque"]
   ] },
+  { name: "Importer", rows: [
+    ["/archi", "Dans un texte : le dossier du cours"],
+    ["→  ←", "Entrer, remonter"],
+    ["Taper", "Chercher un fichier, ou dans le texte des PDF"],
+    ["5-7, 12", "Dans un PDF : choisir ces pages"],
+    ["Espace", "Choisir la page (Maj+flèches : à la suite)"],
+    ["Entrée", "Importer"],
+    ["Ctrl+Entrée", "Importer le PDF entier"]
+  ] },
   { name: "Schéma", types: ["block", "connector", "state", "shape"], rows: [
     ["Ctrl+→", "Poser et relier le suivant : taper son nom"],
     ["Ctrl+←", "Celui qui l'alimente, l'état à gauche"],

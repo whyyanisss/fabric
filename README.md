@@ -88,8 +88,9 @@ Un PDF s'ouvre sur un mur : toutes ses pages d'un coup, à côté de la liste de
   la recherche à un document ; Échap l'efface et montre le document entier, à la page choisie.
 - **Entrée** agrandit une page, ← → passe à la suivante (la page trouvée suivante pendant une recherche), Échap revient au mur,
   Ctrl+molette change la taille.
-- **Ctrl+Entrée** copie la page dans les notes SPEC de la matière et y va, curseur sous la page ; **Maj+glisser** fait de même avec un
-  morceau, **Ctrl+Maj+Entrée** copie sans quitter le mur. La page se pose là où l'on écrivait, sinon dans un nouveau texte de cours.
+- **Ctrl+Entrée** copie la page dans les notes SPEC de la matière et y va ; **Maj+glisser** fait de même avec un morceau,
+  **Ctrl+Maj+Entrée** copie sans quitter le mur. C'est une simple image, sous ce que porte la page où l'on en était ; dans un texte
+  de cours, qui coule de page en page, elle s'ancre au curseur.
 - **Ctrl+J** passe du mur aux notes et des notes au mur, chacun comme on l'a laissé (page, recherche, curseur). Si les notes sont
   ouvertes dans une autre fenêtre, le mur reste en place et les pages y arrivent.
 - Le lanceur et Ctrl+K trouvent aussi ces pages, et les ouvrent.

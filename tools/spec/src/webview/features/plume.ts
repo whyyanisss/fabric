@@ -1,22 +1,20 @@
-import { insertPage, newId, setupOf } from "../../core/model/index.ts";
+import { deleteObjects, insertPage, setupOf } from "../../core/model/index.ts";
 import type { Asset, Page, SpecDocument, SpecObject } from "../../core/model/types.ts";
 import { createImage, imageSize } from "../../core/images/image.ts";
-import { layoutTextObject } from "../../core/scene/scene.ts";
-import { plainDoc } from "../../core/text/index.ts";
+import { textContent } from "../../core/scene/scene.ts";
+import { plainText } from "../../core/text/index.ts";
 import { flowBreakList, isFlow } from "../../core/text/textobject.ts";
-import { currentPage, fonts, sync, ws } from "../app/context.ts";
+import { currentPage, fonts, sel, sync, workspace, ws } from "../app/context.ts";
 import type { TextEditor } from "../editor/textEditor.ts";
 import { closeEditor, editingId, editor, openEditor } from "./text.ts";
 
 /**
- * Prendre des notes diapo par diapo : une page de cours arrive là où l'on écrivait, et le curseur passe dessous. L'endroit
- * de la dernière saisie est retenu par document : au retour du mur, on tape sans rien chercher.
+ * Prendre des notes diapo par diapo : une page de cours arrive en image sur la page où l'on écrivait. L'endroit de la
+ * dernière saisie est retenu par document : au retour du mur, on tape sans rien chercher.
  */
 
-/** Largeur d'une page de cours dans les notes (mm) : elle se lit encore, et laisse voir le texte autour. */
-const SLIDE_MM = 110;
-/** Place gardée sous la page de cours pour commencer à écrire (mm). */
-const ROOM = 14;
+/** Largeur d'une page de cours dans les notes (mm) : elle se lit encore, et laisse voir le texte autour. Hauteur d'une feuille. */
+const SLIDE_MM = 110, TALL_MM = 156;
 
 const KEY = "fabric.spec.plume";
 interface Caret { id: string; pos: number }
@@ -29,14 +27,26 @@ export function note(): void {
   if (editor && editingId && sync.doc?.objects[editingId]?.type === "text") last = { id: editingId, pos: editor.caret };
 }
 
-function caret(): Caret | null {
+/** Là où l'on en était : un texte, ou la dernière image posée. */
+function place(): Caret | null {
   const c = last ?? all()[file()], o = c && sync.doc?.objects[c.id];
-  return c && o?.type === "text" && !o.locked && !o.hidden ? c : null;
+  return c && o && !o.hidden ? c : null;
+}
+function caret(): Caret | null {
+  const c = place(), o = c && sync.doc!.objects[c.id]!;
+  return o?.type === "text" && !o.locked ? c : null;
+}
+
+/** L'image se voit en entier, avec un peu de feuille dessous. */
+function reveal(o: SpecObject): void {
+  const r = ws.getBoundingClientRect(), y = workspace.toClient(o.page, 0, o.y).y, low = workspace.toClient(o.page, 0, o.y + o.h).y;
+  if (y < r.top + 60 || low > r.bottom - 40) ws.scrollBy({ top: Math.min(y - r.top - 60, low - (r.top + r.height * .66)) });
 }
 
 /** Reprend la saisie où elle s'était arrêtée. */
 export function resume(): void {
-  const c = caret();
+  const c = caret(), at = place();
+  if (!c && at) reveal(sync.doc!.objects[at.id]!);
   if (!c || !sync.editable || editor) return;
   openAt(c);
   roomBelow();
@@ -70,53 +80,86 @@ function openAt(c: Caret): TextEditor | null {
 /** Page sur laquelle le texte est ouvert. */
 let shown: string | null = null;
 
-/** Sous le dernier objet de la page, sinon sur la première suivante qui a la place, sinon sur une nouvelle. */
-function freeSpot(doc: SpecDocument, from: string, h: number): { page: Page; x: number; y: number; fresh?: boolean } {
-  const pages = doc.pages.slice(Math.max(0, doc.pages.findIndex(p => p.id === from))).filter(p => p.kind === "page");
+type Box = { x: number; y: number; w: number; h: number };
+
+/**
+ * Où poser une image de cette taille : à partir de `y`, sous ce qui la gênerait ; sinon en haut d'une page suivante qui a la
+ * place, sinon sur une nouvelle, ajoutée au document.
+ */
+function freeSpot(doc: SpecDocument, from: string, at: { x: number; y: number }, w: number, h: number): { page: Page; x: number; y: number } {
+  const start = Math.max(0, doc.pages.findIndex(p => p.id === from)), pages = doc.pages.slice(start).filter(p => p.kind === "page");
   for (const page of pages) {
-    const [top, , bottom, left] = page.margins, low = Math.max(top - 6, ...page.order.map(id => doc.objects[id]).filter(o => o && !o.hidden).map(o => o!.y + o!.h));
-    if (low + 6 + h <= page.size.h - bottom) return { page, x: left, y: low + 6 };
+    const [top, , bottom, left] = page.margins, first = page.id === from, x = first ? at.x : left;
+    const there = page.order.map(id => doc.objects[id]).filter((o): o is SpecObject => !!o && !o.hidden && o.x < x + w && o.x + o.w > x).sort((a, b) => a.y - b.y);
+    let y = first ? at.y : top;
+    for (const o of there) if (o.y < y + h + GAP && o.y + o.h > y - GAP) y = o.y + o.h + GAP;
+    if (y + h <= page.size.h - bottom) return { page, x, y };
   }
-  const base = pages.at(-1) ?? doc.pages.at(-1)!, copy = structuredClone(doc), page = insertPage(copy, copy.pages.length, setupOf(base));
-  return { page, x: page.margins[3], y: page.margins[0], fresh: true };
+  const page = insertPage(doc, start + pages.length, setupOf(pages.at(-1) ?? doc.pages[start]!));
+  return { page, x: page.margins[3], y: page.margins[0] };
 }
+/** Entre deux objets posés l'un sous l'autre (mm). */
+const GAP = 4;
 
-/** Le texte de cours qui reçoit la page : celui où l'on écrit, celui de la page affichée, sinon un nouveau, à la première place libre. */
-function openFlow(h: number): boolean {
-  const doc = sync.doc!, flow = (id: string | null | undefined) => { const o = id ? doc.objects[id] : undefined; return o && isFlow(o) && !o.locked ? o : null; };
-  if (editor && flow(editingId)) return true;
-  const c = caret(), here = c ? doc.pages.find(p => p.id === doc.objects[c.id]!.page) : currentPage();
-  const own = flow(c?.id) ?? flow(here?.continues) ?? flow(here?.order.find(id => flow(id)));
-  if (own) {
-    return !!openAt(c?.id === own.id ? c : { id: own.id, pos: Infinity });
+/** Le bas de ce qu'il y a sur la page. */
+const lowest = (doc: SpecDocument, page: Page): number => Math.max(page.margins[0] - GAP, ...page.order.map(id => doc.objects[id]).filter(o => o && !o.hidden).map(o => o!.y + o!.h)) + GAP;
+
+export interface Slide { asset: Asset; /** px. */ w: number; h: number }
+
+/**
+ * Pose des pages de cours, déjà rangées à côté du document : de simples images, les unes sous les autres. `here` : sous le texte
+ * qu'on est en train d'écrire (menu « / »), sinon sous ce que porte la page. Dans un texte de cours, qui coule de page en page,
+ * elles s'ancrent au curseur : le texte les suivrait mal autrement.
+ */
+export function placeSlides(list: Slide[], here = false): void {
+  if (!sync.doc || !sync.editable || !fonts || !list.length) return;
+  const size = (s: Slide) => imageSize(s.w, s.h, Math.min(SLIDE_MM, TALL_MM * s.w / s.h)), c = editor && editingId ? { id: editingId, pos: editor.caret } : place(), text = c && sync.doc.objects[c.id];
+  if (c && text && isFlow(text) && !text.locked && (editor || openAt(c))) {
+    const made = anchorSlides(list.map(s => ({ asset: s.asset, ...size(s) })), text);
+    if (!here) { closeEditor(true); sel.select(made); }
+    return;
   }
-  if (!here) return false;
   closeEditor(true);
-  const spot = freeSpot(sync.doc!, here.id, h + ROOM), id = newId("o");
+  const now = sync.doc, own = c ? now.objects[c.id] ?? text : null, page = now.pages.find(p => p.id === own?.page) ?? currentPage(), ids: string[] = [];
+  if (!page) return;
+  // Le texte n'avait que « / » (fermé vide, il a pu disparaître) : l'image prend sa place.
+  const blank = here && own?.type === "text" && !plainText(textContent(own)).trim();
+  let at: { page: string } & Pick<Box, "x" | "y"> = here && own ? { page: page.id, x: own.x, y: blank ? own.y : own.y + own.h + GAP } : { page: page.id, x: page.margins[3], y: lowest(now, page) };
   sync.update(d => {
-    if (spot.fresh) d.pages.push(structuredClone(spot.page));
-    const p = d.pages.find(x => x.id === spot.page.id)!;
-    const o: SpecObject = { id, page: p.id, type: "text", x: spot.x, y: spot.y, w: Math.max(20, p.size.w - p.margins[1] - p.margins[3]), h: 0, rot: 0, locked: false, hidden: false, group: null, props: { content: plainDoc(), flow: true }, style: {} };
-    o.h = layoutTextObject(o, fonts!).height;
-    d.objects[id] = o;
-    p.order.push(id);
+    if (blank && d.objects[own.id]) deleteObjects(d, [own.id]);
+    for (const s of list) {
+      const { w, h } = size(s), spot = freeSpot(d, at.page, at, w, h), o = createImage(spot.page.id, s.asset, Math.round(spot.x), Math.round(spot.y), w, h);
+      d.assets[s.asset.id] = s.asset;
+      d.objects[o.id] = o;
+      spot.page.order.push(o.id);
+      ids.push(o.id);
+      at = { page: spot.page.id, x: spot.x, y: spot.y + h + GAP };
+    }
   }, true);
-  return !!openAt({ id, pos: 0 });
+  sel.select(ids);
+  // Plusieurs pages : on se retrouve à la dernière, là où l'on continue.
+  last = { id: ids.at(-1)!, pos: 0 };
+  reveal(sync.doc.objects[last.id]!);
 }
 
-/** Pose une page de cours, déjà rangée à côté du document. */
-export function placeSlide(asset: Asset, size: { w: number; h: number }): void {
-  if (!sync.doc || !sync.editable || !fonts) return;
-  const fit = imageSize(size.w, size.h, SLIDE_MM * Math.min(1, size.w / size.h));
-  if (!openFlow(fit.h) || !editor || !editingId) return;
-  const t = sync.doc.objects[editingId]!, o = createImage(t.page, asset, Math.round(t.x), Math.round(t.y), Math.min(fit.w, t.w), fit.h * Math.min(1, t.w / fit.w));
+function anchorSlides(list: { asset: Asset; w: number; h: number }[], text: SpecObject): string[] {
+  const made = list.map(s => createImage(text.page, s.asset, Math.round(text.x), Math.round(text.y), Math.min(s.w, text.w), s.h * Math.min(1, text.w / s.w)));
   // `sync.update`, et non `edit` : la saisie reste ouverte.
-  sync.update(d => { d.assets[asset.id] = asset; d.objects[o.id] = o; d.pages.find(p => p.id === o.page)!.order.push(o.id); }, true);
-  editor.insertEmbed(o.id, o.h, "Image");
-  editor.save();
+  sync.update(d => { list.forEach((s, i) => { const o = made[i]!; d.assets[s.asset.id] = s.asset; d.objects[o.id] = o; d.pages.find(p => p.id === o.page)!.order.push(o.id); }); }, true);
+  editor!.insertEmbeds(made.map(o => ({ ref: o.id, h: o.h, kind: "Image" })));
+  editor!.save();
   // La suite est passée à la page suivante : on y va.
-  const now = { id: editingId, pos: editor.caret };
-  if (pageAt(sync.doc.objects[editingId]!, now.pos) !== shown) openAt(now);
+  const now = { id: text.id, pos: editor!.caret };
+  if (pageAt(sync.doc!.objects[text.id]!, now.pos) !== shown) openAt(now);
+  roomBelow();
+  return made.map(o => o.id);
+}
+
+/** Un fichier de code, en bloc, dans le texte qu'on écrit. */
+export function placeCode(source: string, language: string): void {
+  if (!editor) return;
+  editor.insertCode(source, language);
+  editor.save();
   roomBelow();
 }
 

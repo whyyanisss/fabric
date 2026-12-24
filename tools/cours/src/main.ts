@@ -1,5 +1,5 @@
 import type { PDFPageProxy } from "pdfjs-dist";
-import { addRecent, bus, files, fs, listTools, path, shell, ui, win, toBase64, toolUrl } from "../../../sdk/index.ts";
+import { addRecent, bus, files, fs, listTools, path, shell, ui, win, toolUrl } from "../../../sdk/index.ts";
 import { scan, stem, type Found } from "../../../sdk/find.ts";
 import { isPdf, keyOf, load, search, type Hit, type Index } from "../../../sdk/pdf-index.ts";
 import { send } from "../../../sdk/slides.ts";
@@ -8,7 +8,7 @@ import { filesOf } from "../../../sdk/subject.ts";
 import { fold } from "../../../sdk/text.ts";
 import { arrive, depart, lastPlace } from "../../../sdk/trail.ts";
 import { update } from "./indexer.ts";
-import { draw, found, layer, open } from "./pdf.ts";
+import { draw, found, layer, open, picture } from "../../../sdk/pdf.ts";
 import { below, rowsOf } from "./wall.ts";
 
 /**
@@ -323,16 +323,8 @@ async function toNotes(t: { file: string; page: number }, part = { x: 0, y: 0, w
 async function copy(t: { file: string; page: number }, part: { x: number; y: number; w: number; h: number }, stay: boolean): Promise<void> {
   const doc = await target();
   if (!doc) return;
-  const page = await (await open(t.file)).getPage(t.page), full = await draw(page, Math.min(5000, 1600 / Math.max(part.w, .3)));
-  const c = h("canvas");
-  c.width = Math.max(1, Math.round(full.width * part.w));
-  c.height = Math.max(1, Math.round(full.height * part.h));
-  c.getContext("2d")!.drawImage(full, -Math.round(full.width * part.x), -Math.round(full.height * part.y));
-  const blob = (mime: string) => new Promise<Blob>((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error("image vide"))), mime, .92));
-  let b = await blob("image/png");
-  // Une page numérisée pèse dix fois moins en JPEG.
-  if (b.size > 1_500_000) b = await blob("image/jpeg");
-  await send({ doc, mime: b.type, data: toBase64(new Uint8Array(await b.arrayBuffer())) });
+  const page = await (await open(t.file)).getPage(t.page);
+  await send({ doc, ...await picture(page, part) });
   if (!stay && !(await shuttle.elsewhere(doc))) { await goNotes(doc); return; }
   ui.toast(`p. ${t.page} → ${stem(doc)}`, { kind: "ok", actions: notes.length > 1 ? [{ label: "Autres notes…", run: () => void target(true) }] : [] });
 }

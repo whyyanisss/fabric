@@ -1,5 +1,5 @@
 import { add, isPdf, keyOf, missing, type Index } from "../../../sdk/pdf-index.ts";
-import { texts } from "./pdf.ts";
+import { texts } from "../../../sdk/pdf.ts";
 
 /** Lit le texte des PDF nouveaux ou changés, une seule fenêtre à la fois. `tell` : combien il en reste. */
 export async function update(files: string[], tell: (left: number) => void = () => {}): Promise<void> {

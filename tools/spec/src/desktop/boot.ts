@@ -61,6 +61,8 @@ async function boot(): Promise<void> {
   host.receiveSlides();
   await import("../webview/main.ts");
   const { commitPending, commitTyping } = await import("../webview/features/pending.ts");
+  const { setCourseFiles } = await import("../webview/features/text.ts");
+  setCourseFiles((await import("./courseFiles.ts")).courseFiles(file));
   host.flush = commitPending;
   host.flushTyping = commitTyping;
   // Texte et code en cours de saisie : ils n'entrent dans le document qu'à l'enregistrement, la frappe le déclenche.
