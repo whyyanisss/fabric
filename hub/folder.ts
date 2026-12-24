@@ -1,14 +1,16 @@
 import { followVersions, moveRecent, removeRecent, safeName, files, fs, path } from "../sdk/index.ts";
 import { HUB_FOLDER as KEY } from "../sdk/data.ts";
+import { locate, readPointer, removePointer, renamePointer, setPointer, type Place } from "../sdk/pointer.ts";
 import { duplicate, freePath, move, splitName, trash, TRASH } from "./library.ts";
 
 /**
  * Les fichiers d'un outil (`data/<outil>/…`), montrés dans la liste du lanceur : le dossier affiché, et ce qu'on peut
  * faire d'une ligne (renommer, ranger, dupliquer, supprimer). Supprimer met à la corbeille ; Ctrl+Z la reprend. La
- * corbeille se parcourt comme un dossier : elle note d'où vient chaque élément (`.origines.json`).
+ * corbeille se parcourt comme un dossier : elle note d'où vient chaque élément (`.origines.json`). Un dossier peut pointer
+ * vers un dossier du disque (sdk/pointer.ts) : il se parcourt ici, sans que rien n'y soit modifié.
  */
 
-export interface Entry { name: string; path: string; dir: boolean; at: number | null }
+export interface Entry { name: string; path: string; dir: boolean; at: number | null; /** Le pointer du dossier affiché : `path` est le dossier visé. */ pointer?: boolean; /** Dossier visé par le pointer de ce dossier. */ to?: string }
 
 const UNDO = "fabric.trash";
 
@@ -18,11 +20,18 @@ export let at: string | null = null;
 export let entries: Entry[] = [];
 
 export const inTrash = () => at === TRASH;
-export const dir = () => path.join(root, at ?? "");
+let place: Place = { at: "", dir: "", outside: false };
+export const dir = () => place.dir;
+/** Derrière un pointer : on consulte, on ne range pas. */
+export const outside = () => at !== null && place.outside;
+const own = () => { if (outside()) throw new Error("Pointer : ces fichiers se rangent dans Windows."); };
 export const app = () => at?.split("/")[0] ?? "";
 
 export async function init(): Promise<void> {
   root = await files.dataDir();
+  // Un pointer choisi dans Ctrl+K ouvre le lanceur dans son dossier ; l'adresse redevient ensuite celle de l'accueil.
+  const asked = new URLSearchParams(location.search).get("folder");
+  if (asked !== null) { sessionStorage.setItem(KEY, asked); history.replaceState(history.state, "", location.pathname); }
   at = sessionStorage.getItem(KEY);
   // Un dossier devenu illisible ne doit pas empêcher le lanceur de démarrer.
   if (at !== null) await reload().catch(() => enter(null));
@@ -39,17 +48,41 @@ async function list(folder: string): Promise<{ name: string; dir: boolean }[]> {
 
 export async function reload(): Promise<void> {
   if (at === null) { entries = []; return; }
-  if (at !== app() && !(await fs.exists(dir()))) at = app();
-  await fs.mkdir(dir());
-  const found = (await list(dir())).map(e => ({ ...e, path: path.join(dir(), e.name) }));
+  place = await locate(fs, root, at);
+  if (at !== app() && !(await fs.exists(dir()))) place = await locate(fs, root, app());
+  at = place.at;
+  if (!place.outside) await fs.mkdir(dir());
+  const own = place.outside || inTrash() ? null : await readPointer(fs, dir());
+  const inside = await Promise.all((await list(dir())).map(async (e): Promise<Omit<Entry, "at">> => {
+    const full = path.join(dir(), e.name);
+    const to = e.dir && !place.outside && !inTrash() ? (await readPointer(fs, full))?.path : undefined;
+    return { ...e, path: full, ...(to ? { to } : {}) };
+  }));
+  const found: Omit<Entry, "at">[] = [...(own ? [{ ...own, dir: true, pointer: true }] : []), ...inside];
   const times = await fs.mtimes(found.map(e => e.path));
   entries = found.map((e, i) => ({ ...e, at: times[i] ?? null }));
 }
 
 export async function enter(folder: string | null): Promise<void> {
+  if (folder !== null) {
+    const to = await locate(fs, root, folder);
+    if (to.outside && !(await fs.exists(to.dir))) throw new Error(`Dossier introuvable : ${to.dir}`);
+  }
   at = folder;
-  if (folder === null) sessionStorage.removeItem(KEY);
-  else sessionStorage.setItem(KEY, folder);
+  await reload();
+  if (at === null) sessionStorage.removeItem(KEY);
+  else sessionStorage.setItem(KEY, at);
+}
+
+/** Fait pointer `folder` vers un dossier du disque (un seul par dossier). */
+export async function point(folder: string, target: string): Promise<void> {
+  if (path.samePath(folder, target)) throw new Error("Un dossier ne peut pas pointer vers lui-même.");
+  await setPointer(fs, folder, target);
+  await reload();
+}
+
+export async function unpoint(folder: string): Promise<void> {
+  await removePointer(fs, folder);
   await reload();
 }
 
@@ -58,6 +91,7 @@ export const parent = (): string | null => (at?.includes("/") ? at.slice(0, at.l
 export const child = (e: Entry) => `${at}/${e.name}`;
 
 export async function newFolder(): Promise<string> {
+  own();
   const target = await freePath(fs, dir(), "dossier", true);
   await fs.mkdir(target);
   await reload();
@@ -66,9 +100,11 @@ export async function newFolder(): Promise<string> {
 
 /** Renvoie le nouveau chemin (l'extension est conservée). */
 export async function rename(e: Entry, typed: string): Promise<string> {
+  own();
   const [stem, ext] = e.dir ? [e.name, ""] : splitName(e.name);
   const name = safeName(typed);
   if (!name || name === stem) return e.path;
+  if (e.pointer) { await renamePointer(fs, dir(), name); await reload(); return e.path; }
   const target = path.join(path.dirname(e.path), name + ext);
   await move(fs, e.path, target, e.dir);
   await followVersions(e.path, target);
@@ -89,11 +125,19 @@ export async function destinations(e: Entry): Promise<{ path: string; label: str
     }
   };
   await visit(out[0]!.path, app(), 0);
-  const own = `${path.relative(root, e.path).toLowerCase()}/`;
-  return out.filter(f => f.label.toLowerCase() !== path.relative(root, path.dirname(e.path)).toLowerCase() && !`${f.label.toLowerCase()}/`.startsWith(own));
+  const self = e.pointer ? null : `${path.relative(root, e.path).toLowerCase()}/`;
+  return out.filter(f => f.label.toLowerCase() !== path.relative(root, dir()).toLowerCase() && !(self && `${f.label.toLowerCase()}/`.startsWith(self)));
 }
 
 export async function moveInto(e: Entry, folder: string): Promise<void> {
+  own();
+  if (e.pointer) {
+    if (path.samePath(folder, e.path)) throw new Error("Un dossier ne peut pas pointer vers lui-même.");
+    await setPointer(fs, folder, e.path, e.name);
+    await removePointer(fs, dir());
+    await reload();
+    return;
+  }
   const target = await freePath(fs, folder, e.name, e.dir);
   await move(fs, e.path, target, e.dir);
   await followVersions(e.path, target);
@@ -102,6 +146,8 @@ export async function moveInto(e: Entry, folder: string): Promise<void> {
 }
 
 export async function copy(e: Entry): Promise<string> {
+  own();
+  if (e.pointer) return e.path;
   const target = await duplicate(fs, e.path, e.dir);
   await reload();
   return target;
@@ -136,7 +182,10 @@ export async function putBack(e: Entry, fallback: string): Promise<string> {
   return target;
 }
 
+/** Le pointer est retiré ; tout le reste va à la corbeille. */
 export async function remove(e: Entry): Promise<void> {
+  own();
+  if (e.pointer) { await unpoint(dir()); return; }
   const to = await trash(fs, root, e.path, e.dir);
   await followVersions(e.path, to);
   // Le retrait est fait : ne pas pouvoir noter l'origine n'est pas une raison d'échouer.

@@ -8,6 +8,10 @@ Sur le bureau, choisir un outil montre ses fichiers dans la même liste : les ou
 ranger dans des dossiers (clic droit ou glisser), les supprimer (`data/.corbeille/`, Ctrl+Z pour annuler). Un document
 SPEC emmène ses images et garde ses liens vers les sources Verilog.
 
+- **Pointer** : « + pointer », ou clic droit sur un dossier. Un dossier de Fabric pointe vers un dossier du disque, un seul
+  (une UE : cours, TD, TP). On y entre comme ailleurs ; taper son nom ne montre que lui (→), un autre mot cherche
+  dedans ; un PDF s'ouvre avec l'application de Windows. Rien n'y est
+  modifié : F2 et Suppr ne touchent que le pointer. Il est noté dans `.pointer.json` et suit le dossier.
 - **Chercher** : la liste filtre sur les noms ; à partir de trois lettres, elle cherche aussi dans le texte des documents.
 - **Ctrl+K**, dans un outil : aller à un autre document (nom ou mots du contenu ; ceux du même dossier d'abord), à un outil ou aux versions, sans repasser
   par le lanceur. À droite, l'aperçu : la page (SPEC), le schéma (CMOS) ou le code (MIPS), à l'endroit des mots cherchés. Maj+Entrée ouvre dans une nouvelle fenêtre.

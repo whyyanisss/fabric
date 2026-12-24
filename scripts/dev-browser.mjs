@@ -57,6 +57,17 @@ const DIALOG_PS = `
 Add-Type -AssemblyName System.Windows.Forms
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $o = $env:FABRIC_DIALOG | ConvertFrom-Json
+if ($o.directory) {
+  $d = New-Object System.Windows.Forms.FolderBrowserDialog
+  $d.Description = $o.title
+  $d.ShowNewFolderButton = $false
+  if ($o.dir) { $d.SelectedPath = $o.dir }
+  $owner = New-Object System.Windows.Forms.Form
+  $owner.TopMost = $true
+  if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write((ConvertTo-Json -Compress -InputObject @($d.SelectedPath))) }
+  $owner.Dispose()
+  exit 0
+}
 if ($o.save) { $d = New-Object System.Windows.Forms.SaveFileDialog }
 else { $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect = [bool]$o.multiple }
 if ($o.title) { $d.Title = $o.title }
@@ -73,7 +84,7 @@ $owner.Dispose()
 
 function dialog({ save, options = {} }) {
   const filters = (options.filters ?? []).map(f => `${f.name.replace(/\|/g, " ")}|${f.extensions.map(x => `*.${x}`).join(";")}`);
-  const o = { save, multiple: !!options.multiple, title: options.title ?? "", filter: [...filters, "Tous les fichiers|*.*"].join("|"), dir: "", name: "" };
+  const o = { save, directory: !!options.directory, multiple: !!options.multiple, title: options.title ?? "", filter: [...filters, "Tous les fichiers|*.*"].join("|"), dir: "", name: "" };
   const def = options.defaultPath;
   if (def) {
     if (existsSync(def) && statSync(def).isDirectory()) o.dir = resolve(def);

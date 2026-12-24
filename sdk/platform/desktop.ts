@@ -39,7 +39,7 @@ export const desktop: Platform = {
     mtimes: paths => invoke<(number | null)[]>("mtimes", { paths })
   },
   dialogs: {
-    open: o => open({ title: o.title, defaultPath: o.defaultPath, filters: o.filters, multiple: o.multiple }),
+    open: o => open({ title: o.title, defaultPath: o.defaultPath, filters: o.filters, multiple: o.multiple, directory: o.directory }),
     save: saveOne,
     /** Une seule boîte : le nom choisi pour le premier fichier donne le dossier et la base des autres. */
     async saveSeries({ dir, stem, suffixes, ext, filters }) {

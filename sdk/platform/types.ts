@@ -15,6 +15,8 @@ export interface OpenOptions {
   defaultPath?: string;
   filters?: Filter[];
   multiple?: boolean;
+  /** Choisir un dossier (bureau seulement). */
+  directory?: boolean;
 }
 
 export interface SaveOptions {

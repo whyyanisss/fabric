@@ -6,7 +6,7 @@
  * Ne pas importer window.ts ni tools.ts ici : leurs raccourcis seraient posés une seconde fois, sans la garde du document.
  */
 
-import { Contents, scan, splitNear, stem, type Found } from "./find.ts";
+import { Contents, onlyNamed, pointersNamed, scan, splitNear, stem, trail, type Found } from "./find.ts";
 import { settle } from "./motion.ts";
 import * as path from "./path.ts";
 import { platform } from "./platform/index.ts";
@@ -58,6 +58,7 @@ const CSS = `
 .fx-palette .k-label{color:var(--t-label)}.fx-palette .k-op{color:var(--t-op)}.fx-palette .k-params{color:var(--t-params)}.fx-palette .k-comment{color:var(--t-mut)}
 .fx-palette .p-code mark{display:block;margin:0 -14px;padding:0 14px;background:color-mix(in srgb,var(--t-sel) 18%,transparent);color:inherit}
 .fx-palette .p-act{font:500 24px/1.3 var(--t-title);letter-spacing:-.02em;color:var(--t-fg)}
+.fx-palette .p-to{padding:0 24px;color:var(--t-fg);overflow-wrap:anywhere;text-align:center}
 .fx-palette .p-app svg{display:block;width:72px;height:72px}
 .fx-palette .p-note{flex:none;display:flex;justify-content:space-between;gap:12px;height:38px;padding:0 24px 16px;font-size:11px;white-space:nowrap}
 @media (max-width:720px){.fx-palette[open]{grid-template-columns:minmax(0,1fr)}.fx-palette .p-view{display:none}}
@@ -67,13 +68,15 @@ const CSS = `
  * `columns` : applications et commandes sont des cases, sur 2 ou 3 colonnes ; un document est une ligne. `detail` : court, à droite. `more` : le reste, en infobulle ; on peut aussi
  * le chercher. À droite de la liste : l'aperçu de `file`, ce que fera `tool` ou, pour une commande, le document ouvert.
  */
-interface Item { columns?: 2 | 3; group: string; name: string; detail: string; more?: string; file?: string; tool?: ToolManifest; run: (beside: boolean) => unknown }
+interface Item { columns?: 2 | 3; group: string; name: string; detail: string; more?: string; file?: string; tool?: ToolManifest; /** Dossier visé, pour un pointer. */ to?: string; run: (beside: boolean) => unknown }
 
 let dialog: HTMLDialogElement | null = null;
 let field: HTMLInputElement, listing: HTMLUListElement, view: HTMLElement;
 let tools: ToolManifest[] = [];
 let found: Found[] = [];
 let known = new Set<string>();
+/** Fichiers derrière un pointer. */
+let behind = new Map<string, Found>();
 /** Fichiers du dossier du document ouvert, par nom ; il peut être hors de `data/`. */
 let siblings: string[] = [];
 let root = "";
@@ -111,7 +114,10 @@ const isDocument = (file: string) => { const t = toolForFile(tools, file); retur
 /** Fichier de `data/` disparu depuis (déplacé, supprimé) : les récents s'en souviennent encore. */
 const gone = (file: string) => known.size > 0 && inData(file) && !known.has(key(file));
 /** Dossier en clair, sans celui de l'outil : « spec/S1 » → « S1 ». */
-const folder = (file: string) => (inData(file) ? place(file).split("/").slice(1).join(" / ") : path.basename(path.dirname(file)));
+const folder = (file: string) => {
+  const f = behind.get(key(file));
+  return f ? trail(f) : inData(file) ? place(file).split("/").slice(1).join(" / ") : path.basename(path.dirname(file));
+};
 /** À droite d'un document : son outil s'il n'est pas celui qui est ouvert, et son dossier. */
 const about = (file: string, dir = folder(file)) => {
   const tool = toolForFile(tools, file);
@@ -123,6 +129,13 @@ const place = (file: string) => {
   const dir = path.dirname(path.normalize(file));
   return inData(file) ? dir.slice(path.normalize(root).length + 1).replaceAll("\\", "/") : platform.files.location(file);
 };
+
+/** Un pointer s'ouvre dans le lanceur, à l'intérieur du dossier visé. */
+function pointerItem(f: Found): Item {
+  const url = new URL(appRoot().href), parts = f.rel.split("/");
+  url.searchParams.set("folder", f.rel);
+  return { group: "pointer", name: `→ ${parts.at(-1)}/`, detail: parts.slice(1, -1).join(" / "), more: f.path, to: f.path, run: beside => go({ url: url.href, beside }) };
+}
 
 function commands(): Item[] {
   const file = current();
@@ -149,6 +162,8 @@ async function listSiblings(): Promise<string[]> {
     .sort((a, b) => stem(a).localeCompare(stem(b), "fr", { numeric: true, sensitivity: "base" }));
 }
 
+const hidden = (file: string, line: string) => { const f = behind.get(key(file)); return !!f && onlyNamed(f, line); };
+
 function compute(): Item[] {
   const line = field.value.trim(), here = current();
   // Chaque document une fois : les derniers ouverts d'abord, puis ceux du dossier, puis le reste de `data/`.
@@ -169,12 +184,14 @@ function compute(): Item[] {
     const near = splitNear([...recents, ...siblings].filter(usable), here).near, far = splitNear(unique(recents).filter(isDocument), here).far;
     return [...near.slice(0, 8).map(p => fileItem(nearby, p, about(p, ""))), ...far.slice(0, near.length ? 5 : 7).map(p => fileItem("récents", p)), ...toolItems, ...commands()];
   }
-  const all = [...recents, ...siblings, ...found.filter(f => !f.dir).map(f => f.path)].filter(usable);
-  const { near, far } = splitNear(all.filter(p => matches(`${place(p)} ${stem(p)}`, line)), here);
+  // Nommer un pointer le montre lui, pas ce qu'il contient.
+  const all = [...recents, ...siblings, ...found.filter(f => !f.dir).map(f => f.path)].filter(p => !hidden(p, line) && usable(p));
+  const { near, far } = splitNear(all.filter(p => matches(`${inData(p) ? place(p) : folder(p)} ${stem(p)}`, line)), here);
   // Déjà trouvé par son nom : pas une seconde fois pour son texte, l'aperçu montre l'endroit.
   const named = new Set([...near.slice(0, 30), ...far.slice(0, 30)].map(key));
   const extra = insideFor === line ? inside.filter(i => !named.has(key(i.file!))) : [];
   return [
+    ...pointersNamed(found, line).slice(0, 5).map(pointerItem),
     ...near.slice(0, 30).map(p => fileItem(nearby, p, about(p, ""))),
     ...far.slice(0, 30).map(p => fileItem("documents", p)),
     ...toolCommands().filter(c => matches(`${c.name} ${c.detail} ${c.more ?? ""}`, line)),
@@ -243,13 +260,17 @@ const HOUR = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digi
 /** Aperçu de la ligne choisie. L'ancien reste jusqu'à ce que le nouveau soit prêt : rien ne clignote en parcourant la liste. */
 function look(): void {
   const it = items[index], line = field.value.trim(), here = current();
-  const file = it?.file ?? (it && !it.tool ? here : ""), tool = file ? toolForFile(tools, file) : it?.tool;
+  const file = it?.file ?? (it && !it.tool && !it.to ? here : ""), tool = file ? toolForFile(tools, file) : it?.tool;
   const query = it?.file && line.length >= 3 ? line : "";
-  const id = it ? [file, query, tool?.id].join("\n") : "";
+  const id = it ? [file, query, tool?.id, it.to].join("\n") : "";
   if (id === viewing) return;
   viewing = id;
   clearTimeout(viewTimer);
   const icon = () => { const app = el("div", "p-app"); app.innerHTML = tool?.icon ?? ""; return el("div", "p-sheet", app); };
+  if (it?.to) {
+    view.replaceChildren(el("div", "p-sheet", el("div", "p-to", it.to)));
+    return;
+  }
   if (!file || !tool) {
     const act = it?.tool ? it.detail || "ouvrir" : "";
     view.replaceChildren(el("div", "p-sheet", el("div", "p-act", act.charAt(0).toUpperCase() + act.slice(1))));
@@ -303,7 +324,7 @@ function typed(): void {
   const line = field.value.trim();
   if (line.length < 3 || platform.kind !== "desktop") return;
   timer = setTimeout(async () => {
-    const { near, far } = splitNear(unique([...siblings, ...found.filter(f => !f.dir).map(f => f.path)]).filter(isDocument), current());
+    const { near, far } = splitNear(unique([...siblings, ...found.filter(f => !f.dir).map(f => f.path)]).filter(p => !hidden(p, line) && isDocument(p)), current());
     const hits = await contents.search([...near, ...far], line).catch(() => []);
     if (field.value.trim() !== line) return;
     inside = hits.map(h => fileItem("dans le texte", h.file, h.line));
@@ -359,6 +380,7 @@ async function open(): Promise<void> {
   scanned = listed.then(async () => {
     if (platform.kind !== "desktop") return;
     found = await scan(platform.fs, root).catch(() => found);
+    behind = new Map(found.filter(f => f.behind).map(f => [key(f.path), f]));
     known = new Set(found.map(f => key(f.path)));
     if (dialog?.open) { if (field.value.trim()) typed(); else draw(); }
   });

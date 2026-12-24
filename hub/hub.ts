@@ -3,7 +3,7 @@ import {
   type ToolManifest
 } from "../sdk/index.ts";
 import { alias, complete, matches, parseCommand } from "./commands.ts";
-import { Contents, scan as scanData, stem, type Found } from "../sdk/find.ts";
+import { byName, Contents, onlyNamed, scan as scanData, stem, trail, type Found } from "../sdk/find.ts";
 import { parse as parseTasks } from "../sdk/tasks-list.ts";
 import { todayLine } from "../sdk/today.ts";
 import { cascade, settle, shake } from "../sdk/motion.ts";
@@ -26,7 +26,7 @@ interface Item {
   name: string;
   tool?: ToolManifest;
   /** Ligne d'un dossier affiché (retour, nouveau document, nouveau dossier, élément), ou celle des tâches à l'accueil. */
-  row?: "up" | "new" | "mkdir" | "entry" | "tasks" | "trash" | "flush";
+  row?: "up" | "new" | "mkdir" | "pointer" | "entry" | "tasks" | "trash" | "flush" | "more";
   entry?: folder.Entry;
   /** Résultat de recherche hors de la liste affichée ; `rel` est relatif à `data/`. */
   hit?: Found;
@@ -188,8 +188,37 @@ const showVersions = (file: string) => openVersions(file, (target, copy) => void
 async function openEntry(e: folder.Entry): Promise<void> {
   if (folder.inTrash()) { await putBack(e); return; }
   if (e.dir) await go(folder.child(e));
-  else if (toolForFile(tools, e.name)) await openFile(e.path);
-  else await openInCode(e.path);
+  else await openAny(e.path, folder.outside());
+}
+
+/** Avec l'outil de ce type de fichier ; sinon VS Code, ou l'application de Windows derrière un pointer (PDF de cours, archives…). */
+async function openAny(file: string, outside = false): Promise<void> {
+  if (toolForFile(tools, file)) await openFile(file);
+  else if (outside) await shell.open(file);
+  else await openInCode(file);
+}
+
+/** Dernier endroit où un dossier a été choisi : les UE sont souvent côte à côte. */
+const POINT_FROM = "fabric.pointer";
+
+/** Fait pointer `into` (par défaut le dossier affiché) vers un dossier du disque. */
+async function pointFolder(into?: folder.Entry): Promise<void> {
+  const target = await openDialog({ directory: true, title: `Pointer de « ${into?.name ?? path.basename(folder.dir())} » vers…`, defaultPath: localStorage.getItem(POINT_FROM) ?? undefined });
+  if (!target) return;
+  if (!(await fs.exists(target))) throw new Error(`Dossier introuvable : ${target}`);
+  localStorage.setItem(POINT_FROM, path.dirname(target));
+  found = null;
+  await folder.point(into?.path ?? folder.dir(), target);
+  if (into) await go(folder.child(into));
+  renderAt(target);
+}
+
+/** Retire le pointer de `dir` ; le dossier visé reste en place. */
+async function unpoint(dir: string, target: string): Promise<void> {
+  await folder.unpoint(dir);
+  found = null;
+  render();
+  say(`Pointer retiré. Le dossier est toujours là : ${target}`);
 }
 
 async function createHere(name: string): Promise<void> {
@@ -267,8 +296,10 @@ function renameField(e: folder.Entry): HTMLInputElement {
 }
 
 const removeEntry = (e: folder.Entry) => guard(async () => {
+  if (e.pointer && !folder.outside()) { await unpoint(folder.dir(), e.path); return; }
   const next = Math.max(0, index - 1);
   await folder.remove(e);
+  found = null;
   render();
   select(Math.min(next + 1, shown.length - 1));
   say(`« ${e.name} » est dans le bin. Ctrl+Z pour le reprendre.`);
@@ -333,9 +364,13 @@ function recentMenu(x: number, y: number, item: Item): void {
 
 function entryMenu(x: number, y: number, e: folder.Entry): void {
   if (folder.inTrash()) { popup(x, y, [["Remettre à sa place", "↵", () => putBack(e)]]); return; }
+  const explorer: MenuLine[] = e.dir && (e.pointer || folder.outside()) ? [["Ouvrir dans l'Explorateur", "", () => shell.open(e.path)]] : [];
+  if (folder.outside()) { popup(x, y, [["Ouvrir", "↵", () => openEntry(e)], ...explorer, ...(e.dir ? [] : fileLines(e.path))]); return; }
   popup(x, y, [
     ["Ouvrir", "↵", () => openEntry(e)],
+    ...explorer,
     ...(e.dir ? [] : fileLines(e.path)),
+    ...(!e.dir || e.pointer ? [] : [e.to ? ["Retirer le pointer", "", () => unpoint(e.path, e.to!)] as MenuLine : ["+ pointer…", "", () => pointFolder(e)] as MenuLine]),
     ["Renommer", "F2", () => startRename(e)],
     ["Mettre dans…", "", async () => popup(x, y, [
       ...(await folder.destinations(e)).map((d): [string, string, () => unknown] => [d.label, "", async () => { await folder.moveInto(e, d.path); render(); }]),
@@ -347,21 +382,22 @@ function entryMenu(x: number, y: number, e: folder.Entry): void {
         if (made) { renderAt(target); startRename(made); }
       }]
     ])],
-    ["Dupliquer", "^D", async () => renderAt(await folder.copy(e))],
-    ["Supprimer", "Suppr", () => removeEntry(e)]
+    ...(e.pointer ? [] : [["Dupliquer", "^D", async () => renderAt(await folder.copy(e))] as MenuLine]),
+    [e.pointer ? "Retirer le pointer" : "Supprimer", "Suppr", () => removeEntry(e)]
   ]);
 }
 
 /** Glisser une ligne sur un dossier (ou sur « .. ») la range dedans. */
 let dragged: folder.Entry | null = null;
 function dragAndDrop(li: HTMLElement, item: Item): void {
+  if (folder.outside()) return;
   const e = item.entry;
   if (e) {
     li.draggable = true;
     li.ondragstart = ev => { dragged = e; ev.dataTransfer!.setData("text/plain", e.name); };
     li.ondragend = () => { dragged = null; };
   }
-  const target = item.row === "up" && folder.parent() !== null ? path.dirname(folder.dir()) : e?.dir ? e.path : null;
+  const target = item.row === "up" && folder.parent() !== null ? path.dirname(folder.dir()) : e?.dir && !e.pointer ? e.path : null;
   if (!target) return;
   li.ondragover = ev => { if (dragged && dragged.path !== target) { ev.preventDefault(); li.classList.add("over"); } };
   li.ondragleave = () => li.classList.remove("over");
@@ -393,11 +429,14 @@ function drawHead(): void {
   tasks.textContent = "^espace tâches";
   tasks.title = "Ouvrir les tâches et les semaines";
   tasks.onclick = openTasks;
-  $("#keys").replaceChildren(tasks, " · " + (folder.inTrash() ? "↵ remettre à sa place · ← sortir" : inFolder() ? "→ entrer · ← sortir · ⇥ modèle · F2 renommer · clic droit ranger · Suppr"
+  $("#keys").replaceChildren(tasks, " · " + (folder.inTrash() ? "↵ remettre à sa place · ← sortir" : folder.outside() ? "→ entrer · ← sortir · ↵ ouvrir" : inFolder() ? "→ entrer · ← sortir · ⇥ modèle · F2 renommer · clic droit ranger · Suppr"
     : desktop ? "↑↓ choisir · → entrer · ↵ ouvrir · ⇧↵ à côté · ^↵ VS Code · esc annuler · aide" : "↑↓ choisir · ⇥ modèle · ↵ ouvrir · esc annuler · aide"));
 }
 
 /* ---------- Liste ---------- */
+
+/** Fin d'un chemin : `…\M1\ARCHI`. */
+const tail = (p: string) => { const parts = p.split(/[\\/]+/).filter(Boolean); return parts.length > 2 ? `…\\${parts.slice(-2).join("\\")}` : p; };
 
 const DAY = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
 function when(at: number): string {
@@ -413,11 +452,15 @@ function folderItems(): Item[] {
     ...(folder.entries.length ? [{ key: "flush", group: "", name: "flush bin", row: "flush" as const }] : []),
     ...[...folder.entries].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).map((e): Item => ({ key: e.path, group: "bin", name: e.name, row: "entry", entry: e }))
   ];
+  const listed = folder.entries.map((e): Item => ({ key: e.path, group: e.pointer ? "pointer" : "fichiers", name: e.name, row: "entry", entry: e }));
+  if (folder.outside()) return [{ key: "up", group: "", name: "..", row: "up" }, ...listed];
   return [
     { key: "up", group: "", name: "..", row: "up" },
     ...(folderTool() ? [{ key: "new", group: "", name: "+ nouveau", row: "new" as const, tool: folderTool() }] : []),
     { key: "mkdir", group: "", name: "+ dossier", row: "mkdir" },
-    ...folder.entries.map((e): Item => ({ key: e.path, group: "fichiers", name: e.name, row: "entry", entry: e }))
+    // Un seul par dossier : la ligne laisse la place au pointer.
+    ...(folder.entries.some(e => e.pointer) ? [] : [{ key: "pointer", group: "", name: "+ pointer", row: "pointer" as const }]),
+    ...listed
   ];
 }
 
@@ -465,6 +508,13 @@ const span = (cls: string, ...content: (string | Node)[]) => {
 };
 const tag = (name: "i" | "b", text: string) => { const e = document.createElement(name); e.textContent = text; return e; };
 
+/** Nom d'un dossier : une flèche devant un pointer ; un dossier qui en a un montre où il mène. */
+const dirName = (name: string, pointer?: boolean, to?: string): HTMLElement => {
+  const s = span("name dir", ...(pointer ? [tag("b", "→ ")] : []), name, tag("i", "/"), ...(to ? [tag("i", `  → ${tail(to)}`)] : []));
+  if (to) s.title = to;
+  return s;
+};
+
 function row(item: Item, n: number): HTMLLIElement {
   const li = document.createElement("li");
   li.id = `item-${n}`;
@@ -474,18 +524,21 @@ function row(item: Item, n: number): HTMLLIElement {
   const mark = span("mark", n === index ? "❯" : "·");
   const e = item.entry;
   if (item.hit) {
-    const { rel, dir } = item.hit;
-    const cut = rel.lastIndexOf("/") + 1;
-    const name = span("name", tag("i", rel.slice(0, cut)), rel.slice(cut), tag("i", dir ? "/" : ""));
+    const { rel, dir, pointer, to, behind } = item.hit;
+    // Le nom, et à droite les deux derniers dossiers ; le chemin entier au survol.
+    const parts = rel.split("/"), last = parts.pop()!, [stem, ext] = splitName(last);
+    const name = dir ? dirName(last, pointer, to) : span("name", stem, tag("i", ext));
     name.style.gridColumn = "2 / 5";
-    li.append(mark, name, span("opt"));
+    li.title = item.hit.path;
+    li.append(mark, name, span("opt", behind ? trail(item.hit) : (parts.length > 1 ? parts.slice(1) : parts).slice(-2).join(" / ")));
   } else if (e) {
-    const [stem, ext] = e.dir ? [e.name, ""] : splitName(e.name);
-    const name = e.path === editing ? span("name", renameField(e)) : span(e.dir ? "name dir" : "name", stem, tag("i", e.dir ? "/" : ext));
+    const [stem, ext] = splitName(e.name);
+    const name = e.path === editing ? span("name", renameField(e))
+      : e.dir ? dirName(e.name, e.pointer, e.to) : span("name", stem, tag("i", ext));
     name.style.gridColumn = "2 / 5";
-    li.append(mark, name, span("opt", e.at ? when(e.at) : ""));
+    li.append(mark, name, span("opt", e.at ? when(e.at) : e.pointer ? "introuvable" : ""));
     li.oncontextmenu = ev => { ev.preventDefault(); select(n); entryMenu(ev.clientX, ev.clientY, e); };
-  } else if (item.row === "up" || item.row === "mkdir" || item.row === "flush") {
+  } else if (item.row === "up" || item.row === "mkdir" || item.row === "pointer" || item.row === "flush" || item.row === "more") {
     const name = span("name", item.name);
     name.style.gridColumn = "2 / 5";
     li.append(mark, name, span("opt", item.row === "up" ? "retour" : item.row === "flush" ? "tout supprimer" : ""));
@@ -556,18 +609,32 @@ async function scan(): Promise<void> {
 function elsewhere(line: string, listed: Item[]): Item[] {
   if (!found) return [];
   const seen = new Set(listed.flatMap(i => i.entry?.path ?? i.file ?? []).map(p => p.toLowerCase()));
-  return found.filter(f => !seen.has(f.path.toLowerCase()) && matches(f.rel, line)).slice(0, 40)
+  return byName(found, line).filter(f => !seen.has(f.path.toLowerCase()))
     .map((f): Item => ({ key: `all:${f.path}`, group: "partout", name: f.rel, hit: f }));
 }
 
 async function openHit(hit: Found): Promise<void> {
   if (hit.dir) await go(hit.rel);
-  else if (toolForFile(tools, hit.path)) await openFile(hit.path);
-  else await openInCode(hit.path);
+  else await openAny(hit.path, hit.outside);
+}
+
+/** Résultats montrés par groupe ; « + n autres » donne la suite, jusqu'au prochain texte tapé. */
+const FEW: Record<string, number> = { partout: 8, "dans le texte": 5 };
+const expanded = new Set<string>();
+
+function visible(): Item[] {
+  const all = matching();
+  for (const [group, few] of Object.entries(FEW)) {
+    const rest = expanded.has(group) ? [] : all.filter(i => i.group === group).slice(few);
+    // Une seule ligne cachée prendrait autant de place que « + 1 autre ».
+    if (rest.length < 2) continue;
+    all.splice(all.indexOf(rest[0]!), rest.length, { key: `more:${group}`, group, name: `+ ${rest.length} autres`, row: "more" });
+  }
+  return all;
 }
 
 /** Texte qui filtre : ce qui est tapé ; pour `spec réunion labo`, la ligne de l'outil puis les fichiers. */
-function visible(): Item[] {
+function matching(): Item[] {
   const line = input().value.trim();
   const all = items();
   if (!line) return all;
@@ -600,7 +667,9 @@ function contentQuery(): string {
 }
 
 async function searchDocs(query: string): Promise<void> {
-  const all = (await scanData(fs, await files.dataDir())).filter(f => !f.dir);
+  // « chercher … » demande le texte : là, tout est lu.
+  const asked = parseCommand(input().value.trim(), ready()).type === "search";
+  const all = (await scanData(fs, await files.dataDir())).filter(f => !f.dir && (asked || !onlyNamed(f, query)));
   const list = await contents.search(all.map(f => f.path), query);
   if (contentQuery() !== query) return;
   hits = list.map((h): Item => ({ key: `hit:${h.file}`, group: "dans le texte", name: stem(h.file), line: h.line, file: h.file, where: path.dirname(h.file), tool: toolForFile(tools, h.file) ?? undefined }));
@@ -660,7 +729,7 @@ async function drawInfo(item: Item | undefined, name: string): Promise<void> {
   if (inFolder()) {
     box.replaceChildren(
       item?.row === "new" ? column("Nouveau", input().value.trim() || "nom automatique") : column("Choisi", item?.entry?.name ?? item?.name ?? ""),
-      column("Dossier", folder.dir())
+      item?.entry?.pointer || item?.hit?.pointer ? column("Pointe vers", (item.entry ?? item.hit)!.path) : column("Dossier", folder.dir())
     );
     return;
   }
@@ -685,6 +754,7 @@ async function run(): Promise<void> {
   const item = shown[index];
   const clear = () => { input().value = ""; render(); };
   say("");
+  if (item?.row === "more") { const n = index; expanded.add(item.group); render(); select(n); return; }
   if (item?.hit) { await guard(() => openHit(item.hit!)); return; }
   if (inFolder()) {
     await guard(async () => {
@@ -693,6 +763,7 @@ async function run(): Promise<void> {
       else if (item?.row === "up") await go(folder.parent());
       else if (item?.row === "flush") await flushBin();
       else if (item?.row === "new") { if (line) await createHere(line); else askName(item); }
+      else if (item?.row === "pointer") await pointFolder();
       else if (item?.row === "mkdir") {
         const target = await folder.newFolder();
         renderAt(target);
@@ -799,6 +870,7 @@ async function main(): Promise<void> {
   input().addEventListener("input", () => {
     index = 0;
     shown = [];
+    expanded.clear();
     say("");
     const query = contentQuery();
     clearTimeout(searchTimer);
