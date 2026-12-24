@@ -3,17 +3,18 @@
  * scripts/build.mjs, après look.js. Les tâches sont gardées dans `data/.taches.json` (le point le cache des listes
  * du lanceur). Le fichier est relu avant chaque changement : plusieurs fenêtres peuvent s'en servir.
  * Le lanceur l'ouvre aussi à la souris, par l'événement « fabric:tasks ».
+ * Onglet « Maintenant » : le bloc en cours, ses documents et ses tâches (now-view.ts).
  * Onglet « Semaine » : une semaine datée ou la semaine type, en blocs sur une grille jours × heures (week-view.ts).
  */
 
 import { stem } from "./find.ts";
-import { rewrite } from "./locked.ts";
 import { platform } from "./platform/index.ts";
 import { appRoot } from "./root.ts";
 import { glide, retitle, settle } from "./motion.ts";
-import * as path from "./path.ts";
 import * as tasks from "./tasks-list.ts";
+import * as store from "./tasks-store.ts";
 import type { Removed, Task } from "./tasks-list.ts";
+import * as nowView from "./now-view.ts";
 import * as weekView from "./week-view.ts";
 
 const CSS = `
@@ -74,7 +75,7 @@ const CSS = `
 .fx-tasks button:focus-visible{outline:2px solid var(--t-sel);outline-offset:1px}
 /* Le curseur est sur une tâche : il ne clignote pas aussi dans le champ vide. */
 .fx-tasks .t-box:has(li[aria-selected="true"]) .t-new:placeholder-shown{caret-color:transparent}
-${weekView.WEEK_CSS}`;
+${weekView.WEEK_CSS}${nowView.NOW_CSS}`;
 
 let dialog: HTMLDialogElement | null = null;
 let field: HTMLInputElement;
@@ -93,7 +94,8 @@ let home: HTMLButtonElement;
 /** Retour où on en était : le document ou le dossier qui est dessous. */
 let back: HTMLButtonElement;
 /** Onglet affiché, gardé d'une ouverture à l'autre. */
-let view: "list" | "week" = localStorage.getItem("fx.tasks.view") === "week" ? "week" : "list";
+type View = "now" | "list" | "week";
+let view: View = (["now", "week"] as const).find(v => v === localStorage.getItem("fx.tasks.view")) ?? "list";
 
 let list: Task[] = [];
 let selected: string | null = null;
@@ -103,24 +105,11 @@ const trash: Removed[][] = [];
 /** Lecture et écritures à la file : deux changements rapprochés ne s'écrasent pas. */
 let queue: Promise<void> = Promise.resolve();
 
-const file = async () => path.join(await platform.files.dataDir(), ".taches.json");
-
-async function read(): Promise<Task[]> {
-  const p = await file();
-  return (await platform.fs.exists(p)) ? tasks.parse(await platform.fs.readText(p)) : [];
-}
-
-async function write(next: Task[]): Promise<void> {
-  await platform.fs.mkdir(await platform.files.dataDir());
-  await platform.fs.writeText(await file(), JSON.stringify(next, null, 2));
-  void platform.bus.emit("tasks");
-}
-
 /** Relit le fichier, applique `change` (s'il y en a un), enregistre et réaffiche. Faux si c'est impossible. */
 function update(change?: (current: Task[]) => Task[]): Promise<boolean> {
   const done = queue.then(async () => {
     try {
-      list = change ? await rewrite("tasks", read, change, write) : await read();
+      list = change ? await store.change(change) : await store.read();
       field.disabled = false;
       render();
       return true;
@@ -144,7 +133,8 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string,
 }
 
 let remaining = "";
-function showTitle(): void { retitle(title, view === "week" ? weekTitle : remaining); }
+let nowTitle = "";
+function showTitle(): void { retitle(title, view === "week" ? weekTitle : view === "now" ? nowTitle : remaining); }
 
 function render(): void {
   const shown = tasks.ordered(list);
@@ -161,7 +151,8 @@ function render(): void {
   message.hidden = true;
   const left = list.filter(t => !t.done).length;
   remaining = left ? `${left} à faire` : "rien à faire";
-  clear.hidden = view === "week" || left === list.length;
+  clear.hidden = view !== "list" || left === list.length;
+  nowView.redraw();
   showTitle();
   listing.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
 }
@@ -179,6 +170,7 @@ function row(t: Task, hues: Map<string, number>): HTMLLIElement {
   del.onclick = () => { field.focus(); drop([t.id]); };
   li.onclick = e => { if (e.target === li || text.contains(e.target as Node)) select(t.id); };
   li.append(box, text);
+  if (t.mins) li.append(el("em", {}, tasks.minsLabel(t.mins)));
   if (t.due) {
     const left = tasks.daysLeft(t.due, new Date());
     li.append(el("em", { class: left < 0 ? "late" : left < 2 ? "soon" : "", title: t.due.split("-").reverse().join("/") }, tasks.dueLabel(t.due, new Date())));
@@ -215,13 +207,13 @@ const chosenRow = () => listing.querySelector<HTMLElement>('[aria-selected="true
 /** Où est le curseur : un bouton, sinon la ligne ou le bloc choisi, sinon le champ. */
 function cursor(): HTMLElement | null {
   if (onButton()) return place;
-  return view === "week" ? weekView.current() : chosenRow() ?? field;
+  return view === "week" ? weekView.current() : view === "now" ? nowView.current() : chosenRow() ?? field;
 }
 
 /** Amène le curseur sur un bouton, dans le champ, ou sur la tâche `id`. */
 function reach(to: HTMLElement, id: string | null = null): void {
   const from = cursor()?.getBoundingClientRect();
-  if (view === "list") select(id); else weekView.leave();
+  if (view === "list") select(id); else if (view === "week") weekView.leave();
   const button = to instanceof HTMLButtonElement;
   place = button ? to : null;
   (button || to === field ? to : field).focus();
@@ -238,7 +230,8 @@ function fromButton(b: HTMLElement, key: string): void {
     const last = listing.lastElementChild as HTMLElement | null;
     if (inTabs && key === "ArrowDown") reach(field);
     else if (b === clear && key === "ArrowUp") { if (last) reach(last, last.dataset.id!); else reach(field); }
-  } else if (inTabs) { if (key === "ArrowDown") reach(weekBar()[0]!); }
+  } else if (view === "now") { if (key === "ArrowDown") { place = null; dialog!.focus(); const to = nowView.current(); if (to) glide(b.getBoundingClientRect(), to, true); } }
+  else if (inTabs) { if (key === "ArrowDown") reach(weekBar()[0]!); }
   else if (key === "ArrowUp") reach(tab);
   else {
     const from = b.getBoundingClientRect(), to = weekView.enter();
@@ -310,8 +303,8 @@ function build(): HTMLDialogElement {
   back.onclick = () => box.close();
   home = el("button", { type: "button", class: "t-home", title: "Retour au lanceur" }, "fabric");
   home.onclick = goHome;
-  tabs = (["list", "week"] as const).map(v => {
-    const b = el("button", { type: "button", role: "tab", "data-v": v }, v === "list" ? "tâches" : "semaine");
+  tabs = (["now", "list", "week"] as const).map(v => {
+    const b = el("button", { type: "button", role: "tab", "data-v": v }, { now: "maintenant", list: "tâches", week: "semaine" }[v]);
     b.onclick = () => setView(v);
     return b;
   });
@@ -319,7 +312,8 @@ function build(): HTMLDialogElement {
   bar.append(back, home, views);
   const plan = weekView.build({ todo: () => list.filter(t => !t.done), all: () => list, focus: () => { if (!onButton()) box.focus(); }, title: text => { weekTitle = text; showTitle(); } });
   const card = el("div", { class: "t-box" });
-  card.append(field, dueHint, listing, message, plan);
+  const present = nowView.build({ tasks: () => list, toggle: id => void update(l => tasks.toggle(l, id)), title: text => { nowTitle = text; showTitle(); }, tagged: text => weekView.tagged(text, weekView.colours()), close: () => box.close(), plan: weekView.planned });
+  card.append(field, dueHint, listing, message, present, plan);
   box.tabIndex = -1;
   box.append(bar, title, card, foot);
   // La souris et le presse-papiers restent dans le panneau : l'outil en dessous ne doit pas y réagir.
@@ -347,25 +341,28 @@ function goHome(): void {
 
 /** Ce qui sera retenu comme échéance, avant de valider. */
 function showDue(): void {
-  const { text, due } = tasks.parseDue(field.value, new Date());
-  dueHint.hidden = !due;
-  if (due) dueHint.replaceChildren(`${text} · `, el("b", {}, new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${due}T00:00:00Z`))));
+  const { text, due, mins } = tasks.parseTask(field.value, new Date());
+  dueHint.hidden = !due && !mins;
+  if (!due && mins) dueHint.replaceChildren(`${text} · `, el("b", {}, tasks.minsLabel(mins)));
+  if (due) dueHint.replaceChildren(`${text} · ${mins ? `${tasks.minsLabel(mins)} · ` : ""}`, el("b", {}, new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${due}T00:00:00Z`))));
 }
 
-function setView(v: "list" | "week"): void {
+function setView(v: View): void {
   view = v;
   localStorage.setItem("fx.tasks.view", v);
   dialog?.classList.toggle("week", v === "week");
-  hints.textContent = v === "week"
+  dialog?.classList.toggle("now", v === "now");
+  hints.textContent = v === "now" ? "· esc revenir · ↑↓ · ↵ ouvrir ou cocher" : v === "week"
     ? "· esc revenir · ←→ semaine · ↑↓ choisir · ⇧ flèches déplacer · alt ↑↓ étirer · F2 nom · ^C ^V · suppr · ^Z"
     : "· esc revenir · ↑↓ · ↵ cocher · F2 modifier · suppr · ^Z";
-  clear.hidden = v === "week" || !list.some(t => t.done);
+  clear.hidden = v !== "list" || !list.some(t => t.done);
   showTitle();
   for (const t of tabs) t.setAttribute("aria-selected", String(t.dataset.v === v));
   if (v === "week") void weekView.show();
+  else if (v === "now") void nowView.show();
   else if (!field.disabled) render(); // les teintes suivent le planning
   // Onglet choisi aux flèches : le curseur y reste, ↓ entre dans la vue.
-  if (!onButton()) (v === "week" ? dialog : field)?.focus();
+  if (!onButton()) (v === "list" ? field : dialog)?.focus();
 }
 
 function toggleDialog(): void {
@@ -386,7 +383,7 @@ function toggleDialog(): void {
   dialog.showModal();
   setView(view);
   // Le planning d'abord : il donne leur teinte aux tags.
-  void weekView.show().then(() => update()).then(() => { if (view === "week") void weekView.show(); else if (!onButton()) field.focus(); });
+  void weekView.show().then(() => update()).then(() => { if (view === "week") void weekView.show(); else if (view === "now") void nowView.show(); else if (!onButton()) field.focus(); });
 }
 
 function keys(e: KeyboardEvent): void {
@@ -400,7 +397,7 @@ function keys(e: KeyboardEvent): void {
   const target = e.target as HTMLElement;
   const renaming = editing !== null && target.matches("li input[type=text]");
   const mod = e.ctrlKey || e.metaKey;
-  if (mod && e.key === "Tab") { e.preventDefault(); setView(view === "list" ? "week" : "list"); return; }
+  if (mod && e.key === "Tab") { e.preventDefault(); const all: View[] = ["now", "list", "week"]; setView(all[(all.indexOf(view) + (e.shiftKey ? 2 : 1)) % 3]!); return; }
   const plain = !mod && !e.altKey && !e.shiftKey, arrow = plain && e.key.startsWith("Arrow");
   // Aussi quand le bouton a été atteint par Tab.
   if (target instanceof HTMLButtonElement && !target.closest("li") && target.matches(":focus-visible")) place = target;
@@ -409,6 +406,15 @@ function keys(e: KeyboardEvent): void {
     if (e.key === "Enter" || e.key === " ") return; // le bouton s'active seul
     // On écrit : la frappe va dans le champ.
     if (view === "list" && plain && e.key.length === 1) { place = null; field.focus(); return; }
+  }
+  if (view === "now") {
+    if (arrow && e.key === "ArrowUp" && nowView.atTop()) { e.preventDefault(); reach(tabs[0]!); return; }
+    if (nowView.key(e)) return;
+    if (e.key === "Escape") { e.preventDefault(); dialog!.close(); }
+    // On écrit : une nouvelle tâche.
+    else if (plain && e.key.length === 1) { setView("list"); field.focus(); }
+    else if (mod && ["s", "o", "p"].includes(e.key.toLowerCase())) e.preventDefault();
+    return;
   }
   if (view === "week") {
     if (arrow && e.key === "ArrowUp" && !target.matches("input") && weekView.atTop()) { e.preventDefault(); reach(weekBar()[0]!); return; }

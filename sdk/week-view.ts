@@ -8,11 +8,17 @@
  * - au clavier : ↑ ↓ choisissent un bloc, Maj + flèches le déplacent, Alt + ↑ ↓ changent sa fin ;
  * - ← → : semaine précédente, suivante. Une semaine commence vide ; on peut partir de la semaine type, ou copier une
  *   semaine sur la suivante.
+ * - les séances de l'emploi du temps du master (courses.ts) sont posées sous les blocs, en lecture seule.
  * Les blocs sont gardés dans `data/.semaine.json`, relu avant chaque changement (plusieurs fenêtres).
  */
 
+import * as courses from "./courses.ts";
+import * as store from "./courses-store.ts";
+import { scan, type Found } from "./find.ts";
 import { rewrite } from "./locked.ts";
 import { glide } from "./motion.ts";
+import { knownFrom } from "./now-view.ts";
+import { minsLabel, type Task } from "./tasks-list.ts";
 import { platform } from "./platform/index.ts";
 import * as path from "./path.ts";
 import { splitTag, tagKey } from "./text.ts";
@@ -68,6 +74,28 @@ export const WEEK_CSS = `
 .fx-tasks .w-b .w-end,.fx-tasks .w-b .w-top{position:absolute;left:0;right:0;bottom:0;height:6px;cursor:ns-resize}
 .fx-tasks .w-b .w-top{top:0;bottom:auto}
 .fx-tasks .w-b input{width:100%;text-align:center;font-weight:600;outline:none;box-shadow:0 1px 0 var(--t-sel)}
+/* Séance de l'emploi du temps : elle se lit, le trait plein à gauche dit qu'elle ne bouge pas. */
+.fx-tasks .w-b.course{cursor:default;border-left:4px solid oklch(var(--w-ink) var(--w-hue));border-radius:0 3px 3px 0}
+.fx-tasks .w-b.exam{color:oklch(var(--w-fill) var(--w-hue));background:oklch(var(--w-ink) var(--w-hue))}
+.fx-tasks .w-b.course .w-name{width:100%;word-break:normal;overflow:hidden;text-overflow:ellipsis}
+.fx-tasks .w-b.tight{padding:1px 2px;font-size:10.5px}
+.fx-tasks .w-b.tight b{display:block}
+.fx-tasks .w-b.off{opacity:.55}
+.fx-tasks .w-b.off b{text-decoration:line-through}
+.fx-tasks .w-b small{max-width:100%;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx-tasks .w-b a{color:inherit}
+.fx-tasks .w-side h3 button{float:right;color:var(--t-mut);cursor:pointer}
+.fx-tasks .w-side h3 button:hover{color:var(--t-fg)}
+.fx-tasks .w-sub{display:flex;align-items:baseline;gap:6px;width:100%;padding:2px 10px;border-radius:9px;text-align:left;color:var(--t-mut);cursor:pointer}
+.fx-tasks .w-sub::before{content:"+";width:1ch;color:var(--t-dim)}
+.fx-tasks .w-sub[aria-pressed=true]{color:var(--t-fg)}
+.fx-tasks .w-sub[aria-pressed=true]::before{content:"✓";color:var(--t-sel)}
+.fx-tasks .w-sub:hover{background:var(--t-hover)}
+.fx-tasks .w-set{display:flex;flex-wrap:wrap;gap:3px;padding:1px 10px 6px calc(10px + 2ch)}
+.fx-tasks .w-set button{padding:0 6px;border-radius:3px;font-size:11px;line-height:18px;color:var(--t-dim);text-decoration:line-through;cursor:pointer}
+.fx-tasks .w-set button[aria-pressed=true]{color:var(--t-fg);background:var(--t-hover);text-decoration:none}
+.fx-tasks .w-side select{margin:2px 10px;max-width:calc(100% - 20px);font:inherit;font-size:12px;color:var(--t-mut);background:none;border:0}
+.fx-tasks .w-side option{color:var(--t-fg);background:var(--t-bg)}
 .fx-tasks .w-now{position:absolute;left:0;right:0;height:0;border-top:2px solid var(--t-sel);pointer-events:none}
 .fx-tasks .w-side .w-empty{margin:0;padding:2px 10px}
 .fx-tasks .w-empty{color:var(--t-mut);font-size:12px}
@@ -81,9 +109,9 @@ let PX_MIN = HOUR / 60;
 
 export interface WeekHost {
   /** Tâches à faire, proposées à gauche pour être glissées sur la grille. */
-  todo(): { id: string; text: string }[];
+  todo(): Task[];
   /** Toutes les tâches : leurs tags ont une teinte, comme ceux des blocs. */
-  all(): { text: string }[];
+  all(): Task[];
   /** Rend le clavier au panneau (après une saisie). */
   focus(): void;
   /** La semaine affichée, écrite dans le grand titre du panneau. */
@@ -98,12 +126,22 @@ let grid: HTMLElement;
 let cols: HTMLElement[] = [];
 let host: WeekHost;
 
-let nav: { state: HTMLElement; now: HTMLButtonElement; type: HTMLButtonElement; copy: HTMLButtonElement; fill: HTMLButtonElement; empty: HTMLButtonElement };
+let nav: { state: HTMLElement; now: HTMLButtonElement; type: HTMLButtonElement; course: HTMLButtonElement; copy: HTMLButtonElement; fill: HTMLButtonElement; empty: HTMLButtonElement };
 
 let plan: Plan = { type: [], weeks: {} };
+/** L'emploi du temps du master, posé sous les blocs. */
+let timetable: courses.Courses = courses.none();
+let lessons: courses.CourseBlock[] = [];
+/** Fichiers de `data/` : leurs noms disent quelles matières on suit, avant tout choix. */
+let found: Found[] = [];
+/** Le choix des matières et des groupes remplace la colonne de gauche. */
+let picking = false;
+let trouble = "";
+const known = () => knownFrom(host.all(), plan, found);
+const lessonsOf = (key: WeekKey) => (key === null ? [] : courses.weekOf(timetable, key, known(), week.blocksOf(plan, key)));
 /** Semaine affichée. « now » suit le calendrier, même si la fenêtre reste ouverte plusieurs jours. */
 let at: "now" | "type" | (string & {}) = "now";
-const thisWeek = () => week.mondayOf(new Date());
+const thisWeek = (): string => week.mondayOf(new Date());
 const shownWeek = (): WeekKey => (at === "type" ? null : at === "now" ? thisWeek() : at);
 /** Blocs de la semaine affichée. */
 let blocks: Block[] = [];
@@ -202,10 +240,10 @@ export function build(h: WeekHost): HTMLElement {
       const text = e.dataTransfer?.getData("text/x-fx-task");
       if (!text) return;
       e.preventDefault();
-      const at = minuteAt(e.clientY) - 30;
+      const at = minuteAt(e.clientY) - 30, mins = host.todo().find(t => t.text === text)?.mins ?? 60;
       const id = crypto.randomUUID();
       selected = id;
-      void update(l => week.add(l, { id, day: i, start: at, end: at + 60, text }));
+      void update(l => week.add(l, { id, day: i, start: at, end: at + mins, text }));
     });
     return c;
   });
@@ -228,6 +266,7 @@ function buildNav(): HTMLElement {
   nav = {
     state: el("span", { class: "w-state", "aria-live": "polite" }),
     now: button("aujourd’hui", "Revenir à la semaine en cours", () => go("now")),
+    course: button("mes cours", "Matières et groupes de l'emploi du temps du master", () => { picking = !picking; render(); }),
     type: button("semaine type", "Le modèle à reprendre dans une semaine vide", () => go(at === "type" ? "now" : "type")),
     copy: button("copier sur la suivante", "Remplace la semaine suivante par celle-ci (Ctrl+Z annule)", copyToNext),
     fill: button("partir de la semaine type", "Copie les blocs de la semaine type dans cette semaine (Ctrl+Z annule)", () => { void replace(shownWeek(), p => p.type); }),
@@ -236,7 +275,7 @@ function buildNav(): HTMLElement {
   const prev = button("‹", "Semaine précédente (←)", () => step(-1)), next = button("›", "Semaine suivante (→)", () => step(1));
   prev.setAttribute("aria-label", "Semaine précédente");
   next.setAttribute("aria-label", "Semaine suivante");
-  bar.append(prev, next, nav.now, nav.state, nav.fill, nav.empty, nav.copy, nav.type);
+  bar.append(prev, next, nav.now, nav.state, nav.fill, nav.empty, nav.copy, nav.course, nav.type);
   return bar;
 }
 
@@ -271,11 +310,41 @@ function dayAt(clientX: number): number {
   return best;
 }
 
-export const show = (): Promise<void> => sync();
+export const show = async (): Promise<void> => { await loadCourses(); await sync(); void follow(); };
+export const planned = async (): Promise<Plan> => { await sync(); return plan; };
+
+async function loadCourses(): Promise<void> {
+  try {
+    timetable = await store.read();
+    if (!found.length) found = await scan(platform.fs, await platform.files.dataDir());
+  } catch (e) { trouble = String((e as Error).message ?? e); }
+}
+/** Relit l'emploi du temps s'il date ; ce qui est à l'écran reste en attendant. */
+async function follow(force = false): Promise<void> {
+  if (!force && !store.stale(timetable)) return;
+  try { timetable = await store.refresh(); trouble = ""; }
+  catch (e) { trouble = String((e as Error).message ?? e); }
+  render();
+}
+const choose = (make: (c: courses.Courses) => courses.Courses): Promise<void> => store.change(make).then(c => { timetable = c; render(); }, e => { trouble = String((e as Error).message ?? e); render(); });
+
+/** Les tâches qui n'ont pas de bloc, posées d'un coup dans les trous avant leur échéance. */
+function placeAll(): void {
+  const now = new Date(), ahead = Object.entries(plan.weeks).filter(([k]) => k >= thisWeek()).flatMap(([, l]) => l);
+  const left = host.todo().filter(t => !week.placeOf(ahead, t.text));
+  const { add, short } = week.fill(plan, left, lessonsOf, now, () => crypto.randomUUID());
+  void (async () => {
+    for (const [k, l] of add) await replace(k, p => [...week.blocksOf(p, k), ...l]);
+    const first = [...add.keys()].sort()[0];
+    if (first) go(first);
+    if (short.length) nav.state.textContent = `pas assez de place : ${short.join(", ")}`;
+  })();
+}
 
 /** Teinte de chaque tag : les blocs d'abord, pour qu'elle reste la même d'une semaine à l'autre. */
 export const colours = (): Map<string, number> =>
-  week.palette([...[plan.type, ...Object.keys(plan.weeks).sort().map(k => plan.weeks[k]!)].flat(), ...host.all().filter(t => splitTag(t.text).tag)]);
+  week.palette([...[plan.type, ...Object.keys(plan.weeks).sort().map(k => plan.weeks[k]!)].flat(), ...host.all().filter(t => splitTag(t.text).tag),
+    ...courses.subjects(timetable, known()).filter(s => s.on).map(s => ({ text: s.name }))]);
 
 /** Un texte, son tag à part s'il en a un. */
 export function tagged(text: string, hues: Map<string, number>): Node[] {
@@ -307,12 +376,14 @@ function render(): void {
   renderHead(key, current);
   fit();
   if (!blocks.some(b => b.id === selected)) selected = null;
-  const lanes = week.lanes(blocks);
+  lessons = lessonsOf(key);
+  const lanes = week.lanes([...blocks, ...lessons]);
   hues = colours();
   const ghost = root.querySelector(".w-b.ghost"); // un bloc en train d'être tiré reste visible si la grille se redessine
   for (const c of cols) c.replaceChildren();
-  for (const b of blocks) {
-    const ln = lanes.get(b.id) ?? { col: 0, cols: 1 }, node = blockNode(b);
+  for (const b of [...blocks, ...lessons]) {
+    const ln = lanes.get(b.id) ?? { col: 0, cols: 1 }, node = "exam" in b ? lessonNode(b as courses.CourseBlock) : blockNode(b);
+    if (ln.cols > 2) node.classList.add("tight");
     Object.assign(node.style, { top: `${yOf(b.start)}px`, height: `${Math.max(12, (b.end - b.start) * PX_MIN - 1)}px`, left: `calc(${(ln.col / ln.cols) * 100}% + 2px)`, width: `calc(${100 / ln.cols}% - 4px)` });
     cols[b.day]?.append(node);
   }
@@ -348,6 +419,7 @@ function renderHead(key: WeekKey, current: boolean): void {
   nav.fill.hidden = key === null || blocks.length > 0 || !plan.type.length;
   nav.empty.hidden = nav.copy.hidden = key === null || !blocks.length;
   nav.type.setAttribute("aria-pressed", String(key === null));
+  nav.course.setAttribute("aria-pressed", String(picking));
   head.replaceChildren(el("div"), ...week.DAYS.map((d, i) =>
     el("div", current && i === today() ? { class: "today" } : {}, key === null ? d : `${d} ${week.dateOf(key, i).getUTCDate()}`)));
   cols.forEach((c, i) => c.classList.toggle("today", current && i === today()));
@@ -356,7 +428,20 @@ function renderHead(key: WeekKey, current: boolean): void {
 /** Le bloc choisi et ses heures. */
 function renderState(): void {
   const b = blocks.find(x => x.id === selected);
-  nav.state.textContent = b ? `${b.text || "(sans nom)"} : ${week.when(b)}` : "";
+  const key = shownWeek(), room = b && key ? courses.roomFor(timetable, key, b) : "";
+  nav.state.textContent = b ? `${b.text || "(sans nom)"} : ${week.when(b)}${room && ` · ${room}`}` : key ? courses.weekName(timetable, key) : "";
+}
+
+/** Une séance du master : sa matière, sa salle. */
+function lessonNode(b: courses.CourseBlock): HTMLElement {
+  const n = el("div", { class: `w-b course${b.exam ? " exam" : ""}${b.off ? " off" : ""}`, title: [b.text, `${week.clock(b.start)} à ${week.clock(b.end)}`, b.off ? "annulé" : b.room].filter(Boolean).join(" · ") });
+  n.style.setProperty("--w-hue", String(hues.get(tagKey(b.text)) ?? 220));
+  const { tag, rest } = splitTag(b.text), name = el("div", { class: "w-name" });
+  name.append(el("b", {}, tag || rest), tag && rest && ` ${rest}`);
+  n.append(name);
+  if (b.off) n.append(el("small", {}, "annulé"));
+  else if (b.room) n.append(b.link ? el("a", { href: b.link, target: "_blank", rel: "noreferrer" }, b.room) : el("small", {}, b.room));
+  return n;
 }
 
 function blockNode(b: Block): HTMLElement {
@@ -370,18 +455,48 @@ function blockNode(b: Block): HTMLElement {
   return n;
 }
 
+/** Le choix des cours : une matière, puis ses groupes. */
+function renderPicker(): void {
+  const list = courses.subjects(timetable, known()), names = () => list.filter(s => s.on).map(s => s.name);
+  const press = (text: string, on: boolean, cls: string, run: () => void) => { const b = el("button", { type: "button", "aria-pressed": String(on), ...(cls && { class: cls }) }, text); b.onclick = run; return b; };
+  const top = el("h3", {}, "mes cours"), again = el("button", { type: "button", title: timetable.read ? `Lu le ${new Date(timetable.read).toLocaleString("fr-FR", { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })}` : "Jamais lu" }, "relire");
+  again.onclick = () => { again.textContent = "…"; void follow(true); };
+  top.append(again);
+  // Les matières du semestre passé ne sont plus à choisir.
+  const since = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10), ahead = new Set(timetable.sessions.filter(s => s.date >= since && s.end).map(s => courses.describe(s).subject));
+  const scroll = side.scrollTop, others = courses.CALENDARS.filter(c => !timetable.calendars.includes(c));
+  const add = el("select", { "aria-label": "Ajouter un agenda" });
+  add.append(new Option("ajouter…", ""), ...others.map(c => new Option(courses.calendarName(c), c)));
+  add.onchange = () => { const c = add.value; if (c) void choose(t => ({ ...t, calendars: [...t.calendars, c] })).then(() => follow(true)); };
+  side.replaceChildren(top, ...(trouble ? [el("p", { class: "w-empty w-err" }, trouble)] : []),
+    ...timetable.calendars.flatMap((cal, i) => [
+      ...(i ? [el("h3", {}, courses.calendarName(cal))] : []),
+      ...list.filter(s => s.cal === cal && ahead.has(s.name)).flatMap(s => [
+        press(s.name, s.on, "w-sub", () => void choose(t => ({ ...t, subjects: s.on ? names().filter(n => n !== s.name) : [...names(), s.name] }))),
+        ...(s.on && s.series.length > 1 ? [(() => { const d = el("div", { class: "w-set" }); d.append(...s.series.map(x => press(x.kind, x.on, "", () => void choose(t => ({ ...t, off: x.on ? [...t.off, x.key] : t.off.filter(o => o !== x.key) }))))); return d; })()] : [])])]),
+    el("h3", {}, "autres agendas"),
+    ...timetable.calendars.slice(1).map(c => press(courses.calendarName(c), true, "w-sub", () => void choose(t => ({ ...t, calendars: t.calendars.filter(x => x !== c) })))), add);
+  side.scrollTop = scroll;
+}
+
 function renderSide(): void {
+  if (picking) { renderPicker(); return; }
   const todo = host.todo(), tot = week.totals(blocks);
-  const chip = (t: { text: string }) => {
+  const chip = (t: Task) => {
     const b = week.placeOf(blocks, t.text), c = el("div", { class: b ? "w-chip placed" : "w-chip", draggable: "true", title: "Glisser sur la grille" });
     c.append(...tagged(t.text, hues));
+    if (!b && t.mins) c.append(el("small", {}, minsLabel(t.mins)));
     if (b) c.append(el("small", {}, week.when(b)));
     c.addEventListener("dragstart", e => { e.dataTransfer?.setData("text/x-fx-task", t.text); e.dataTransfer!.effectAllowed = "copy"; });
     return c;
   };
   const of = (on: boolean) => todo.filter(t => !!week.placeOf(blocks, t.text) === on).map(chip), left = of(false), done = of(true);
+  const place = el("button", { type: "button", title: "Les pose dans les trous, avant leur échéance (Ctrl+Z annule)" }, "placer");
+  place.onclick = () => { placeAll(); host.focus(); };
+  const title = el("h3", {}, "tâches à placer");
+  if (left.length && shownWeek() !== null) title.append(place);
   side.replaceChildren(
-    el("h3", {}, "tâches à placer"),
+    title,
     ...(left.length ? left : [el("p", { class: "w-empty" }, todo.length ? "toutes placées" : "aucune")]),
     ...(done.length ? [el("h3", {}, "déjà placées"), ...done] : []),
     ...(tot.length ? [el("h3", {}, "heures"), ...tot.map(t => { const r = el("div", { class: "w-tot" }); r.append(el("span", {}, t.text), el("span", {}, week.duration(t.minutes))); return r; })] : [])
@@ -566,4 +681,5 @@ export function key(e: KeyboardEvent): boolean {
   return false;
 }
 
+void platform.bus.listen("courses", () => { if (root?.isConnected) void loadCourses().then(render); });
 void platform.bus.listen("week", () => { if (root?.isConnected) void sync(); });

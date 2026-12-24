@@ -8,6 +8,8 @@ export interface Task {
   done: boolean;
   /** Échéance, AAAA-MM-JJ. */
   due?: string;
+  /** Temps estimé, en minutes : « TD ARCHI 2h ». */
+  mins?: number;
 }
 /** Tâche retirée et la place qu'elle occupait, pour la remettre. */
 export interface Removed { task: Task; at: number }
@@ -15,22 +17,22 @@ export interface Removed { task: Task; at: number }
 /** Lève une erreur si le contenu n'est pas une liste de tâches : mieux vaut ne rien écrire que l'écraser. */
 export function parse(json: string): Task[] {
   const data: unknown = JSON.parse(json);
-  if (!Array.isArray(data) || !data.every(t => typeof t?.id === "string" && typeof t.text === "string" && typeof t.done === "boolean" && (t.due === undefined || typeof t.due === "string")))
+  if (!Array.isArray(data) || !data.every(t => typeof t?.id === "string" && typeof t.text === "string" && typeof t.done === "boolean" && (t.due === undefined || typeof t.due === "string") && (t.mins === undefined || typeof t.mins === "number")))
     throw new Error("ce n'est pas une liste de tâches");
   return data as Task[];
 }
 
 export function add(list: Task[], typed: string, id: string, now = new Date()): Task[] {
-  const { text, due } = parseDue(typed, now);
-  return text ? [...list, { id, text, done: false, ...(due && { due }) }] : list;
+  const { text, due, mins } = parseTask(typed, now);
+  return text ? [...list, { id, text, done: false, ...(due && { due }), ...(mins && { mins }) }] : list;
 }
 
 export const toggle = (list: Task[], id: string): Task[] => list.map(t => (t.id === id ? { ...t, done: !t.done } : t));
 
 /** Un texte vidé laisse la tâche telle qu'elle était ; la date retirée du texte retire l'échéance. */
 export function edit(list: Task[], id: string, typed: string, now = new Date()): Task[] {
-  const { text, due } = parseDue(typed, now);
-  return text ? list.map(t => (t.id === id ? { id: t.id, text, done: t.done, ...(due && { due }) } : t)) : list;
+  const { text, due, mins } = parseTask(typed, now);
+  return text ? list.map(t => (t.id === id ? { id: t.id, text, done: t.done, ...(due && { due }), ...(mins && { mins }) } : t)) : list;
 }
 
 export function remove(list: Task[], ids: string[]): { list: Task[]; removed: Removed[] } {
@@ -97,8 +99,27 @@ export function parseDue(typed: string, now: Date): { text: string; due?: string
   return { text: clean };
 }
 
-/** Texte à modifier : la tâche, sa date en clair avec l'année (une date passée le reste). */
-export const editable = (t: Task): string => (t.due ? `${t.text} @${t.due.split("-").reverse().join("/")}` : t.text);
+/** Tâche tapée : son échéance, et le temps qu'elle demande s'il est écrit à la fin (« 2h », « 1h30 », « 45 min »). */
+export function parseTask(typed: string, now: Date): { text: string; due?: string; mins?: number } {
+  const read = (s: string): { text: string; mins?: number } => {
+    // « à 14h », « de 8h » : une heure de la journée, pas une durée.
+    const m = /^(.*\S)\s+(?:(\d{1,2})\s?h(?:\s?([0-5]\d))?|(\d{1,3})\s?min(?:utes?)?)$/iu.exec(s);
+    if (!m || /(?:^|\s)(?:à|a|de|vers|dès|avant|après)$/iu.test(m[1]!)) return { text: s };
+    const mins = m[4] ? +m[4] : +m[2]! * 60 + +(m[3] ?? 0);
+    return mins ? { text: m[1]!, mins } : { text: s };
+  };
+  const whole = parseDue(typed, now);
+  if (whole.due) return { ...read(whole.text), due: whole.due };
+  // La durée peut aussi suivre la date : « TD pour vendredi 2h ».
+  const cut = read(whole.text), again = parseDue(cut.text, now);
+  return { text: again.text, ...(again.due && { due: again.due }), ...(cut.mins && { mins: cut.mins }) };
+}
+
+/** Temps en clair : « 2h », « 1h30 », « 45 min ». */
+export const minsLabel = (m: number): string => (m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, "0") : ""}`);
+
+/** Texte à modifier : la tâche, son temps, sa date en clair avec l'année (une date passée le reste). */
+export const editable = (t: Task): string => [t.text, t.mins ? minsLabel(t.mins) : "", t.due ? `@${t.due.split("-").reverse().join("/")}` : ""].filter(Boolean).join(" ");
 
 /** Jours restants (négatif : en retard). */
 export const daysLeft = (due: string, now: Date): number => Math.round((Date.parse(`${due}T00:00:00Z`) - Date.parse(`${dayKey(now)}T00:00:00Z`)) / 86_400_000);

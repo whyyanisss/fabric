@@ -23,3 +23,9 @@ export async function webFetch(url: string, init?: WebInit): Promise<WebReply> {
   const r = await fetch(url, init);
   return { ok: r.ok, status: r.status, json: () => r.json() as Promise<unknown>, text: () => r.text() };
 }
+
+/** Agenda du master (« SESI/M1_SESI ») entre deux dates AAAAMMJJ, lu par Fabric : le site n'est pas joignable d'une page. */
+export async function masterCalendar(calendar: string, from: string, to: string): Promise<string> {
+  if (!hasFabric()) throw new Error("l'emploi du temps se lit depuis Fabric, pas depuis le navigateur");
+  return invoke<string>("master_calendar", { calendar, from, to });
+}

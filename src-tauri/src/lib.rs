@@ -3,6 +3,7 @@
 //! fichiers (`files`), polices de la machine (`fonts`), requêtes vers les sites d'offres d'emploi (`http`),
 //! ouverture dans le système et arguments de lancement.
 
+mod calendar;
 mod files;
 mod fonts;
 mod http;
@@ -72,6 +73,7 @@ pub fn run() {
             fonts::system_font_dirs,
             fonts::scan_fonts,
             http::http_fetch,
+            calendar::master_calendar,
         ])
         .run(tauri::generate_context!())
         .expect("Fabric n'a pas pu démarrer");
