@@ -25,6 +25,7 @@ export const TOPICS: Topic[] = [
     ["?", "Aide-mémoire"]
   ] },
   { name: "Créer", rows: [
+    ["/", "Commandes et dossiers du cours, là où est la souris"],
     ["A", "N'importe quel objet, par son nom"],
     ["A  tableau 4x3", "Rempli : tableau 4x3 Nom, Rôle"],
     ["A  registre 32", "registre 32 opcode:6 rs:5"],

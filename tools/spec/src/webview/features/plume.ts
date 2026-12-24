@@ -1,12 +1,13 @@
-import { deleteObjects, insertPage, setupOf } from "../../core/model/index.ts";
+import { deleteObjects, insertPage, newId, setupOf } from "../../core/model/index.ts";
 import type { Asset, Page, SpecDocument, SpecObject } from "../../core/model/types.ts";
+import { fitCode } from "../../core/code/code.ts";
 import { createImage, imageSize } from "../../core/images/image.ts";
 import { textContent } from "../../core/scene/scene.ts";
-import { plainText } from "../../core/text/index.ts";
+import { plainDoc, plainText } from "../../core/text/index.ts";
 import { flowBreakList, isFlow } from "../../core/text/textobject.ts";
-import { currentPage, fonts, sel, sync, workspace, ws } from "../app/context.ts";
+import { currentPage, edit, fonts, pointer, sel, sync, workspace, ws } from "../app/context.ts";
 import type { TextEditor } from "../editor/textEditor.ts";
-import { closeEditor, editingId, editor, openEditor } from "./text.ts";
+import { closeEditor, editingId, editor, openEditor, setSlashText, takeSlashSpot } from "./text.ts";
 
 /**
  * Prendre des notes diapo par diapo : une page de cours arrive en image sur la page où l'on écrivait. L'endroit de la
@@ -119,11 +120,13 @@ export function placeSlides(list: Slide[], here = false): void {
     if (!here) { closeEditor(true); sel.select(made); }
     return;
   }
+  // Lu dans l'éditeur : le document peut encore porter « /archi ».
+  const empty = here && (editor ? !editor.view.state.doc.textContent.trim() : text?.type === "text" && !plainText(textContent(text)).trim());
   closeEditor(true);
   const now = sync.doc, own = c ? now.objects[c.id] ?? text : null, page = now.pages.find(p => p.id === own?.page) ?? currentPage(), ids: string[] = [];
   if (!page) return;
   // Le texte n'avait que « / » (fermé vide, il a pu disparaître) : l'image prend sa place.
-  const blank = here && own?.type === "text" && !plainText(textContent(own)).trim();
+  const blank = empty && own?.type === "text";
   let at: { page: string } & Pick<Box, "x" | "y"> = here && own ? { page: page.id, x: own.x, y: blank ? own.y : own.y + own.h + GAP } : { page: page.id, x: page.margins[3], y: lowest(now, page) };
   sync.update(d => {
     if (blank && d.objects[own.id]) deleteObjects(d, [own.id]);
@@ -155,8 +158,44 @@ function anchorSlides(list: { asset: Asset; w: number; h: number }[], text: Spec
   return made.map(o => o.id);
 }
 
-/** Un fichier de code, en bloc, dans le texte qu'on écrit. */
+/**
+ * « / » sur la page, sans rien écrire : le menu s'ouvre sous la souris, sinon sous l'objet choisi, sinon sous ce que porte
+ * la page. Un titre, une liste s'y écrivent ; une image, un tableau s'y posent, sans texte autour.
+ */
+export function openSlash(): void {
+  const page = currentPage(), one = sel.ids.length ? sel.ids.map(id => sync.doc!.objects[id]).filter((o): o is SpecObject => !!o).sort((a, b) => b.y + b.h - a.y - a.h)[0] : undefined;
+  if (!page || !fonts || !sync.editable) return;
+  const id = newId("o"), mouse = !one && pointer.inside && pointer.pageId ? pointer : null;
+  edit(d => {
+    const step = (v: number) => Math.round(v / 5) * 5;
+    let at = mouse ? { page: d.pages.find(p => p.id === mouse.pageId)!, x: step(mouse.x), y: step(mouse.y) } : null;
+    if (!at) {
+      const from = one ? d.pages.find(p => p.id === one.page)! : d.pages.find(p => p.id === page.id)!;
+      at = freeSpot(d, from.id, one ? { x: one.x, y: one.y + one.h + GAP } : { x: from.margins[3], y: lowest(d, from) }, LINE.w, LINE.h);
+    }
+    const p = at.page, x = Math.max(0, Math.min(at.x, p.size.w - 40));
+    d.objects[id] = { id, page: p.id, type: "text", x, y: at.y, w: Math.max(40, Math.min(LINE.w, p.size.w - p.margins[1] - x)), h: LINE.h, rot: 0, locked: false, hidden: false, group: null, props: { content: plainDoc() }, style: {} };
+    p.order.push(id);
+  });
+  sel.select([id]);
+  if (!openEditor(id, true) || !editor) return;
+  setSlashText(id);
+  editor.view.dom.scrollIntoView({ block: "nearest" });
+  editor.view.dispatch(editor.view.state.tr.insertText("/"));
+}
+/** Le texte où se tape la commande (mm). */
+const LINE = { w: 120, h: 6 };
+
+/** Un fichier de code : dans le texte qu'on écrit, ou seul sur la page. */
 export function placeCode(source: string, language: string): void {
+  const bare = takeSlashSpot();
+  if (bare) {
+    const o: SpecObject = { id: newId("o"), page: bare.page, type: "code", x: bare.x, y: bare.y, w: bare.w, h: 0, rot: 0, locked: false, hidden: false, group: null, props: { language, source, autoFormat: false }, style: {} };
+    fitCode(o, fonts!);
+    edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === o.page)!.order.push(o.id); });
+    sel.select([o.id]);
+    return;
+  }
   if (!editor) return;
   editor.insertCode(source, language);
   editor.save();

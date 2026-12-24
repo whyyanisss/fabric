@@ -8,7 +8,7 @@ import type { RtBlock, RtDoc } from "../../core/text/richtext.ts";
 import { edit, flash, fonts, sel, sync } from "../app/context.ts";
 import type { MenuItem } from "../dialogs/menu.ts";
 import { withDefaults } from "./defaults.ts";
-import { editingId, editor } from "./text.ts";
+import { editingId, editor, takeSlashSpot } from "./text.ts";
 
 /**
  * Objets ancrés dans un texte : un repère `embed` dans le texte réserve la place de l'objet, qui reste un objet
@@ -99,6 +99,13 @@ export function anchorMenuItems(ro: boolean): (MenuItem | "-")[] {
 export function insertTableInText(): void {
   const doc = sync.doc;
   if (!doc || !fonts || !sync.editable) return;
+  const bare = takeSlashSpot();
+  if (bare) {
+    const o = withDefaults(createTable(bare.page, bare.x, bare.y, { ...blankTable(3, 3, bare.w), headerRows: 1 }, fonts));
+    edit(d => { d.objects[o.id] = o; d.pages.find(p => p.id === o.page)!.order.push(o.id); });
+    sel.select([o.id]);
+    return;
+  }
   const id = editingId ?? (sel.ids.length === 1 ? sel.ids[0]! : null);
   const t = id ? doc.objects[id] : undefined;
   if (!t || t.type !== "text" || t.locked) { flash("Sélectionnez un texte (ou modifiez-le) pour y ancrer un tableau."); return; }
@@ -120,6 +127,13 @@ const put = (fn: (d: SpecDocument) => void) => { sync.update(fn, true); };
 
 /** « / » suivi d'une phrase : ce qu'elle décrit est ancré après le paragraphe du curseur ; un schéma y reste d'un bloc. */
 export function insertPhraseInText(p: Phrase): void {
+  const bare = takeSlashSpot();
+  if (bare) {
+    let ids: string[] = [];
+    edit(d => { ids = p.put(d, bare.page, bare.x, bare.y, fonts!); for (const i of ids) withDefaults(d.objects[i]!); });
+    sel.select(ids);
+    return;
+  }
   const id = editingId, t = id ? sync.doc?.objects[id] : undefined;
   if (!t || !editor || !fonts || t.type !== "text") return;
   let ref = "", h = 0, kind = "";

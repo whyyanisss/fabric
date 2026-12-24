@@ -121,6 +121,7 @@ class Panel {
 
   close(): void {
     this.turn++;
+    document.body.classList.remove("slash-alone");
     this.waiting = this.queued = false;
     this.stop.abort();
     this.eye?.disconnect();
@@ -174,6 +175,7 @@ class Panel {
       document.body.append(this.el);
     }
     this.el.className = `spec-slash ${cls}`;
+    document.body.classList.toggle("slash-alone", this.alone());
     this.el.replaceChildren(...content);
     this.place();
   }
@@ -213,7 +215,7 @@ class Panel {
       for (const item of shown) by.set(item.group ?? "", [...by.get(item.group ?? "") ?? [], { item }]);
       content = this.list([["cours", dirs], ...by]);
     }
-    if (!this.rows.length) { this.el?.remove(); this.el = null; return; }
+    if (!this.rows.length) { this.el?.remove(); this.el = null; document.body.classList.remove("slash-alone"); return; }
     this.index = this.start();
     this.open(q || said ? "" : "all", ...content);
     this.mark();
@@ -365,6 +367,12 @@ class Panel {
     return Math.max(0, i);
   }
 
+  /** Le texte ne contient que la commande. */
+  private alone(): boolean {
+    const { doc, selection } = this.view.state;
+    return this.at >= 0 && doc.childCount === 1 && this.at === selection.$from.start() && selection.from === selection.$from.end();
+  }
+
   /** Retire « /… » du texte. */
   private wipe(): void {
     const to = this.view.state.selection.from, at = this.at;
@@ -392,7 +400,7 @@ class Panel {
       this.wipe();
       if (item.block) newLine(this.view);
       item.run(this.view);
-      this.view.focus();
+      if (!this.view.isDestroyed) this.view.focus();
     } else if ("entry" in r) { if (this.canEnter(r.entry)) this.enter(r.entry); else this.bring(r.entry, null); }
     else if ("hit" in r) this.bring(r.hit.file, [r.hit.page]);
   }
@@ -446,6 +454,8 @@ class Panel {
     if (!this.el) return false;
     const mod = e.ctrlKey || e.metaKey, dir = DIRS[e.key], r = this.rows[this.index];
     if (e.key === "Escape") {
+      // Rien d'autre d'écrit : la commande annulée ne laisse pas de texte derrière elle.
+      if (this.alone()) { this.wipe(); return false; }
       if (this.path.length) { this.wipe(); return true; }
       this.dismissed = this.at;
       this.close();

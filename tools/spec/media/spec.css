@@ -212,6 +212,9 @@ svg.page .obj.shape:hover .hit:not(.line){stroke:var(--sel);stroke-opacity:.35;s
 svg.page .dragging{opacity:.85}
 svg.overlay{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:3}
 body.editing-text svg.overlay{display:none}
+/* « / » sur la page nue : on ne voit que ce qu'on tape, ni cadre ni barre. */
+body.slash-alone .spec-edit{box-shadow:none}
+body.slash-alone .spec-fmt{visibility:hidden}
 svg.overlay .sel-box{fill:none;stroke:var(--sel)}
 svg.overlay .sel-item{fill:none;stroke:var(--sel);stroke-opacity:.55;stroke-dasharray:2 2}
 svg.overlay .handle{fill:#fff;stroke:var(--sel);pointer-events:all}

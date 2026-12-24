@@ -36,6 +36,19 @@ const mathHooks: MathHooks = {
 };
 export let editingId: string | null = null;
 
+/** Texte ouvert par « / » sur la page nue : il ne sert qu'à taper la commande. */
+let slashText: string | null = null;
+export const setSlashText = (id: string): void => { slashText = id; };
+/** Rien n'y est écrit : ce que « / » pose va sur la page elle-même. Ferme ce texte, et dit où il était. */
+export function takeSlashSpot(): { page: string; x: number; y: number; w: number } | null {
+  const o = editingId && editingId === slashText ? sync.doc?.objects[editingId] : undefined;
+  if (!o || !editor || editor.view.state.doc.childCount > 1 || editor.view.state.doc.firstChild!.content.size) return null;
+  const { page, x, y, w } = o;
+  slashText = null;
+  closeEditor(true);
+  return { page, x, y, w };
+}
+
 /** Dossiers de cours, lus par Fabric (posés par desktop/boot.ts). */
 let courseFiles: Files | null = null;
 export const setCourseFiles = (f: Files): void => { courseFiles = f; };
