@@ -119,7 +119,7 @@ export function insertTableInText(): void {
     const x = d.objects[t.id]!;
     withContent(x, [...contentOf(x).content, { type: "embed", attrs: { ref: tbl.id, h: tbl.h, dx: 0, kind: "Tableau" } }]);
   });
-  flash("Tableau ancré : double-clic dessus pour le remplir, Échap pour voir le texte reprendre sa place.");
+  flash("Tableau ancré : clic dessus pour le remplir.");
 }
 
 /** Pose des objets pendant qu'on écrit : l'éditeur reste ouvert (`edit` le fermerait). */

@@ -1,3 +1,4 @@
+import { embedAt } from "../../core/text/textobject.ts";
 import { imageProps } from "../../core/images/image.ts";
 import { textScale } from "../../core/text/styles.ts";
 import { cycleAt, cyclesOf, timingProps } from "../../core/timing/timing.ts";
@@ -234,7 +235,7 @@ export class Interaction {
     }
 
     const objEl = target.closest?.("svg.page g.obj");
-    const id = objEl?.getAttribute("data-id") ?? null;
+    const top = objEl?.getAttribute("data-id") ?? null, id = (hit && embedAt(doc, top, hit.x, hit.y)) ?? top;
     // Chronogramme déjà sélectionné : clic ou glisser dans les formes d'onde = choix de cycles (Maj : étendre) ;
     // la colonne des noms sert à le déplacer.
     const tobj = id && hit && this.ids.length === 1 && this.ids[0] === id ? doc.objects[id] : undefined;

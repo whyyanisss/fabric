@@ -1,4 +1,4 @@
-import type { SpecObject } from "../model/types.ts";
+import type { SpecDocument, SpecObject } from "../model/types.ts";
 import { fontEpoch, type ExtraFamily, type FontSet } from "./fonts.ts";
 import { layoutRichText, scaleLayout, sliceLayout, type FlowBreak, type TextLayout } from "./layout.ts";
 import { plainDoc, type RtDoc } from "./richtext.ts";
@@ -28,6 +28,12 @@ export const flowBreakList = (o: { props: Record<string, unknown> }): FlowBreak[
 
 /** Repère d'un schéma entier : le groupe de l'objet cité suit le texte d'un bloc. */
 export const SCHEMA = "Schéma";
+
+/** Objet ancré dans le texte `id` sous un point de la page : posé avant lui, il est recouvert par sa zone de clic. */
+export function embedAt(doc: SpecDocument, id: string | null, x: number, y: number): string | null {
+  const t = id ? doc.objects[id] : undefined;
+  return t?.type !== "text" ? null : embedsOf(t).map(e => doc.objects[e.ref]).find(o => !!o && !o.hidden && o.page === t.page && x >= o.x && x <= o.x + o.w && y >= o.y && y <= o.y + o.h)?.id ?? null;
+}
 
 /** Objets ancrés dans le texte (repères `embed` de premier niveau), dans l'ordre : identifiant et hauteur réservée. */
 export const embedsOf = (o: { props: Record<string, unknown> }): { ref: string; h: number; dx?: number; kind?: string }[] =>

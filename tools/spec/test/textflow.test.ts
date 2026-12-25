@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createDocument, newId, validateDocument, type SpecDocument, type SpecObject } from "../src/core/model/index.ts";
 import { contentPages, flowObjects, flowPartAt, headings, relayoutDocument } from "../src/core/docs/docfields.ts";
-import { layoutTextFull, layoutTextObject } from "../src/core/text/textobject.ts";
+import { embedAt, layoutTextFull, layoutTextObject } from "../src/core/text/textobject.ts";
 import { pageScene } from "../src/core/scene/scene.ts";
 import { validateRichText, type RtBlock } from "../src/core/text/richtext.ts";
 import { PDFDocument } from "pdf-lib";
@@ -194,4 +194,15 @@ test("n'importe quel objet s'ancre : image décalée, hauteur réservée, suit l
 test("le repère garde sa hauteur quand l'objet change, et valide ses attributs", () => {
   assert.deepEqual(validateRichText({ type: "doc", content: [{ type: "embed", attrs: { ref: "o_1", h: 5, dx: 3, kind: "Image" } }] }), []);
   assert.ok(validateRichText({ type: "doc", content: [{ type: "embed", attrs: { ref: "o_1", h: 5, dx: "x" } }] }).length > 0);
+});
+
+test("un objet ancré se vise à travers la zone de clic de son texte, posé avant ou après lui", () => {
+  const d = createDocument("Visée"), page = d.pages[0]!.id;
+  const base = { page, rot: 0, locked: false, hidden: false, group: null, style: {} };
+  d.objects.o_tab = { ...base, id: "o_tab", type: "table", x: 20, y: 30, w: 60, h: 18, props: {} };
+  d.objects.o_txt = { ...base, id: "o_txt", type: "text", x: 20, y: 20, w: 170, h: 50, props: { content: { type: "doc", content: [{ type: "embed", attrs: { ref: "o_tab", h: 18 } }] } } };
+  assert.equal(embedAt(d, "o_txt", 40, 35), "o_tab");
+  assert.equal(embedAt(d, "o_txt", 40, 25), null);
+  assert.equal(embedAt(d, "o_tab", 40, 35), null);
+  assert.equal(embedAt(d, null, 40, 35), null);
 });

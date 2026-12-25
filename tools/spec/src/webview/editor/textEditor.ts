@@ -18,6 +18,7 @@ import type { FontSet } from "../../core/text/fonts.ts";
 import { schema } from "./schema.ts";
 import { toolbar, togglePop } from "./toolbar.ts";
 import type { Files } from "./files.ts";
+import { embedClick, type EmbedClick } from "./embedClick.ts";
 import { pasteImages } from "./pasteImages.ts";
 import { clearFormat, look, partial, runs, setColor, setHighlight, setLook, setSize, stepSize, wordSize } from "./words.ts";
 import { leadCss } from "../../core/text/styles.ts";
@@ -48,6 +49,7 @@ export interface TextEditorOptions {
   files?: Files | null;
   /** Dessin (SVG) d'un objet ancré dans le texte, et sa largeur en mm ; null : une boîte le remplace. */
   drawn?(ref: string, kind: string): { svg: string; w: number } | null;
+  onEmbed?: EmbedClick;
   /** Conteneur positionné (la feuille de la page) dans lequel la surcouche est placée. */
   host: HTMLElement;
   /** Position et largeur de la zone de texte, en mm. */
@@ -141,7 +143,7 @@ export class TextEditor {
     const doc = withSpare(docFromJSON(o.content));
     this.written = JSON.stringify(withoutSpare(doc).toJSON());
     this.view = new EditorView(this.root, {
-      state: EditorState.create({ doc, plugins: [history(), codeBlocks(o.w, o.fonts), calloutSpare(), mathPair(o.math), markdownRules(o.math), pasteImages(o.onImage), ...(o.links ? [linkMenu(o.links)] : []), slashMenu(slashItems(o), o.onPhrase && (text => { const p = /^fsm\s|>|→/i.test(text) ? null : parsePhrase(text); return p && { label: p.label, hint: p.hint, run: () => o.onPhrase!(p) }; }), o.files), keymap(editorKeys(() => this.close(true), this.k, o.onTab ? back => { this.close(true); o.onTab!(back); } : undefined, o.cell, o.onSpace && (dir => { o.onSpace!(dir, this.view.coordsAtPos(this.view.state.selection.head).bottom); return true; }))), keymap(baseKeymap)] }),
+      state: EditorState.create({ doc, plugins: [history(), codeBlocks(o.w, o.fonts), calloutSpare(), mathPair(o.math), markdownRules(o.math), pasteImages(o.onImage), ...(o.onEmbed ? [embedClick(o.onEmbed)] : []), ...(o.links ? [linkMenu(o.links)] : []), slashMenu(slashItems(o), o.onPhrase && (text => { const p = /^fsm\s|>|→/i.test(text) ? null : parsePhrase(text); return p && { label: p.label, hint: p.hint, run: () => o.onPhrase!(p) }; }), o.files), keymap(editorKeys(() => this.close(true), this.k, o.onTab ? back => { this.close(true); o.onTab!(back); } : undefined, o.cell, o.onSpace && (dir => { o.onSpace!(dir, this.view.coordsAtPos(this.view.state.selection.head).bottom); return true; }))), keymap(baseKeymap)] }),
       ...(o.drawn ? { nodeViews: { embed: (n: PMNode) => this.embedView(n) } } : {}),
       attributes: { class: `spec-rt${o.lead ? " lead" : ""}`, spellcheck: "true" }, // correcteur du navigateur : langues de son profil
       dispatchTransaction: (tr: Transaction) => {
