@@ -49,7 +49,7 @@ h1{flex:none;font:500 clamp(28px,6vh,52px)/1.15 var(--sans);letter-spacing:-.03e
 #menu .name{color:var(--fg)}
 #menu .meter{color:var(--mut);font-size:9px;letter-spacing:1px}
 #menu .meter i{font-style:normal;color:var(--line2)}
-#menu .opt b{font-weight:400;color:var(--sel)}
+#menu .opt b,#menu .what b{font-weight:400;color:var(--sel)}
 #menu [aria-selected=true]{background:var(--hover)}
 #menu [aria-selected=true] .mark,#menu [aria-selected=true] .name{color:var(--sel);font-weight:600}
 #menu [aria-selected=true] .opt{color:var(--fg)}
@@ -72,7 +72,7 @@ body.drop::after{content:"Déposer pour ouvrir";position:fixed;inset:6px;z-index
 #keys button{border-radius:6px}
 #head button:hover,#keys button:hover{color:var(--sel)}
 #head .sep{color:var(--dim)}
-#menu .name i{font-style:normal;font-weight:400;color:var(--dim)}
+#menu .name i{white-space:pre;font-style:normal;font-weight:400;color:var(--dim)}
 #menu .name.dir{color:var(--fg);font-weight:600}
 #menu .rename{font:inherit;color:var(--fg);background:var(--surface);border:0;border-bottom:1px solid var(--sel);outline:0;padding:0;width:100%}
 #menu .rename::placeholder{color:var(--mut)}

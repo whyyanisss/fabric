@@ -17,6 +17,8 @@ import type { CodeProps } from "../../core/code/code.ts";
 import type { FontSet } from "../../core/text/fonts.ts";
 import { schema } from "./schema.ts";
 import { toolbar, togglePop } from "./toolbar.ts";
+import type { Files } from "./files.ts";
+import { pasteImages } from "./pasteImages.ts";
 import { clearFormat, look, partial, runs, setColor, setHighlight, setLook, setSize, stepSize, wordSize } from "./words.ts";
 import { leadCss } from "../../core/text/styles.ts";
 import type { Align, RtDoc, RtMathRender } from "../../core/text/richtext.ts";
@@ -42,6 +44,10 @@ export interface TextEditorOptions {
   /** Le curseur a bougé ou le texte a changé (réglages du code dans le panneau). */
   onState?(): void;
   math?: MathHooks;
+  /** Dossiers de cours du menu « / ». */
+  files?: Files | null;
+  /** Dessin (SVG) d'un objet ancré dans le texte, et sa largeur en mm ; null : une boîte le remplace. */
+  drawn?(ref: string, kind: string): { svg: string; w: number } | null;
   /** Conteneur positionné (la feuille de la page) dans lequel la surcouche est placée. */
   host: HTMLElement;
   /** Position et largeur de la zone de texte, en mm. */
@@ -135,7 +141,8 @@ export class TextEditor {
     const doc = withSpare(docFromJSON(o.content));
     this.written = JSON.stringify(withoutSpare(doc).toJSON());
     this.view = new EditorView(this.root, {
-      state: EditorState.create({ doc, plugins: [history(), codeBlocks(o.w, o.fonts), calloutSpare(), mathPair(o.math), markdownRules(o.math), pasteImages(o.onImage), ...(o.links ? [linkMenu(o.links)] : []), slashMenu(slashItems(o), o.onPhrase && (text => { const p = /^fsm\s|>|→/i.test(text) ? null : parsePhrase(text); return p && { label: p.label, hint: p.hint, run: () => o.onPhrase!(p) }; })), keymap(editorKeys(() => this.close(true), this.k, o.onTab ? back => { this.close(true); o.onTab!(back); } : undefined, o.cell, o.onSpace && (dir => { o.onSpace!(dir, this.view.coordsAtPos(this.view.state.selection.head).bottom); return true; }))), keymap(baseKeymap)] }),
+      state: EditorState.create({ doc, plugins: [history(), codeBlocks(o.w, o.fonts), calloutSpare(), mathPair(o.math), markdownRules(o.math), pasteImages(o.onImage), ...(o.links ? [linkMenu(o.links)] : []), slashMenu(slashItems(o), o.onPhrase && (text => { const p = /^fsm\s|>|→/i.test(text) ? null : parsePhrase(text); return p && { label: p.label, hint: p.hint, run: () => o.onPhrase!(p) }; }), o.files), keymap(editorKeys(() => this.close(true), this.k, o.onTab ? back => { this.close(true); o.onTab!(back); } : undefined, o.cell, o.onSpace && (dir => { o.onSpace!(dir, this.view.coordsAtPos(this.view.state.selection.head).bottom); return true; }))), keymap(baseKeymap)] }),
+      ...(o.drawn ? { nodeViews: { embed: (n: PMNode) => this.embedView(n) } } : {}),
       attributes: { class: `spec-rt${o.lead ? " lead" : ""}`, spellcheck: "true" }, // correcteur du navigateur : langues de son profil
       dispatchTransaction: (tr: Transaction) => {
         this.view.updateState(this.view.state.apply(tr));
@@ -158,6 +165,24 @@ export class TextEditor {
     this.view.dispatch(this.view.state.tr.setSelection(o.selectAll ? TextSelection.between(d0.resolve(0), d0.resolve(d0.content.size)) : TextSelection.atEnd(d0)));
   }
 
+  /** Un objet ancré se voit pendant qu'on écrit autour. */
+  private embedView(node: PMNode): { dom: HTMLElement } {
+    const { dom } = DOMSerializer.renderSpec(document, node.type.spec.toDOM!(node)) as { dom: HTMLElement }, a = node.attrs as { ref: string; kind: string; dx: number };
+    const paint = () => {
+      const d = this.opts.drawn!(a.ref, a.kind);
+      if (!d) return;
+      dom.classList.add("drawn");
+      dom.innerHTML = d.svg;
+      Object.assign((dom.firstElementChild as SVGElement).style, { width: `${d.w / this.k}mm`, marginLeft: `${a.dx / this.k}mm` });
+    };
+    paint();
+    this.embeds.set(dom, paint);
+    return { dom };
+  }
+  private readonly embeds = new Map<HTMLElement, () => void>();
+  /** Images arrivées après l'ouverture. */
+  redraw(): void { for (const [dom, paint] of this.embeds) { if (dom.isConnected) paint(); else this.embeds.delete(dom); } }
+
   /** Repère d'un objet ancré (tableau) après le bloc du curseur ; un paragraphe vide suit s'il est dernier. */
   insertEmbed(ref: string, h: number, kind = "", dx = 0): void {
     const { state } = this.view, at = state.selection.$from.depth ? state.selection.$from.after(1) : state.selection.from;
@@ -167,6 +192,34 @@ export class TextEditor {
     const nodes = [N.embed!.create({ ref, h, kind, dx }), ...(below ? [] : [N.paragraph!.create()])];
     const tr = state.tr.replaceWith(from, at, nodes);
     this.view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(from + nodes[0]!.nodeSize))).scrollIntoView());
+    this.view.focus();
+  }
+
+  /** Images importées, à la suite du bloc courant ; on continue dans un paragraphe à elles, dessous. */
+  insertEmbeds(list: { ref: string; h: number; kind: string }[]): void {
+    const { state } = this.view, $f = state.selection.$from, blank = $f.depth === 1 && $f.parent.type === N.paragraph && !$f.parent.content.size;
+    const to = $f.depth ? $f.after(1) : $f.pos, from = blank ? $f.before(1) : to, nodes = [...list.map(e => N.embed!.create({ ...e, dx: 0 })), N.paragraph!.create()];
+    const tr = state.tr.replaceWith(from, to, nodes);
+    this.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, from + list.length + 1)).scrollIntoView());
+    this.view.focus();
+  }
+
+  /** Bloc de code tout fait, à la suite du bloc courant. */
+  insertCode(source: string, language: string): void {
+    const { state } = this.view, $f = state.selection.$from, blank = $f.depth === 1 && $f.parent.type === N.paragraph && !$f.parent.content.size;
+    const to = $f.depth ? $f.after(1) : $f.pos, from = blank ? $f.before(1) : to, code = N.code_block!.create({ language, autoFormat: false }, source ? schema.text(source) : null);
+    const tr = state.tr.replaceWith(from, to, [code, N.paragraph!.create()]);
+    this.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, from + code.nodeSize + 1)).scrollIntoView());
+    this.view.focus();
+  }
+
+  get caret(): number { return this.view.state.selection.head; }
+  /** Rang du bloc où est ce point. */
+  blockAt(pos: number): number { const { doc } = this.view.state; return doc.resolve(Math.min(pos, doc.content.size)).index(0); }
+  /** Curseur là où il était, ou au plus près si le texte a changé. */
+  restore(pos: number): void {
+    const { doc } = this.view.state;
+    this.view.dispatch(this.view.state.tr.setSelection(TextSelection.near(doc.resolve(Math.min(pos, doc.content.size)))).scrollIntoView());
     this.view.focus();
   }
 
@@ -650,45 +703,31 @@ export function markdownRules(math?: MathHooks): Plugin {
 
 /** Objets posés par « / » : nom, ce qu'on peut taper à la suite pour les remplir, mots-clés, phrase de départ. */
 const OBJECTS: [string, string, string, string][] = [
-  ["Chronogramme", "chrono clk req", "timing signaux", "chrono clk rst_n req data"],
-  ["Champs de bits", "registre 32 op:6", "bits registre instruction format", "registre 32 opcode:6 rs:5 rt:5 rd:5 shamt:5 funct:6"]
+  ["Chronogramme", "⎍", "timing signaux", "chrono clk rst_n req data"],
+  ["Champs de bits", "▭", "bits registre instruction format", "registre 32 opcode:6 rs:5 rt:5 rd:5 shamt:5 funct:6"]
 ];
 
-/** Entrées du menu « / » : blocs, listes, blocs de cours, objets ancrés, formule, lien. */
+/** Entrées du menu « / », rangées par groupe : titres, listes, encadrés, ce qui s'insère. */
 function slashItems(o: TextEditorOptions): SlashItem[] {
-  const block = (label: string, hint: string, words: string, run: (v: EditorView) => void): SlashItem => ({ label, hint, words, block: true, run });
+  const block = (group: string, label: string, sign: string, words: string, run: (v: EditorView) => void): SlashItem => ({ group, label, sign, words, block: true, run });
   const plain = (c: Command) => (v: EditorView) => { leaveList(v); c(v.state, v.dispatch); }, list = (c: Command) => (v: EditorView) => void c(v.state, v.dispatch);
+  const put = (label: string, sign: string, words: string, run: (v: EditorView) => void): SlashItem => ({ group: "insérer", label, sign, words, run });
   return [
-    block("Titre 1", "#", "heading titre h1", plain(COMMANDS.h1!)),
-    block("Titre 2", "##", "heading titre h2", plain(COMMANDS.h2!)),
-    block("Titre 3", "###", "heading titre h3", plain(COMMANDS.h3!)),
-    block("Liste à puces", "-", "liste bullet", v => { if (!inList(N.bullet_list!)(v.state)) list(COMMANDS.ul!)(v); }),
-    block("Titre 4", "####", "heading titre h4", plain(COMMANDS.h4!)),
-    block("Liste de tâches", "[ ]", "cases cocher todo", v => { if (inList(N.bullet_list!)(v.state) || COMMANDS.ul!(v.state, v.dispatch)) setTasks(v, false); }),
-    block("Séparateur", "---", "filet ligne rule", v => { leaveList(v); insertRule(v); }),
-    block("Liste numérotée", "1.", "liste ordered", v => { if (!inList(N.ordered_list!)(v.state)) list(COMMANDS.ol!)(v); }),
-    block("Bloc de code", "```", "code pre", plain(COMMANDS.pre!)),
-    ...Object.entries(CALLOUT_STYLE).map(([k, s]) => block(s.label, `:::${k}`, "bloc cours encadre", plain(callout(k)))),
-    ...(o.onTable ? [{ label: "Tableau", hint: "ancré", words: "table grille", run: () => o.onTable!() }] : []),
-    ...(o.onPhrase ? OBJECTS.map(([label, hint, words, text]): SlashItem => ({ label, hint, words, run: () => o.onPhrase!(parsePhrase(text)!) })) : []),
-    { label: "Formule", hint: "$x$", words: "math tex equation", run: v => openMathPair(v, o.math) },
-    ...(o.links ? [{ label: "Lien", hint: "[[", words: "link url adresse citer renvoi", run: (v: EditorView) => v.dispatch(v.state.tr.insertText("[[")) }] : [])
+    block("titres", "Titre 1", "#", "heading h1", plain(COMMANDS.h1!)),
+    block("titres", "Titre 2", "##", "heading h2", plain(COMMANDS.h2!)),
+    block("titres", "Titre 3", "###", "heading h3", plain(COMMANDS.h3!)),
+    block("titres", "Titre 4", "####", "heading h4", plain(COMMANDS.h4!)),
+    block("listes", "Liste à puces", "-", "bullet", v => { if (!inList(N.bullet_list!)(v.state)) list(COMMANDS.ul!)(v); }),
+    block("listes", "Liste numérotée", "1.", "ordered", v => { if (!inList(N.ordered_list!)(v.state)) list(COMMANDS.ol!)(v); }),
+    block("listes", "Liste de tâches", "[]", "cases cocher todo", v => { if (inList(N.bullet_list!)(v.state) || COMMANDS.ul!(v.state, v.dispatch)) setTasks(v, false); }),
+    ...Object.entries(CALLOUT_STYLE).map(([k, s]) => block("encadrés", s.label, s.color, `${k} bloc cours encadre`, plain(callout(k)))),
+    ...(o.onTable ? [put("Tableau", "▦", "table grille", () => o.onTable!())] : []),
+    put("Formule", "∑", "math tex equation", v => openMathPair(v, o.math)),
+    block("insérer", "Bloc de code", "```", "code pre", plain(COMMANDS.pre!)),
+    ...(o.onPhrase ? OBJECTS.map(([label, sign, words, text]) => put(label, sign, words, () => o.onPhrase!(parsePhrase(text)!))) : []),
+    ...(o.links ? [put("Lien", "[[", "link url adresse citer renvoi", (v: EditorView) => v.dispatch(v.state.tr.insertText("[[")))] : []),
+    block("insérer", "Séparateur", "---", "filet ligne rule", v => { leaveList(v); insertRule(v); })
   ];
-}
-
-/** Coller une image (capture d'écran) : le fichier part vers l'éditeur de pages, qui l'ancre dans le texte. */
-function pasteImages(onImage?: (f: File) => void): Plugin {
-  return new Plugin({
-    props: {
-      handlePaste(_view, event) {
-        const f = [...(event.clipboardData?.files ?? [])].find(x => x.type.startsWith("image/"));
-        if (!f || !onImage) return false;
-        event.preventDefault();
-        onImage(f);
-        return true;
-      }
-    }
-  });
 }
 
 /** Filet à la place du paragraphe vide courant (menu `/`) ; le curseur passe au paragraphe suivant. */

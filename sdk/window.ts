@@ -33,6 +33,8 @@ export async function navigate(url: URL, size?: { width: number; height: number 
 }
 
 export const win = {
+  /** Une adresse de Fabric, dans la fenêtre telle qu'elle est. */
+  go: (url: string) => navigate(new URL(url, location.href)),
   setTitle: (title: string) => platform.window.setTitle(title),
   /** Quitte l'outil sans rien demander (création annulée, ou fermeture déjà confirmée) : retour au lanceur. */
   close: async (): Promise<void> => go(appRoot()),

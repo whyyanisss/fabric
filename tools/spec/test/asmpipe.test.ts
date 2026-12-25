@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { SAMPLE_ASM, asmPipeScene, createAsmPipe, scheduleOf } from "../src/core/asmpipe/asmpipe.ts";
 import { readAsm, schedule, type ScheduleOptions } from "../../mips/src/core/schedule.ts";
 import { cellAt, stageNames } from "../../mips/src/core/pipeline.ts";
-import { bufferAt, PLACES } from "../../mips/src/core/chart.ts";
+import { bufferAt, PLACES, rowsOf } from "../../mips/src/core/chart.ts";
 import { FONTS } from "./fonts.ts";
 
 const base: ScheduleOptions = { depth: 5, ways: 1, forwarding: true, taken: false, delaySlot: true };
@@ -212,4 +212,16 @@ test("dessin : toutes les coordonnées sont valides et restent dans le bloc", ()
     for (const p of scene.paths) assert.doesNotMatch(p.d, /NaN|undefined|Infinity/);
     for (const t of scene.fragments) assert.ok(t.x >= 0 && t.y > 0 && t.y <= scene.height, t.text);
   }
+});
+
+test("superscalaire, branchement pris : pas de ligne annulée, la cible est annoncée", () => {
+  const src = "loop: beq r1, r0, fin\nnop\naddiu r8, r0, 1\nfin: sw r8, 0(r4)\nbne r4, r5, loop\nnop";
+  const slots = run(src, { ways: 2, taken: true }).slots, rows = rowsOf(slots, 2);
+  assert.ok(slots.some(s => s.flushed));
+  assert.equal(rows.some(r => r.slot.flushed), false);
+  assert.deepEqual(rows.filter(r => r.jump !== null).map(r => [r.jump, r.slot.n]), [["fin", 3], ["loop", 6]]);
+  assert.equal(rowsOf(slots, 1).length, slots.length);
+  // Cible placée juste après le delay slot : le saut se voit quand même.
+  assert.deepEqual(rowsOf(run("beq r1, r0, fin\nnop\nfin: nop\nnop", { ways: 2, taken: true }).slots, 2).map(r => r.jump), [null, null, "fin", null]);
+  assert.ok(rowsOf(run(src, { ways: 2 }).slots, 2).every(r => r.jump === null));
 });

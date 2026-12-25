@@ -34,6 +34,7 @@ import { flipSelection, turnSelection, orientSelection } from "../features/analo
 import { cycle, deleteSelection, duplicateSelection, editSelection, editableText, groupSelection, nudge, redo, selectAll, toggleLock, undo } from "../features/objects.ts";
 import { goRelative, setupCtx } from "../features/pages.ts";
 import { allBooktabs, copyForSpreadsheet, fitColumns, gridTables, groupUnderTitle, openTables, outsideRow, runTableOp, tableEdit } from "../features/tables.ts";
+import { openSlash } from "../features/plume.ts";
 import { closeEditor, editor, openCellEditor, openEditor } from "../features/text.ts";
 import { editMath, mathDoubleClick, mathEditing, mathPointerDown } from "../features/mathEdit.ts";
 import { flowPartAt } from "../../core/docs/docfields.ts";
@@ -328,6 +329,7 @@ export function install(): void {
     else if (sel.tcell && ed && !mod && timingKey(e)) { /* touche du chronogramme */ }
     else if (bitSel() && ed && !mod && bitfieldKey(e)) { /* touche des champs de bits */ }
     else if (e.key === "?" && !mod) toggleHelp();
+    else if (e.key === "/" && !mod && !e.altKey && ed) openSlash();
     else if (e.key === "Escape") handled = closeHelp() || closeMenu() || closePopover() || closeDock() || sel.cancel()
       || (sel.cell ? (sel.cell = null, sel.draw(), props.render(), true) : false) // quitter les cellules avant de désélectionner
       || (sel.tcell ? (sel.tcell = null, sel.draw(), props.render(true), true) : false)

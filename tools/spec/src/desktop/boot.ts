@@ -58,8 +58,11 @@ async function boot(): Promise<void> {
   document.body.dataset.pdf = "";
   if (await platform.phone.available()) document.body.dataset.phone = "";
 
+  host.receiveSlides();
   await import("../webview/main.ts");
   const { commitPending, commitTyping } = await import("../webview/features/pending.ts");
+  const { setCourseFiles } = await import("../webview/features/text.ts");
+  setCourseFiles((await import("./courseFiles.ts")).courseFiles(file));
   host.flush = commitPending;
   host.flushTyping = commitTyping;
   // Texte et code en cours de saisie : ils n'entrent dans le document qu'à l'enregistrement, la frappe le déclenche.
@@ -73,6 +76,7 @@ async function boot(): Promise<void> {
     const run = (fn: () => unknown) => { e.preventDefault(); e.stopPropagation(); void fn(); };
     if (k === "s" && e.shiftKey) run(() => host.saveAs());
     else if (k === "s") run(() => host.save());
+    else if (k === "j" && !e.shiftKey && !document.querySelector("dialog[open],.fx-modal")) run(() => host.wall());
     else if (k === "w") run(async () => { if (await host.confirmClose()) await win.close(); });
     else if (k === "n" && !e.shiftKey) run(() => openSpec({ action: "new", dir: host.dir }));
     else if (k === "o") run(async () => {
@@ -80,6 +84,14 @@ async function boot(): Promise<void> {
       if (f) await openSpec({ file: f });
     });
   }, true);
+
+  const wall = document.createElement("button");
+  wall.className = "stb";
+  wall.textContent = "mur du cours";
+  wall.title = "Pages du cours, comme je les ai laissées (Ctrl+J)";
+  wall.onclick = () => void host.wall();
+  document.getElementById("st-back")?.after(wall);
+  addEventListener("fabric:commands", e => { (e as CustomEvent<{ name: string; detail: string; run: () => void }[]>).detail.push({ name: "mur du cours", detail: "Ctrl+J", run: () => void host.wall() }); });
 
   await win.guardClose(() => host.confirmClose());
 }

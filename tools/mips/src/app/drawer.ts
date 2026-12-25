@@ -1,6 +1,6 @@
 /** Tiroir sous le tableau : aperçu du fichier tel qu'il sera enregistré, ou chronogramme du pipeline. */
 
-import { bufferAt, note, PLACES, receivedAt, totals } from "../core/chart.ts";
+import { bufferAt, droppedAt, jumpText, note, PLACES, receivedAt, rowsOf, totals } from "../core/chart.ts";
 import { cellAt, DEPTHS, stageNames, type Depth, type PipelineStats, type Slot } from "../core/pipeline.ts";
 import { schedule } from "../core/schedule.ts";
 import type { Buffered } from "../core/ss2.ts";
@@ -149,20 +149,20 @@ export class Drawer {
     // Superscalaire : le buffer d'instructions, une ligne par place, au-dessus du chronogramme comme dans le cours.
     const held = wide ? cycles.map(c => bufferAt(model.buffer!, c)) : [];
     const places = Array.from({ length: wide ? PLACES : 0 }, (_, k) => {
-      const cells = held.map(at => (at[k] ? `<td class="${at[k].cancelled ? "cancelled" : ""}" title="${esc(at[k].text)}">${esc(at[k].op)}</td>` : "<td>-</td>"));
+      const cells = held.map((at, i) => (at[k] ? `<td class="${droppedAt(at[k], cycles[i]!) ? "cancelled" : ""}" title="${esc(at[k].text)}">${esc(at[k].op)}</td>` : "<td>-</td>"));
       return `<tr class="buffer"><th class="n">${k}</th><th class="asm">${k ? "" : "buffer"}</th>${cells.join("")}</tr>`;
     });
-    const body = slots.map(slot => {
+    const body = rowsOf(slots, this.ways).map(({ slot, jump }) => {
       const cells = cycles.map(c => {
         const cell = cellAt(slot, c, names);
-        if (!cell) return "<td></td>";
+        if (!cell) return jump !== null && c === slot.enter[0]! - 1 ? `<td class="jump"><span>${esc(jumpText(jump))}</span></td>` : "<td></td>";
         const forwards = slot.forwards.filter(f => c === receivedAt(slot, f));
         const title = forwards.map(f => `r${f.reg} : bypass ${f.from} → ${f.to}`).join("\n");
         // IFC1 et IFC2 partagent la couleur d'IFC, MEM1 et MEM2 celle de MEM.
         const tone = cell.stage.replace(/[0-9]/, "").toLowerCase();
         return `<td class="s-${tone}${cell.wait ? " wait" : ""}${forwards.length ? " fwd" : ""}"${title ? ` title="${title}"` : ""}>${cell.stage === "X" ? "✕" : cell.stage}</td>`;
       });
-      return `<tr class="${slot.flushed ? "flushed" : slot.bubble ? "bubble" : ""}"><th class="n">${slot.n || ""}</th><th class="asm" title="${esc(note(slot))}">${esc(slot.text)}</th>${cells.join("")}</tr>`;
+      return `<tr class="${slot.flushed ? "flushed" : slot.bubble ? "bubble" : jump !== null ? "jumped" : ""}"><th class="n">${slot.n || ""}</th><th class="asm" title="${esc(note(slot))}">${esc(slot.text)}</th>${cells.join("")}</tr>`;
     });
     this.grid.innerHTML = `<table><thead><tr><th class="n">#</th><th class="asm">instruction</th>${cycles.map(c => `<td>${c}</td>`).join("")}</tr>${places.join("")}</thead><tbody>${body.join("")}</tbody></table>`;
     // L'exécution se suit par la fin ; un code dessiné se lit depuis le début, et garde sa place pendant la frappe.

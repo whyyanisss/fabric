@@ -157,6 +157,9 @@ export function editorCss(scope = ".spec-rt"): string {
     // Repère d'un objet ancré : boîte de la hauteur de l'objet (réduite comme le texte), à la place du tableau.
     `${scope} .spec-embed{margin:${p.spaceBefore}mm 0 0;height:calc(var(--eh,0mm) / var(--tk,1));box-sizing:border-box;border:0.3mm dashed #CBD5E1;background:#F8FAFC;`
       + `color:#94A3B8;font:9pt ${CSS_STACK.sans};line-height:1;padding:1.2mm 2mm;overflow:hidden;user-select:none}`,
+    `${scope} .spec-embed.drawn{border:0;background:none;padding:0;overflow:visible}`,
+    `${scope} .spec-embed.drawn>svg{display:block;height:100%;overflow:visible}`,
+    `${scope} .spec-embed.drawn.ProseMirror-selectednode{outline:.4mm solid #B4472F}`,
     // Blocs de cours : même cadre que le moteur ; le titre numéroté vient de compteurs CSS (un par genre).
     `${scope}{counter-reset:${Object.keys(CALLOUT_STYLE).map(k => `c-${k}`).join(" ")}}`,
     `${scope} .spec-callout{margin:${p.spaceBefore}mm 0 0;box-sizing:border-box;padding:${CALLOUT_BOX.padY}mm ${CALLOUT_BOX.padX}mm ${CALLOUT_BOX.padY}mm ${CALLOUT_BOX.padX + CALLOUT_BOX.bar}mm;position:relative}`,

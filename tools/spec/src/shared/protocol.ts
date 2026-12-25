@@ -31,8 +31,10 @@ export type HostMessage =
   | { type: "assetSaved"; req: number; asset: { id: string; mime: string; path: string }; dataUrl: string }
   /** Données (URL data:) des images du document ; null : fichier introuvable. */
   | { type: "assetData"; data: Record<string, string | null> }
-  /** Photo envoyée par le téléphone (base64), en réponse à `phonePhotos` (Fabric seulement) ; `docked` : QR code replié. */
-  | { type: "photo"; mime: string; data: string; docked: boolean }
+  /** Photo envoyée par le téléphone (base64), en réponse à `phonePhotos` (Fabric seulement) ; `docked` : QR code replié. `slide` : page d'un cours, posée dans le texte. */
+  | { type: "photo"; mime: string; data: string; docked: boolean; slide?: boolean }
+  /** Retour du mur d'un cours (Fabric seulement) : reprendre la saisie où elle s'était arrêtée. */
+  | { type: "resume" }
   /** PDF repris (Fabric seulement) : textes et figures de ses pages, en mm ; image et `source` (le PDF, rangé à côté du document) ne servent qu'aux figures. */
   | { type: "pdfPages"; name: string; source: { id: string; mime: string; path: string } | null; pages: { asset: { id: string; mime: string; path: string } | null; dataUrl: string; w: number; h: number; paper: string; texts: (PdfBlock & { paper: string; ink: string })[]; figures: PdfFigure[] }[] }
   /** Paragraphes d'une page de PDF, en réponse à `pdfText` ; null : illisible. */

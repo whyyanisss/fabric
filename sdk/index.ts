@@ -15,7 +15,7 @@ export {
   fs, shell, fonts, files, bus, openDialog, saveDialog, saveSeries,
   watchFiles, toBase64, fromBase64, sha1Hex, type FaceFile
 } from "./native.ts";
-export { listTools, toolForFile, openTool, byLastUse, recentFiles, addRecent, removeRecent, moveRecent, setPin, isPinned, type ToolManifest } from "./tools.ts";
+export { listTools, toolUrl, toolForFile, openTool, byLastUse, recentFiles, addRecent, removeRecent, moveRecent, setPin, isPinned, type ToolManifest } from "./tools.ts";
 export { win, inNewWindow } from "./window.ts";
 export { newPath, toolDir, safeName } from "./data.ts";
 export { openDocument, DocumentSession, type DocumentOptions } from "./document.ts";

@@ -42,7 +42,7 @@ export function excerpt(lines: string[], query: string, max = LINES): { text: st
 
 /** Aperçu de `file` ; null si rien ne peut être montré. `page` : celle à montrer (à partir de 1). L'appelant libère l'adresse d'une image. */
 export async function preview(tool: ToolManifest, file: string, query: string, mark: string, page = 0): Promise<Preview | null> {
-  const text = await platform.fs.readText(file);
+  const text = tool.viewer ? "" : await platform.fs.readText(file);
   const own = tool.thumbnail ? await drawer(tool) : {};
   if (own.thumbnail) {
     const t = await own.thumbnail(file, text, query, mark, page);

@@ -4,8 +4,10 @@ import { extOf, isImageMime } from "../core/images/image.ts";
 import { PDF_MIME } from "../core/images/pdfPage.ts";
 import type { SpecDocument } from "../core/model/types.ts";
 import {
-  addRecent, files, fs, fromBase64, keepVersion, listTools, openDialog, openTool, path, saveDialog, sha1Hex, shell, toBase64, ui, watchFiles, win
+  addRecent, bus, files, fs, fromBase64, keepVersion, listTools, openDialog, openTool, path, recentFiles, toolUrl, saveDialog, sha1Hex, shell, toBase64, ui, watchFiles, win
 } from "../../../../sdk/index.ts";
+import { take } from "../../../../sdk/slides.ts";
+import { firstPdf, fromWall, present, toWall, wallOf } from "../../../../sdk/shuttle.ts";
 import { documentFonts, fontIndex, packFonts } from "./fonts.ts";
 import { LibraryService } from "./library.ts";
 import { receivePhotos } from "./phone.ts";
@@ -436,6 +438,27 @@ export class SpecHost {
     const abs = path.resolve(this.dir, rel);
     if (!(await fs.exists(abs))) await fs.writeBytes(abs, bytes);
     return { id: `a_${hash}`, mime, path: rel };
+  }
+
+  /* ---------- Pages de cours ---------- */
+
+  /** Les pages envoyées par le lecteur de cours : celles qui attendaient, puis les suivantes tant que le document est ouvert. */
+  receiveSlides(): void {
+    const get = () => void take(this.file, s => this.store(fromBase64(s.data), s.mime)).then(l => { for (const s of l) this.post({ type: "photo", mime: s.mime, data: s.data, docked: true, slide: true }); }).catch(e => ui.toast(`Page de cours non reçue : ${(e as Error).message ?? e}`, { kind: "error" }));
+    present(this.file);
+    addEventListener("fabric:ready", () => { if (fromWall(this.file)) this.post({ type: "resume" }); get(); void bus.listen("diapos", get); }, { once: true });
+  }
+
+  /** Ctrl+J : le mur du cours, comme on l'a laissé ; la première fois, un PDF de la matière. */
+  async wall(): Promise<void> {
+    let url = wallOf(this.file);
+    if (!url) {
+      const pdf = firstPdf(await scan(fs, await files.dataDir()), this.file, recentFiles().map(r => r.path)), tool = pdf && (await listTools()).find(t => t.id === "cours");
+      if (!pdf || !tool) { ui.toast("Aucun PDF de cours pour ces notes : ouvrez-en un depuis le lanceur.", { kind: "warn" }); return; }
+      url = toolUrl(tool, { file: pdf }).href;
+    }
+    toWall(this.file);
+    await win.go(url);
   }
 
   /* ---------- PDF repris ---------- */

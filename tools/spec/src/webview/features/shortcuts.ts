@@ -18,12 +18,14 @@ export const TOPICS: Topic[] = [
     ["Alt", "Maintenu : la lettre de chaque commande"],
     ["Alt+← →", "Lieu précédent, suivant"],
     ["Ctrl+K", "Commandes et autres documents"],
+    ["Ctrl+J", "Mur du cours, et retour à mes notes"],
     ["Ctrl+Espace", "Tâches"],
     ["Ctrl+Z", "Annuler"],
     ["Ctrl+Y", "Rétablir"],
     ["?", "Aide-mémoire"]
   ] },
   { name: "Créer", rows: [
+    ["/", "Commandes et dossiers du cours, là où est la souris"],
     ["A", "N'importe quel objet, par son nom"],
     ["A  tableau 4x3", "Rempli : tableau 4x3 Nom, Rôle"],
     ["A  registre 32", "registre 32 opcode:6 rs:5"],
@@ -89,6 +91,15 @@ export const TOPICS: Topic[] = [
     ["Ctrl+L", "Choisir la ligne, puis la suivante"],
     ["Tab", "Taquet suivant (après « -> » : →)"],
     ["Ctrl+Entrée", "Sortir d'un théorème, d'une remarque"]
+  ] },
+  { name: "Importer", rows: [
+    ["/archi", "Dans un texte : le dossier du cours"],
+    ["→  ←", "Entrer, remonter"],
+    ["Taper", "Chercher un fichier, ou dans le texte des PDF"],
+    ["5-7, 12", "Dans un PDF : choisir ces pages"],
+    ["Espace", "Choisir la page (Maj+flèches : à la suite)"],
+    ["Entrée", "Importer"],
+    ["Ctrl+Entrée", "Importer le PDF entier"]
   ] },
   { name: "Schéma", types: ["block", "connector", "state", "shape"], rows: [
     ["Ctrl+→", "Poser et relier le suivant : taper son nom"],

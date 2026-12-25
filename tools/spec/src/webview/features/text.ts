@@ -1,7 +1,8 @@
 import { textScale } from "../../core/text/styles.ts";
 import { deleteObjects, newId, type SpecObject } from "../../core/model/index.ts";
-import { TEXT_SIZE, layoutTextObject, textBoxStyle, textContent } from "../../core/scene/scene.ts";
-import { flowBreakList, textLead } from "../../core/text/textobject.ts";
+import { TEXT_SIZE, layoutTextObject, objectItem, textBoxStyle, textContent } from "../../core/scene/scene.ts";
+import { sceneSvg } from "../canvas/render.ts";
+import { SCHEMA, embedsOf, flowBreakList, textLead } from "../../core/text/textobject.ts";
 import { suitePageIndex } from "../../core/docs/docfields.ts";
 import { plainDoc, plainText, type RtDoc } from "../../core/text/index.ts";
 import { labelFrame, shapeProps, shapeStyle } from "../../core/shapes/shapes.ts";
@@ -12,11 +13,13 @@ import { INLINE_MATH_PT } from "../../core/text/richtext.ts";
 import { CSS_FAMILY } from "../../core/text/fonts.ts";
 import { codeProps, DEFAULT_CODE_SIZE, type CodeProps } from "../../core/code/code.ts";
 import { codesOf, mapCode, rememberCode, type CodePatch } from "../editor/codeBlock.ts";
+import type { Files } from "../editor/files.ts";
 import { TextEditor, type MathHooks } from "../editor/textEditor.ts";
 import { linkChoices } from "./links.ts";
 import { insertPhraseInText, insertTableInText } from "./embed.ts";
 import { spaceAt } from "./space.ts";
 import { sendImageFile } from "./images.ts";
+import { note } from "./plume.ts";
 import { PX_PER_MM } from "../canvas/workspace.ts";
 import { render } from "../app/chrome.ts";
 import { currentPage, edit, flash, fonts, props, sel, sync, vscode, workspace, ws } from "../app/context.ts";
@@ -32,9 +35,49 @@ const mathHooks: MathHooks = {
   load: () => loadMath(m => vscode.postMessage(m)).then(() => undefined)
 };
 export let editingId: string | null = null;
+
+/** Texte ouvert par « / » sur la page nue : il ne sert qu'à taper la commande. */
+let slashText: string | null = null;
+export const setSlashText = (id: string): void => { slashText = id; };
+/** Rien n'y est écrit : ce que « / » pose va sur la page elle-même. Ferme ce texte, et dit où il était. */
+export function takeSlashSpot(): { page: string; x: number; y: number; w: number } | null {
+  const o = editingId && editingId === slashText ? sync.doc?.objects[editingId] : undefined;
+  if (!o || !editor || editor.view.state.doc.childCount > 1 || editor.view.state.doc.firstChild!.content.size) return null;
+  const { page, x, y, w } = o;
+  slashText = null;
+  closeEditor(true);
+  return { page, x, y, w };
+}
+
+/** Dossiers de cours, lus par Fabric (posés par desktop/boot.ts). */
+let courseFiles: Files | null = null;
+export const setCourseFiles = (f: Files): void => { courseFiles = f; };
 /** Le texte n'a pas changé depuis la fermeture de l'éditeur. */
 const same = (a: unknown, b: RtDoc): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+
+/* ---------- Objets ancrés dans le texte qu'on écrit ---------- */
+
+/** Ce que porte un repère : l'objet, ou tout son groupe pour un schéma. */
+function carried(ref: string, kind?: string): SpecObject[] {
+  const doc = sync.doc, o = doc?.objects[ref];
+  if (!doc || !o) return [];
+  return kind === SCHEMA && o.group ? (doc.pages.find(p => p.id === o.page)?.order ?? []).map(i => doc.objects[i]).filter((x): x is SpecObject => x?.group === o.group) : [o];
+}
+function drawn(ref: string, kind: string): { svg: string; w: number } | null {
+  const list = carried(ref, kind), solid = list.filter(o => o.type !== "connector");
+  if (!solid.length || !fonts) return null;
+  const x = Math.min(...solid.map(o => o.x)), y = Math.min(...solid.map(o => o.y)), w = Math.max(...solid.map(o => o.x + o.w)) - x, h = Math.max(...solid.map(o => o.y + o.h)) - y;
+  const items = list.flatMap(o => objectItem(o, fonts!) ?? []);
+  return items.length ? { w, svg: `<svg viewBox="${x} ${y} ${w} ${h}" preserveAspectRatio="xMinYMin meet">${sceneSvg(items, null)}</svg>` } : null;
+}
+/** Dessinés dans l'éditeur, ils ne le sont plus sur la page, où leur place date du dernier enregistrement. */
+const hiding = document.createElement("style");
+document.head.append(hiding);
+function hideCarried(id: string | null): void {
+  const o = id ? sync.doc?.objects[id] : undefined, ids = o?.type === "text" ? embedsOf(o).flatMap(e => carried(e.ref, e.kind)).map(x => `svg.page .obj[data-id="${CSS.escape(x.id)}"]`) : [];
+  hiding.textContent = ids.length ? `${ids.join(",")}{visibility:hidden}` : "";
+}
 
 /* ---------- Texte ---------- */
 
@@ -157,9 +200,9 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
     }
   }, true);
   editor = new TextEditor({
-    fonts, onState: () => props.render(), math: mathHooks, onTable: () => insertTableInText(), links: linkChoices, ...(o.type === "text" ? { onPhrase: p => insertPhraseInText(p) } : {}), onImage: f => void sendImageFile(f, { pageId: o.page, x: o.x, y: o.y, text: o.id }), host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
+    fonts, onState: () => { note(); props.render(); }, math: mathHooks, drawn, ...(o.type === "text" ? { files: courseFiles } : {}), onTable: () => insertTableInText(), links: linkChoices, ...(o.type === "text" ? { onPhrase: p => insertPhraseInText(p) } : {}), onImage: f => void sendImageFile(f, { pageId: o.page, x: o.x, y: o.y, text: o.id }), host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
     onSpace: (dir, clientY) => { const pageId = atPage?.id ?? o.page; spaceAt(pageId, workspace.toPage(pageId, 0, clientY).y, dir); },
-    onSave: json => { if (sync.doc?.objects[id]) write(json); },
+    onSave: json => { if (sync.doc?.objects[id]) { write(json); hideCarried(id); } },
     onLate: (json, raw) => {
       const t = sync.doc?.objects[id];
       if (t && same(t.type === "shape" ? shapeProps(t).label : textContent(t), raw)) write(json);
@@ -168,6 +211,7 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
       editor = null;
       editingId = null;
       document.body.classList.remove("editing-text");
+      hideCarried(null);
       const cur = sync.doc?.objects[id];
       if (cur && cur.type !== "shape" && isNew && !plainText(json ?? textContent(cur)).trim()) sync.update(d => deleteObjects(d, [id]), true);
       else if (cur && json) write(json);
@@ -176,6 +220,7 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
       closed?.();
     }
   });
+  hideCarried(id);
   if (at) editor.placeCaretAt(at.clientX, at.clientY);
   props.render();
   return editor.view.dom as HTMLElement;

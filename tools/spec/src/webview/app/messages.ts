@@ -5,6 +5,7 @@ import type { HostMessage } from "../../shared/protocol.ts";
 import { renderUpdateBanner, setFileState } from "./chrome.ts";
 import { fileName, props, sel, setFileName, sync, workspace } from "./context.ts";
 import { applyFonts, onFontList } from "../features/docFonts.ts";
+import { resume } from "../features/plume.ts";
 import { onAssetData, onAssetSaved, onPhoto } from "../features/images.ts";
 import { onPdfPages, onPdfText } from "../features/pdf.ts";
 import { closeEditor, editor } from "../features/text.ts";
@@ -51,6 +52,7 @@ export function install(): void {
     if (m?.type === "clipboardImage") { onClipboardImage(m.data); return; }
     if (m?.type === "assetSaved") { void onAssetSaved(m); return; }
     if (m?.type === "photo") { onPhoto(m); return; }
+    if (m?.type === "resume") { resume(); return; }
     if (m?.type === "pdfPages") { void onPdfPages(m); return; }
     if (m?.type === "pdfText") { onPdfText(m); return; }
     if (m?.type === "assetData") { onAssetData(m.data); return; }

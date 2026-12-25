@@ -1,4 +1,5 @@
 import type { HostMessage } from "../../shared/protocol.ts";
+import { placeSlides } from "./plume.ts";
 import type { Asset, SpecDocument } from "../../core/model/types.ts";
 import { fontEpoch } from "../../core/text/fonts.ts";
 import { createImage, imageSize, isImageMime } from "../../core/images/image.ts";
@@ -34,6 +35,7 @@ export function onAssetData(data: Record<string, string | null>): void {
   fontEpoch.n++;
   objects.clear();
   render();
+  editor?.redraw();
 }
 
 /**
@@ -80,8 +82,28 @@ export function requestPhonePhotos(at: { pageId: string; x: number; y: number } 
   vscode.postMessage({ type: "phonePhotos" });
 }
 
-export function onPhoto(m: { mime: string; data: string; docked: boolean }): void {
+/** Pages de cours : rangées, puis posées ensemble (plume.ts), dans l'ordre d'arrivée. `here` : sous le texte qu'on écrit. */
+let slides: Promise<unknown> = Promise.resolve();
+export function addSlides(list: { mime: string; data: string }[], here = false): Promise<unknown> {
+  const ready = Promise.all(list.map(async m => {
+    const req = ++imageReq, asset = new Promise<Asset>(res => waiting.set(req, res)), size = sizeOf(`data:${m.mime};base64,${m.data}`);
+    vscode.postMessage({ type: "saveAsset", req, mime: m.mime, data: m.data });
+    return { asset: await asset, ...await size };
+  }));
+  return slides = slides.then(async () => placeSlides(await ready, here)).catch(e => flash(String((e as Error).message ?? e)));
+}
+
+/** Taille d'une image (px). */
+const sizeOf = (url: string) => new Promise<{ w: number; h: number }>(res => {
+  const im = new Image();
+  im.onload = () => res({ w: im.naturalWidth || 300, h: im.naturalHeight || 150 });
+  im.onerror = () => res({ w: 300, h: 150 });
+  im.src = url;
+});
+
+export function onPhoto(m: { mime: string; data: string; docked: boolean; slide?: boolean }): void {
   if (!sync.editable) return;
+  if (m.slide) { void addSlides([m]); return; }
   if (m.docked) {
     const c = viewCenter(), k = c ? `${c.pageId} ${Math.round(c.x)} ${Math.round(c.y)}` : "";
     if (k !== dockedAt) { dockedAt = k; photoAt = c; }
@@ -119,12 +141,7 @@ export async function onAssetSaved(m: Extract<HostMessage, { type: "assetSaved" 
   if (caller) { waiting.delete(m.req); caller(m.asset); return; }
   const at0 = pendingImages.get(m.req);
   pendingImages.delete(m.req);
-  const size = await new Promise<{ w: number; h: number }>(res => {
-    const im = new Image();
-    im.onload = () => res({ w: im.naturalWidth || 300, h: im.naturalHeight || 150 });
-    im.onerror = () => res({ w: 300, h: 150 });
-    im.src = m.dataUrl;
-  });
+  const size = await sizeOf(m.dataUrl);
   const page = (at0 && sync.doc?.pages.find(p => p.id === at0.pageId)) || currentPage();
   if (!page || !sync.doc) return;
   const inner = page.size.w - page.margins[1] - page.margins[3];
@@ -138,7 +155,9 @@ export async function onAssetSaved(m: Extract<HostMessage, { type: "assetSaved" 
   }
   x = Math.max(0, Math.min(page.size.w - w, x)); y = Math.max(0, Math.min(page.size.h - h, y));
   const o = createImage(page.id, m.asset, Math.round(x), Math.round(y), w, h);
-  edit(d => { d.assets[m.asset.id] = m.asset; d.objects[o.id] = o; d.pages.find(p => p.id === page.id)!.order.push(o.id); }, true);
+  edit(d => {
+    d.assets[m.asset.id] = m.asset; d.objects[o.id] = o; d.pages.find(p => p.id === o.page)!.order.push(o.id);
+  }, true);
   // Collée dans un texte : l'image y est ancrée, à la suite du bloc courant (dans l'éditeur s'il est encore ouvert).
   if (at0?.text) {
     if (editor && editingId === at0.text) editor.insertEmbed(o.id, o.h, "Image");

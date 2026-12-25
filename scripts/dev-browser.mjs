@@ -238,7 +238,9 @@ const server = createServer(async (req, res) => {
       const body = Buffer.concat(chunks);
       if (cmd === "read_bytes") {
         const { path } = JSON.parse(body.toString("utf8"));
-        res.writeHead(200, { "content-type": "application/octet-stream" }).end(readFileSync(path));
+        // Lu avant de répondre : un fichier absent est une erreur, pas une réponse déjà commencée.
+        const bytes = readFileSync(path);
+        res.writeHead(200, { "content-type": "application/octet-stream" }).end(bytes);
         return;
       }
       if (cmd === "write_bytes") {
