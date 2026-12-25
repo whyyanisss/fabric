@@ -4,7 +4,7 @@ import { newId } from "../model/ids.ts";
 import type { FontKey, FontSet } from "../text/fonts.ts";
 import type { TextFragment } from "../text/layout.ts";
 import type { ScenePath } from "../shapes/shapes.ts";
-import { bufferAt, opcode, PLACES, receivedAt, totals } from "../../../../mips/src/core/chart.ts";
+import { bufferAt, droppedAt, jumpText, opcode, PLACES, receivedAt, rowsOf, totals } from "../../../../mips/src/core/chart.ts";
 import { cellAt, stageNames, type Depth } from "../../../../mips/src/core/pipeline.ts";
 import { readAsm, schedule, type Schedule } from "../../../../mips/src/core/schedule.ts";
 
@@ -61,7 +61,7 @@ const f = (n: number) => +n.toFixed(3);
 const width = (fonts: FontSet, key: FontKey, size: number, s: string) => (fonts[key].advance(s) / fonts[key].unitsPerEm) * size;
 
 function layout(p: AsmPipeProps, fonts: FontSet) {
-  const run = scheduleOf(p), cell = p.cell ?? 8, rowH = Math.max(4.2, cell * 20 / 34);
+  const run = scheduleOf(p), rows = rowsOf(run.slots, p.ways ?? 1), cell = p.cell ?? 8, rowH = Math.max(4.2, cell * 20 / 34);
   const column = (title: string, size: number, texts: string[]) =>
     Math.ceil(Math.max(width(fonts, FONT, HEAD_SIZE, title), ...texts.map(t => width(fonts, FONT, size, t))) + 2 * PAD);
   const numW = column("#", CODE_SIZE, run.slots.map(s => String(s.n)));
@@ -71,7 +71,7 @@ function layout(p: AsmPipeProps, fonts: FontSet) {
   const top = stats.length ? STATS_H : 0;
   const statsW = stats.reduce((sum, t) => sum + width(fonts, t.strong ? BOLD : FONT, STATS_SIZE, t.text), 2 * PAD);
   const right = left + Math.max(5, run.span) * cell, places = p.ways === 2 && run.slots.length ? PLACES : 0;
-  return { run, stats, numW, left, right, cell, rowH, top, places, w: f(Math.max(right, statsW)), h: f(top + (1 + places + Math.max(1, run.slots.length)) * rowH) };
+  return { run, rows, stats, numW, left, right, cell, rowH, top, places, w: f(Math.max(right, statsW)), h: f(top + (1 + places + Math.max(1, rows.length)) * rowH) };
 }
 
 export function fitAsmPipe(o: SpecObject, fonts: FontSet): void {
@@ -102,8 +102,8 @@ function hatch(x: number, y: number, w: number, h: number): string {
 }
 
 export function asmPipeScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[]; fragments: TextFragment[]; height: number } {
-  const p = asmPipeProps(o), { run, stats, numW, left, right, cell, rowH, top, places, h } = layout(p, fonts);
-  const { slots, span } = run;
+  const p = asmPipeProps(o), { run, rows, stats, numW, left, right, cell, rowH, top, places, h } = layout(p, fonts);
+  const { span } = run, slots = rows.map(r => r.slot);
   const paths: ScenePath[] = [], fragments: TextFragment[] = [];
   const X = (cycle: number) => left + (cycle - 1) * cell;
   const Y = (row: number) => top + (1 + places + row) * rowH;
@@ -131,6 +131,7 @@ export function asmPipeScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[
   for (let c = 1; c <= columns; c++) centered(String(c), FONT, Math.min(HEAD_SIZE, cell * 0.45), X(c) + cell / 2, top + rowH / 2, MUTED);
 
   // Superscalaire : le buffer d'instructions, une ligne par place, au-dessus du chronogramme comme dans le cours.
+  let barred = "";
   if (places) {
     paths.push(fill(rect(0, Y(-places), right, places * rowH), HEAD));
     write("buffer", FONT, HEAD_SIZE, numW + PAD, Y(-places) + rowH / 2, MUTED);
@@ -138,8 +139,10 @@ export function asmPipeScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[
     for (let c = 1; c <= columns; c++) {
       const held = bufferAt(run.buffer, c);
       for (let k = 0; k < places; k++) {
-        const b = held[k], op = b?.op ?? "-", size = Math.min(HEAD_SIZE, HEAD_SIZE * (cell - 2 * PX) / width(fonts, FONT, HEAD_SIZE, op));
-        centered(op, FONT, size, X(c) + cell / 2, Y(k - places) + rowH / 2, !b ? MUTED : b.cancelled ? DANGER : INK);
+        const b = held[k], dropped = !!b && droppedAt(b, c), op = b?.op ?? "-", size = Math.min(HEAD_SIZE, HEAD_SIZE * (cell - 2 * PX) / width(fonts, FONT, HEAD_SIZE, op));
+        const middle = Y(k - places) + rowH / 2, half = width(fonts, FONT, size, op) / 2;
+        centered(op, FONT, size, X(c) + cell / 2, middle, !b ? MUTED : dropped ? DANGER : INK);
+        if (dropped) barred += `M${f(X(c) + cell / 2 - half)} ${f(middle)}L${f(X(c) + cell / 2 + half)} ${f(middle)}`;
       }
     }
   }
@@ -171,6 +174,14 @@ export function asmPipeScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[
       centered(label, font, size, X(c) + cell / 2, middle, slot.bubble ? FAINT : cellNow.wait ? MUTED : INK);
     }
   });
+  // Branchement pris : un trait, et l'étiquette visée devant l'IFC de la cible.
+  let jumps = "";
+  rows.forEach(({ slot, jump }, row) => {
+    if (jump === null) return;
+    const text = jumpText(jump), end = X(slot.enter[0]!) - PAD;
+    jumps += `M0 ${f(Y(row))}L${f(right)} ${f(Y(row))}`;
+    write(text, FONT, HEAD_SIZE, Math.max(left + PAD, end - width(fonts, FONT, HEAD_SIZE, text)), Y(row) + rowH / 2, DANGER);
+  });
   if (hatches) paths.push(fill(hatches, LINE2));
 
   // Filets : sous chaque ligne et à droite de chaque cycle ; un peu plus marqué avant le premier cycle.
@@ -180,6 +191,8 @@ export function asmPipeScene(o: SpecObject, fonts: FontSet): { paths: ScenePath[
   for (let c = 1; c <= columns; c++) grid += `M${f(X(c + 1))} ${f(top)}L${f(X(c + 1))} ${f(bottom)}`;
   paths.push(stroke(grid, LINE_W, LINE), stroke(`M${f(left)} ${f(top)}L${f(left)} ${f(bottom)}`, LINE_W, LINE2));
   if (places) paths.push(stroke(`M0 ${f(Y(0))}L${f(right)} ${f(Y(0))}`, LINE_W, MUTED));
+  if (jumps) paths.push(stroke(jumps, 0.25, DANGER));
+  if (barred) paths.push(stroke(barred, 0.2, DANGER));
   if (strikes) paths.push(stroke(strikes, 0.2, MUTED));
   if (frames) paths.push(stroke(frames, 2 * PX, ACCENT));
   if (crosses) paths.push(stroke(crosses, 0.4, DANGER));

@@ -91,7 +91,7 @@
 .pipeline tbody th{position:sticky;z-index:1;background:var(--surface)}
 .pipeline thead th{z-index:3}
 .pipeline .buffer td{padding:0 2px;color:var(--fg)}
-.pipeline .buffer td.cancelled{color:var(--danger)}
+.pipeline .buffer td.cancelled{color:var(--danger);text-decoration:line-through}
 .pipeline .buffer:last-child>*{border-bottom-color:var(--mut)}
 /* Tiroir trop bas pour garder le buffer en vue : il défile avec les lignes. */
 .pipeline .buffer>*{top:auto!important}
@@ -105,6 +105,10 @@
 .pipeline .n{left:0;width:44px;min-width:44px;max-width:44px;text-align:right;color:var(--mut)}
 .pipeline .asm{left:44px;width:190px;min-width:190px;max-width:190px;overflow:hidden;text-overflow:ellipsis;border-right:1px solid var(--line2)}
 .pipeline tr.flushed th{color:var(--mut);text-decoration:line-through}
+/* Cible d'un branchement pris. */
+.pipeline tr.jumped>*{border-top:1px solid var(--danger)}
+.pipeline td.jump{position:relative}
+.pipeline td.jump span{position:absolute;right:4px;top:0;white-space:nowrap;color:var(--danger)}
 .pipeline tr.bubble th.asm,.pipeline tr.bubble td{color:var(--mut);opacity:.55}
 .pipeline td.s-ifc{background:color-mix(in srgb,var(--c-blue) 24%,var(--surface))}
 .pipeline td.s-dec{background:color-mix(in srgb,var(--c-mem) 26%,var(--surface))}
