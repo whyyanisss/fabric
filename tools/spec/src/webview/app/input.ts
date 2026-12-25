@@ -37,6 +37,7 @@ import { allBooktabs, copyForSpreadsheet, fitColumns, gridTables, groupUnderTitl
 import { openSlash } from "../features/plume.ts";
 import { closeEditor, editor, openCellEditor, openEditor } from "../features/text.ts";
 import { editMath, mathDoubleClick, mathEditing, mathPointerDown } from "../features/mathEdit.ts";
+import { embedAt } from "../../core/text/textobject.ts";
 import { flowPartAt } from "../../core/docs/docfields.ts";
 import { timingKey } from "../features/timing.ts";
 import { commitPending } from "../features/pending.ts";
@@ -74,7 +75,9 @@ export function install(): void {
     if (inField(e.target)) return; // double-clic dans le code : choisir un mot, pas rouvrir l'éditeur
     if (cropping() || mathDoubleClick() || treeDoubleClick()) return;
     // La capture du pointeur (geste de sélection) fait viser #ws : on retrouve l'objet sous le curseur.
-    const under = document.elementFromPoint(e.clientX, e.clientY) ?? (e.target as Element);
+    const seen = document.elementFromPoint(e.clientX, e.clientY) ?? (e.target as Element), at0 = workspace.pageAt(e.clientX, e.clientY);
+    const inText = at0 && sync.doc ? embedAt(sync.doc, seen.closest?.("svg.page g.obj")?.getAttribute("data-id") ?? null, at0.x, at0.y) : null;
+    const under: Element = (inText && workspace.objectEl(inText)) || seen;
     if (pdfDoubleClick(under, e.clientX, e.clientY)) return;
     // Champs de bits : double-clic sur une frontière = fusion des deux cases ; sur une case = la renommer sur place.
     const bfe = under.closest?.("[data-handle^='bfe:']")?.getAttribute("data-handle");

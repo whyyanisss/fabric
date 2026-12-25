@@ -6,7 +6,7 @@ import { SCHEMA, embedsOf, flowBreakList, textLead } from "../../core/text/texto
 import { suitePageIndex } from "../../core/docs/docfields.ts";
 import { plainDoc, plainText, type RtDoc } from "../../core/text/index.ts";
 import { labelFrame, shapeProps, shapeStyle } from "../../core/shapes/shapes.ts";
-import { CELL_SCALE, gridSpan, insertRow, layoutTable, setCells, tableProps, tableStyle } from "../../core/tables/tables.ts";
+import { CELL_SCALE, cellAt, gridSpan, insertRow, layoutTable, setCells, tableProps, tableStyle } from "../../core/tables/tables.ts";
 import { openCodeEditor, type CodeEditor } from "../panels/richObjects.ts";
 import { inlineTypeset, loadMath, mathReady } from "../services/mathLoader.ts";
 import { INLINE_MATH_PT } from "../../core/text/richtext.ts";
@@ -17,6 +17,8 @@ import type { Files } from "../editor/files.ts";
 import { TextEditor, type MathHooks } from "../editor/textEditor.ts";
 import { linkChoices } from "./links.ts";
 import { insertPhraseInText, insertTableInText } from "./embed.ts";
+import { editMath } from "./mathEdit.ts";
+import { editTree } from "./treeEdit.ts";
 import { spaceAt } from "./space.ts";
 import { sendImageFile } from "./images.ts";
 import { note } from "./plume.ts";
@@ -70,6 +72,21 @@ function drawn(ref: string, kind: string): { svg: string; w: number } | null {
   const x = Math.min(...solid.map(o => o.x)), y = Math.min(...solid.map(o => o.y)), w = Math.max(...solid.map(o => o.x + o.w)) - x, h = Math.max(...solid.map(o => o.y + o.h)) - y;
   const items = list.flatMap(o => objectItem(o, fonts!) ?? []);
   return items.length ? { w, svg: `<svg viewBox="${x} ${y} ${w} ${h}" preserveAspectRatio="xMinYMin meet">${sceneSvg(items, null)}</svg>` } : null;
+}
+/** Clic sur un objet ancré : le texte se ferme, l'objet est choisi ; ce qui s'écrit (case, code, formule…) s'ouvre sous le pointeur. */
+function openCarried(ref: string, kind: string, u: number, v: number): void {
+  closeEditor(true);
+  const list = carried(ref, kind), o = sync.doc?.objects[ref];
+  if (!o || !fonts || !sync.editable) return;
+  sel.select(list.map(x => x.id));
+  if (list.length > 1 || o.locked) return;
+  if (o.type === "table") {
+    const c = cellAt(layoutTable(o, fonts), tableProps(o), u * o.w, v * o.h);
+    if (c) openCellEditor(ref, c.r, c.c);
+  } else if (o.type === "math" || o.type === "filetree") {
+    const at = workspace.toClient(o.page, o.x + u * o.w, o.y + v * o.h);
+    (o.type === "math" ? editMath : editTree)(ref, at);
+  } else if (o.type === "code") editCode(ref);
 }
 /** Dessinés dans l'éditeur, ils ne le sont plus sur la page, où leur place date du dernier enregistrement. */
 const hiding = document.createElement("style");
@@ -200,7 +217,7 @@ export function openEditor(id: string, isNew = false, at?: { pageId: string; cli
     }
   }, true);
   editor = new TextEditor({
-    fonts, onState: () => { note(); props.render(); }, math: mathHooks, drawn, ...(o.type === "text" ? { files: courseFiles } : {}), onTable: () => insertTableInText(), links: linkChoices, ...(o.type === "text" ? { onPhrase: p => insertPhraseInText(p) } : {}), onImage: f => void sendImageFile(f, { pageId: o.page, x: o.x, y: o.y, text: o.id }), host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
+    fonts, onState: () => { note(); props.render(); }, math: mathHooks, drawn, onEmbed: openCarried, ...(o.type === "text" ? { files: courseFiles } : {}), onTable: () => insertTableInText(), links: linkChoices, ...(o.type === "text" ? { onPhrase: p => insertPhraseInText(p) } : {}), onImage: f => void sendImageFile(f, { pageId: o.page, x: o.x, y: o.y, text: o.id }), host: wrap, scale: PX_PER_MM * zoom, rot: o.rot, pivot, ...place,
     onSpace: (dir, clientY) => { const pageId = atPage?.id ?? o.page; spaceAt(pageId, workspace.toPage(pageId, 0, clientY).y, dir); },
     onSave: json => { if (sync.doc?.objects[id]) { write(json); hideCarried(id); } },
     onLate: (json, raw) => {
